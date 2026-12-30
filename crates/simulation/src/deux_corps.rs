@@ -9,9 +9,17 @@ pub const MU_TERRE: f64 = 3.986_004_418e14;
 /// Newton converge en 14 itérations au plus sur les essais. La bissection seule en demanderait plus de cinquante.
 const ITERATIONS_MAX: usize = 40;
 
-/// Fonctions de Stumpff C(z) et S(z).
-fn stumpff(z: f64) -> (f64, f64) {
-    if z.abs() < 0.1 {
+/// Au-dessous, les fonctions de Stumpff viennent de leurs séries. Les parties enregistrées dépendent de cette valeur
+/// au dernier bit : elle ne change pas.
+const SERIE: f64 = 0.1;
+/// Seuil du second essai. `r − sin r` perd ses chiffres quand z tend vers 0, une soixantaine d'arrondis juste au-dessus
+/// de 0,1 : pour quelques orbites presque paraboliques, le temps écoulé tremble plus que la tolérance et Newton ne
+/// conclut pas. À 3, la forme fermée est juste et douze termes suffisent encore à la série.
+const SERIE_LONGUE: f64 = 3.0;
+
+/// Fonctions de Stumpff C(z) et S(z), par leurs séries si |z| < `serie`.
+fn stumpff(z: f64, serie: f64) -> (f64, f64) {
+    if z.abs() < serie {
         // Séries : les formules fermées perdent leurs chiffres quand z tend vers 0.
         let (mut c, mut s, mut tc, mut ts) = (0.0, 0.0, 0.5, 1.0 / 6.0);
         let mut k = 0.0;
@@ -44,6 +52,11 @@ pub fn propager(mu: f64, r0: Vec3, v0: Vec3, t: f64) -> Option<(Vec3, Vec3)> {
     if t == 0.0 {
         return Some((r0, v0));
     }
+    resoudre(mu, r0, v0, t, SERIE).or_else(|| resoudre(mu, r0, v0, t, SERIE_LONGUE))
+}
+
+fn resoudre(mu: f64, r0: Vec3, v0: Vec3, t: f64, serie: f64) -> Option<(Vec3, Vec3)> {
+    let rn = r0.norme();
     let rmu = racine(mu);
     let sigma = r0.scalaire(v0) / rmu;
     let alpha = 2.0 / rn - v0.scalaire(v0) / mu;
@@ -51,7 +64,7 @@ pub fn propager(mu: f64, r0: Vec3, v0: Vec3, t: f64) -> Option<(Vec3, Vec3)> {
     // strictement avec chi.
     let evaluer = |chi: f64| {
         let x2 = chi * chi;
-        let (c, s) = stumpff(alpha * x2);
+        let (c, s) = stumpff(alpha * x2, serie);
         let (t1, t2, t3) = (sigma * x2 * c, (1.0 - alpha * rn) * x2 * chi * s, rn * chi);
         let rayon = x2 * c + sigma * chi * (1.0 - alpha * x2 * s) + rn * (1.0 - alpha * x2 * c);
         (t1 + t2 + t3, t1.abs() + t2.abs() + t3.abs(), rayon, c, s)
@@ -152,14 +165,17 @@ mod essais {
 
     #[test]
     fn stumpff_continue_au_raccord() {
-        for z in [0.1f64, -0.1] {
-            let (a, b) = (stumpff(z * 0.999_999_9), stumpff(z * 1.000_000_1));
-            assert!((a.0 - b.0).abs() < 1e-8 && (a.1 - b.1).abs() < 1e-9);
+        for z in [0.1f64, -0.1, 3.0, -3.0] {
+            let (a, b) = (stumpff(z, z.abs() * 1.000_000_1), stumpff(z, 0.0));
+            assert!(
+                (a.0 - b.0).abs() < 2e-16 && (a.1 - b.1).abs() < 2e-15,
+                "{a:?} {b:?}"
+            );
         }
-        assert_eq!(stumpff(0.0), (0.5, 1.0 / 6.0));
+        assert_eq!(stumpff(0.0, SERIE), (0.5, 1.0 / 6.0));
         let z: f64 = -4.0;
-        assert!((stumpff(z).0 - (cosh(2.0) - 1.0) / 4.0).abs() < 1e-15);
+        assert!((stumpff(z, SERIE).0 - (cosh(2.0) - 1.0) / 4.0).abs() < 1e-15);
         let z: f64 = 4.0;
-        assert!((stumpff(z).0 - (1.0 - cos(2.0)) / 4.0).abs() < 1e-15);
+        assert!((stumpff(z, SERIE).0 - (1.0 - cos(2.0)) / 4.0).abs() < 1e-15);
     }
 }

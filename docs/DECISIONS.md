@@ -66,6 +66,8 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-025 · Un programme graphique par genre de corps.** Une scène sans planète à air n'en charge ni les tables ni les cartes. Rien de Kerr, d'un appareil ou d'un pays n'est accessible depuis cette scène : `kerr-controle frontieres` le vérifie.
 
+**D-026 · Un vrai cache des données téléchargées.** Demande de Sam, 30 décembre 2026. Contrat dans le plan, [02 · M07](../../analyse-refonte-kerr/plan-rust/02-monde.md), exigences C-01 à C-17, livré en J05 avant tout flux de tuiles en ligne. Les tuiles fines de J03 lisent des archives locales et préparent les mêmes piles.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

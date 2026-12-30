@@ -82,6 +82,10 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 
 1. La clôture de J00, dont J01 dépend selon le plan : parcours du jeu lancé et décisions de Sam.
 
+## Exigences ajoutées par Sam
+
+- Cache des données téléchargées, exigences C-01 à C-17 du plan 02 § M07. Prévu en J05, rien d'écrit encore hors les archives locales de tuiles.
+
 ## Suite proposée
 
 1. Finir J03.

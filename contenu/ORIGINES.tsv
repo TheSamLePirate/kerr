@@ -6,7 +6,7 @@ lune/couleur.jpg	photographie	NASA GSFC, CGI Moon Kit, LRO LROC WAC, https://svs
 lune/relief.elv	relief	NASA PDS, LRO LOLA LDEM_64, https://pds-geosciences.wustl.edu/lro/, repris de Black Hole GPU f38338a4e assets/planets-hd/moon-dem.bin	Domaine public (NASA)	scripts/build-dem.py de Black Hole GPU	2c9e73bbfbf6ab691828859912d03685
 polices/b612-mono.ttf	police	B612 Project Authors, https://github.com/polarsys/b612, Google Fonts ofl/b612mono	SIL Open Font License 1.1	copie sans modification	5e93188380a0030c3915cba237bbbae1
 polices/b612.ttf	police	B612 Project Authors, https://github.com/polarsys/b612, Google Fonts ofl/b612	SIL Open Font License 1.1	copie sans modification	fa90d8eae69479d601faec4217a84b2b
-polices/licence-ofl.txt	police	B612 Project Authors, https://github.com/polarsys/b612, Google Fonts ofl/b612	SIL Open Font License 1.1	copie sans modification	b0af3d4ce2632c0fe9e007e7e6d985b7
+polices/licence-ofl.txt	police	B612 Project Authors, https://github.com/polarsys/b612, Google Fonts ofl/b612	SIL Open Font License 1.1	copie, fins de ligne Unix	f3ad66074dc60095ffa13bc06a278b36
 scenes/clair-de-terre.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	77cffa86947da49b53f12d4a324055b0
 scenes/eclipse-2026.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	8d1797da9b5339122859f1e96859165f
 scenes/terre-lune.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	798dd46acc1fcd834d4a7fb733e04bd9

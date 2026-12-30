@@ -72,6 +72,30 @@ fn etat() -> impl Strategy<Value = (Vec3, Vec3)> {
         })
 }
 
+/// Chutes presque paraboliques : la CI y a trouvé un état où le calcul s'arrêtait sans conclure.
+#[test]
+fn presque_parabolique_converge() {
+    let r = Vec3::new(150433072.54057413, -43137064.20432497, -91095459.05190258);
+    let v = Vec3::new(-1879.7219680239841, 468.90239295493694, 799.5937319856573);
+    assert!(propager(MU_TERRE, r, v, 918548.2234523356).is_some());
+    let mut x = 0.5f64;
+    let mut suivant = || {
+        x = (x + 0.618_033_988_749_894_9).fract();
+        x
+    };
+    let mut echecs = 0;
+    for _ in 0..200_000 {
+        let r = Vec3::new(6.6e6 + 1e9 * suivant() * suivant(), 0.0, 0.0);
+        let k = 0.95 + 0.1 * suivant();
+        let sens = Vec3::new(2.0 * suivant() - 1.0, suivant(), 0.1)
+            .unitaire()
+            .unwrap();
+        let v = sens * ((2.0 * MU_TERRE / r.x).sqrt() * k);
+        echecs += usize::from(propager(MU_TERRE, r, v, 2e6 * suivant() - 1e6).is_none());
+    }
+    assert_eq!(echecs, 0);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 2000, failure_persistence: None, ..Default::default() })]
 

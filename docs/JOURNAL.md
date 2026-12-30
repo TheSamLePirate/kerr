@@ -2,7 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
-## 2026-12-31 · J03 · La fenêtre
+## 2026-12-31 · J03 · Deux défauts trouvés par la CI
+
+- **Orbites presque paraboliques.** Un essai tiré au hasard sous Linux a trouvé un état que `propager` abandonnait : `r − sin r` perd une soixantaine d'arrondis juste au-dessus du seuil des séries, le temps écoulé tremble plus que la tolérance et Newton ne conclut pas. Le calcul refait alors un essai avec les séries prolongées. Le premier essai ne change pas d'un bit, donc les parties enregistrées restent valables.
+- **Preuve.** Le cas de la CI, plus 200 000 orbites entre 0,95 et 1,05 fois la vitesse de libération : aucune abandonnée. Rouge avant la correction.
+- **Licence de police.** Fins de ligne Windows converties par Git, empreinte différente sur la CI. Le fichier est en fins de ligne Unix.
+
+## 2026-12-30 · J03 · La fenêtre
 
 - **Contribution.** `kerr` ouvre une fenêtre, charge la scène sans la bloquer, dessine, écoute souris et clavier, sauvegarde et rouvre. Parcours écrits, rejoués sur la vraie application, et relevé image par image.
 - **Preuve.** Premier parcours sur M1 Max en 1 920 × 1 080, machine partagée avec d'autres sessions : 94 images par seconde, GPU 5,3 ms en médiane, 0,7 % d'images au-delà de 20,8 ms, dont celles des photos et de la réouverture. Ce n'est pas la mesure de référence.
