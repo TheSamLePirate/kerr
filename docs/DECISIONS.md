@@ -22,6 +22,12 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-009 · Une seule dépendance externe dans le noyau.** `libm`. `proptest` ne sert qu'aux essais.
 
+**D-010 · Sauvegarde lisible sans son schéma.** Valeurs nommées, version par entité, empreinte du contenu. Une entité inconnue est conservée au lieu de rendre la partie illisible. Un fichier de chaque version reste dans les essais et ne se régénère jamais.
+
+**D-011 · Un axe non renouvelé revient au neutre.** Chaque axe déclare sa durée de validité, en temps simulé pour rester rejouable. Joueur, puis équipage, puis automates.
+
+**D-012 · Dépôt privé `TheSamLePirate/kerr`.** Accord de Sam pour pousser et pour envoyer les essais longs sur GitHub Actions. Privé par prudence, à cause des questions de licence ouvertes ci-dessous.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

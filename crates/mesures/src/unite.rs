@@ -26,7 +26,31 @@ pub enum Unite {
     Heure,
 }
 
+/// Symboles stables, écrits dans les sauvegardes.
+const SYMBOLES: [(Unite, &str); 13] = [
+    (Unite::SansUnite, "1"),
+    (Unite::Metre, "m"),
+    (Unite::Kilometre, "km"),
+    (Unite::Pied, "ft"),
+    (Unite::MilleMarin, "nmi"),
+    (Unite::MetreParSeconde, "m/s"),
+    (Unite::KilometreParHeure, "km/h"),
+    (Unite::Noeud, "kn"),
+    (Unite::Radian, "rad"),
+    (Unite::Degre, "deg"),
+    (Unite::Seconde, "s"),
+    (Unite::Minute, "min"),
+    (Unite::Heure, "h"),
+];
+
 impl Unite {
+    pub fn symbole(self) -> &'static str {
+        SYMBOLES[self as usize].1
+    }
+    pub fn depuis_symbole(texte: &str) -> Option<Self> {
+        SYMBOLES.iter().find(|s| s.1 == texte).map(|s| s.0)
+    }
+
     pub const fn dimension(self) -> Dimension {
         match self {
             Self::SansUnite => Dimension::SansDimension,

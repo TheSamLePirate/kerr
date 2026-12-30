@@ -2,13 +2,19 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-30 · J01 · Sauvegarde versionnée
+
+- **Contribution.** Contrat S05 du plan, partie format : la lecture construit une session neuve, une entité illisible est gardée intacte et réécrite telle quelle, un ordre déjà exécuté ne repasse pas.
+- **Preuve.** `crates/session/tests/sauvegarde.rs` et `src/document.rs`. Toute troncature et tout bit inversé sont détectés, les contenus hostiles sont refusés sans paniquer. La partie J01 est fermée et rouverte par le banc. `tests/parties/v1.kerr` fige le format 1.
+- **Limites.** Pas encore d'écriture sur disque : publication atomique, disque plein et coupure pendant l'écriture restent à faire en J03. L'import des parties de l'ancien jeu aussi (J04).
+
 ## 2026-12-30 · J01 · Opérations externes et files de travail
 
 - **Contribution.** `kerr-services` : contrat J01.4 §5 (résultat inconnu, réconciliation, coût engagé) et J01.3 (classes, quotas, vieillissement).
 - **Preuve.** `crates/services/tests/`. Les 46 656 suites de six gestes sur une opération suivent un modèle écrit à part. Le travail de fond passe en 1,1 s au plus sous un flot continu d'échéances. DG-1092 (réservations simultanées) a son essai.
 - **Limites.** Aucun fil d'exécution ni réseau : l'hôte les apportera en J02 et J05. Le budget n'a pas encore de fenêtre glissante (J13).
 
-## 2026-12-30 · J01 · Axes, événements dans le pas, lecture entre entités
+## 2026-12-30 · J01 · Axes, événements dans le pas, lecture entre entités (`107a884`)
 
 - **Contribution.** Axes tenus avec bornes, priorité, expiration et coupure. Le pas de la session s'arrête à l'instant exact d'un événement annoncé. Une entité lit une autre au début du pas.
 - **Preuve.** `crates/session/tests/pas.rs`. Contact d'une chute à 2 ns près, identique à 7, 30, 60 et 144 Hz, et à la relecture. Témoins fautifs : événement hors du pas, rafale sans fin.

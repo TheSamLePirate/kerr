@@ -9,8 +9,8 @@ use kerr_mesures::repere::{Inertiel, Position, Vec3, Vitesse};
 use kerr_mesures::temps::{Duree, Instant, Simulation};
 use kerr_mesures::unite::Dimension;
 use kerr_session::{
-    ActionValidee, Contexte, Contribution, DescripteurAction, EtatMobile, Genre, Parametre, Pas, Permission,
-    Preparation, Refus,
+    ActionValidee, Bloc, Champ, Contexte, Contribution, DescripteurAction, EtatMobile, Genre, Parametre, Pas,
+    Permission, Preparation, Refus,
 };
 
 use crate::deux_corps::{passage_periapside, periapside, propager};
@@ -58,6 +58,31 @@ pub struct CorpsLibre {
 }
 
 impl CorpsLibre {
+    pub const GENRE: &str = "kerr:corps-libre";
+
+    /// Relecture d'une sauvegarde. Les mêmes contrôles qu'à la création s'appliquent.
+    pub fn relire(version: u32, c: &Champ) -> Option<Box<dyn Contribution>> {
+        let vecteur = |nom| match c.lire(nom)? {
+            Champ::Liste(l) => match l.as_slice() {
+                [Champ::Reel(x), Champ::Reel(y), Champ::Reel(z)] => Some(Vec3::new(*x, *y, *z)),
+                _ => None,
+            },
+            _ => None,
+        };
+        if version != 1 {
+            return None;
+        }
+        let lu = Self::new(
+            Nom::new(c.texte("corps")?).ok()?,
+            c.reel("mu")?,
+            c.reel("rayon_libre")?,
+            Instant::new(Duree::flicks(c.entier("depart")?)),
+            Position::new(vecteur("r0")?),
+            Vitesse::new(vecteur("v0")?),
+        )?;
+        Some(Box::new(lu))
+    }
+
     /// `None` si l'orbite est dégénérée ou descend sous `rayon_libre`.
     pub fn new(
         corps: Nom,
@@ -165,6 +190,22 @@ impl Contribution for CorpsLibre {
             ("v0.z", self.v0.z),
         ] {
             p.reel(champ, x);
+        }
+    }
+
+    fn sauver(&self) -> Bloc {
+        let vecteur = |v: Vec3| Champ::Liste([v.x, v.y, v.z].map(Champ::Reel).into());
+        Bloc {
+            genre: Self::GENRE,
+            version: 1,
+            champs: Champ::objet([
+                ("corps", Champ::Texte(self.corps.to_string())),
+                ("mu", Champ::Reel(self.mu)),
+                ("rayon_libre", Champ::Reel(self.rayon_libre)),
+                ("depart", Champ::Entier(self.depart.depuis_origine().en_flicks())),
+                ("r0", vecteur(self.r0)),
+                ("v0", vecteur(self.v0)),
+            ]),
         }
     }
 

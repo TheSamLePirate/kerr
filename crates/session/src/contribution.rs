@@ -9,6 +9,7 @@ use crate::axes::{Axes, Commande, DescripteurAxe};
 use crate::catalogue::{Arguments, DescripteurAction};
 use crate::horloge::Regime;
 use crate::refus::Refus;
+use crate::sauvegarde::Bloc;
 
 /// Instant où une contribution est consultée ou avancée.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -143,6 +144,9 @@ pub trait Contribution: Send + Sync {
 
     /// Décrit tout l'état qui influence la suite, dans un ordre fixe.
     fn decrire(&self, puits: &mut dyn Puits);
+
+    /// Tout ce qu'il faut pour reprendre à cet instant. Le genre et ses anciennes versions restent relisibles.
+    fn sauver(&self) -> Bloc;
 
     /// Ce que les lecteurs voient à cet instant.
     fn publier(&self, contexte: &Contexte) -> Vec<EtatMobile>;

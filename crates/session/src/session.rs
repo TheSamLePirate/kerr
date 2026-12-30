@@ -9,6 +9,7 @@ use kerr_mesures::unite::Dimension;
 use crate::axes::{Axes, Lachee, Tenue};
 use crate::catalogue::{self, Arguments, DescripteurAction, Genre, Parametre, Permission};
 use crate::contribution::{ActionValidee, Contexte, Contribution, EtatMobile, Pas};
+use crate::document::Champ;
 use crate::horloge::{Arret, CompteRendu, Horloge, Regime};
 use crate::journal::{Evenement, Journal, Nature};
 use crate::ordre::{Auteur, IdOrdre, IdSession, Issue, Ordre, Quand};
@@ -84,10 +85,10 @@ pub enum ErreurEntite {
 }
 
 #[derive(Clone, Debug, Default)]
-struct Sorts {
+pub(crate) struct Sorts {
     /// Plus grand numéro dont le résultat a été oublié.
-    plancher: Option<u64>,
-    connus: BTreeMap<u64, (Empreinte, Issue)>,
+    pub(crate) plancher: Option<u64>,
+    pub(crate) connus: BTreeMap<u64, (Empreinte, Issue)>,
 }
 
 impl Sorts {
@@ -120,15 +121,17 @@ pub struct Instantane {
 
 pub struct Session {
     id: IdSession,
-    horloge: Horloge,
-    monde: Generation,
-    autorite: Generation,
-    entites: BTreeMap<Nom, Box<dyn Contribution>>,
+    pub(crate) horloge: Horloge,
+    pub(crate) monde: Generation,
+    pub(crate) autorite: Generation,
+    pub(crate) entites: BTreeMap<Nom, Box<dyn Contribution>>,
+    /// Entités d'une sauvegarde que cet hôte ne sait pas lire, gardées telles quelles.
+    pub(crate) absentes: BTreeMap<Nom, Champ>,
     axes: Axes,
     droits: BTreeMap<Auteur, Arc<BTreeSet<Permission>>>,
-    differes: BTreeMap<(Instant<Simulation>, u64), Arc<Ordre>>,
-    sequence: u64,
-    sorts: BTreeMap<Auteur, Sorts>,
+    pub(crate) differes: BTreeMap<(Instant<Simulation>, u64), Arc<Ordre>>,
+    pub(crate) sequence: u64,
+    pub(crate) sorts: BTreeMap<Auteur, Sorts>,
     journal: Journal,
     /// Durée simulée due, pas encore acceptée (moins d'un pas de grille).
     reserve: Duree,
@@ -160,6 +163,7 @@ impl Session {
             monde: Generation::default(),
             autorite: Generation::default(),
             entites: BTreeMap::new(),
+            absentes: BTreeMap::new(),
             axes: Axes::default(),
             droits: BTreeMap::new(),
             differes: BTreeMap::new(),
@@ -183,6 +187,7 @@ impl Session {
                 .iter()
                 .map(|(n, c)| (n.clone(), c.cloner()))
                 .collect(),
+            absentes: self.absentes.clone(),
             axes: self.axes.clone(),
             droits: self.droits.clone(),
             differes: BTreeMap::new(),
@@ -275,6 +280,9 @@ impl Session {
         r.entier("reserve", self.reserve.en_flicks());
         r.entier("reste", self.reste);
         self.axes.decrire_echeances(&mut r);
+        for nom in self.absentes.keys() {
+            r.texte("absente", nom.as_str());
+        }
         for (auteur, droits) in &self.droits {
             r.texte("droits", &format!("{auteur:?} {droits:?}"));
         }
@@ -295,7 +303,7 @@ impl Session {
     // --- Entités et droits : décisions de l'hôte
 
     pub fn inscrire(&mut self, nom: Nom, contribution: Box<dyn Contribution>) -> Result<(), ErreurEntite> {
-        if nom == cible_session() || self.entites.contains_key(&nom) {
+        if nom == cible_session() || self.entites.contains_key(&nom) || self.absentes.contains_key(&nom) {
             return Err(ErreurEntite::DejaPresente);
         }
         self.entites.insert(nom.clone(), contribution);
@@ -441,6 +449,14 @@ impl Session {
             .or_default()
             .retenir(id.numero, empreinte, issue.clone());
         issue
+    }
+
+    /// Premier numéro libre d'un auteur. À demander après une réouverture.
+    pub fn prochain_numero(&self, auteur: &Auteur) -> u64 {
+        self.sorts.get(auteur).map_or(0, |s| {
+            let dernier = s.connus.last_key_value().map(|(n, _)| *n).max(s.plancher);
+            dernier.map_or(0, |n| n.saturating_add(1))
+        })
     }
 
     /// Sort actuel d'un ordre déjà soumis.

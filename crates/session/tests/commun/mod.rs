@@ -205,6 +205,21 @@ impl Contribution for Machine {
             p.entier("fuite", f.load(Ordering::Relaxed).into());
         }
     }
+    fn sauver(&self) -> Bloc {
+        let r = Champ::Reel;
+        Bloc {
+            genre: "essai:machine",
+            version: 1,
+            champs: Champ::objet([
+                ("x", r(self.x)),
+                ("v", r(self.v)),
+                ("consigne", r(self.consigne)),
+                ("aide", Champ::Booleen(self.aide)),
+                ("carburant", r(self.carburant)),
+                ("treuil", Champ::Booleen(self.treuil)),
+            ]),
+        }
+    }
     fn publier(&self, _: &Contexte) -> Vec<EtatMobile> {
         Vec::new()
     }
@@ -319,6 +334,18 @@ impl Contribution for Balle {
         }
         p.booleen("posee", self.posee);
     }
+    fn sauver(&self) -> Bloc {
+        let champs = Champ::objet([
+            ("z", Champ::Reel(self.z)),
+            ("v", Champ::Reel(self.v)),
+            ("posee", Champ::Booleen(self.posee)),
+        ]);
+        Bloc {
+            genre: "essai:balle",
+            version: 1,
+            champs,
+        }
+    }
     fn publier(&self, _: &Contexte) -> Vec<EtatMobile> {
         use kerr_mesures::repere::{Position, Vec3, Vitesse};
         vec![EtatMobile {
@@ -341,4 +368,31 @@ pub fn tenue(s: &Session, canal: Canal, cible: &str, valeur: Option<f64>) -> Ten
 }
 pub fn hauteur(s: &Session, cible: &str) -> f64 {
     s.publier().mobiles[&nom(cible)][0].position.v.z
+}
+
+pub fn relire_machine(version: u32, c: &Champ) -> Option<Box<dyn Contribution>> {
+    let m = Machine {
+        x: c.reel("x")?,
+        v: c.reel("v")?,
+        consigne: c.reel("consigne")?,
+        aide: c.booleen("aide")?,
+        carburant: c.reel("carburant")?,
+        treuil: c.booleen("treuil")?,
+        fuite: None,
+    };
+    (version == 1).then(|| Box::new(m) as Box<dyn Contribution>)
+}
+pub fn relire_balle(version: u32, c: &Champ) -> Option<Box<dyn Contribution>> {
+    let b = Balle {
+        v: c.reel("v")?,
+        posee: c.booleen("posee")?,
+        ..Balle::new(c.reel("z")?)
+    };
+    (version == 1).then(|| Box::new(b) as Box<dyn Contribution>)
+}
+pub fn fabriques() -> Fabriques {
+    Fabriques::from([
+        ("essai:machine", relire_machine as Fabrique),
+        ("essai:balle", relire_balle),
+    ])
 }

@@ -8,6 +8,20 @@ use kerr_mesures::unite::{Dimension, Unite};
 use proptest::prelude::*;
 
 #[test]
+fn symboles_des_unites() {
+    let toutes = [
+        "1", "m", "km", "ft", "nmi", "m/s", "km/h", "kn", "rad", "deg", "s", "min", "h",
+    ];
+    for t in toutes {
+        assert_eq!(Unite::depuis_symbole(t).unwrap().symbole(), t);
+    }
+    assert_eq!(
+        (Unite::depuis_symbole("kn"), Unite::depuis_symbole("KN")),
+        (Some(Unite::Noeud), None)
+    );
+}
+
+#[test]
 fn unites() {
     assert_eq!(Unite::Pied.vers_si(1000.0), 304.8);
     assert!((Unite::Noeud.vers_si(3600.0) - 1852.0).abs() < 1e-9);

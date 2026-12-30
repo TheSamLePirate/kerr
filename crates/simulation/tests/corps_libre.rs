@@ -300,3 +300,35 @@ fn le_releve_couvre_tout_l_etat() {
         );
     }
 }
+
+/// Sauver puis relire rend exactement le même corps. Une valeur hors domaine ne passe pas.
+#[test]
+fn sauvegarde_du_corps_libre() {
+    let mut s = session(circulaire());
+    s.pas(Duree::secondes(100));
+    pousser(&mut s, 1, &[("prograde", 12.0)]);
+    let fabriques = Fabriques::from([(CorpsLibre::GENRE, CorpsLibre::relire as Fabrique)]);
+    let mut r = Session::ouvrir(&s.sauvegarder(), IdSession(2), &fabriques).unwrap();
+    assert!(r.absentes.is_empty());
+    s.pas(Duree::secondes(5000));
+    r.session.pas(Duree::secondes(5000));
+    assert_eq!(
+        (r.session.empreinte(), etat(&r.session)),
+        (s.empreinte(), etat(&s))
+    );
+
+    let bloc = circulaire().sauver();
+    assert!(CorpsLibre::relire(1, &bloc.champs).is_some());
+    assert!(CorpsLibre::relire(2, &bloc.champs).is_none());
+    let Champ::Objet(champs) = &bloc.champs else {
+        panic!()
+    };
+    for nom in champs.keys() {
+        let mut o = champs.clone();
+        o.remove(nom);
+        assert!(CorpsLibre::relire(1, &Champ::Objet(o)).is_none(), "{nom}");
+    }
+    let mut o = champs.clone();
+    o.insert("rayon_libre".into(), Champ::Reel(RAYON * 2.0));
+    assert!(CorpsLibre::relire(1, &Champ::Objet(o)).is_none());
+}

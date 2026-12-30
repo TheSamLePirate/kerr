@@ -29,6 +29,9 @@ impl Default for Empreinte {
 }
 
 impl Empreinte {
+    pub fn valeur(self) -> u128 {
+        self.0
+    }
     fn avaler(&mut self, octets: &[u8]) {
         for &o in octets {
             self.0 = (self.0 ^ u128::from(o)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);

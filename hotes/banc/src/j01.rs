@@ -1,7 +1,7 @@
 //! Partie de sortie du jalon J01 : une orbite basse, des ordres acceptés, refusés, annulés et révoqués.
 
 use kerr_mesures::identite::Nom;
-use kerr_mesures::releve::Releve;
+use kerr_mesures::releve::{Empreinte, Puits, Releve};
 use kerr_mesures::repere::{Position, Vec3, Vitesse};
 use kerr_mesures::temps::{DateUtc, Duree, Instant};
 use kerr_mesures::unite::Unite;
@@ -12,6 +12,8 @@ use kerr_simulation::deux_corps::MU_TERRE;
 
 /// État final attendu, au bit près, sur toute cible. Le changer invalide les relectures existantes.
 const EMPREINTE: &str = "1e5d693552b382f0d5468e8b37d24816";
+/// Empreinte du fichier de sauvegarde de cette partie : le même octet pour octet sur toute cible.
+const SAUVEGARDE: &str = "4a9eb3850ef6af58cb0f1a89139d8711";
 
 fn nom(s: &str) -> Nom {
     Nom::new(s).expect("nom valide")
@@ -229,6 +231,20 @@ pub fn controler(fautif: bool) -> Result<String, String> {
         .map_err(|e| format!("relecture : {e:?}"))?;
     comparer(&a.session, &relecture)?;
 
+    // Fermée puis rouverte, elle reprend au même point. Le fichier est le même sur chaque hôte.
+    let octets = a.session.sauvegarder();
+    let fabriques = Fabriques::from([(CorpsLibre::GENRE, CorpsLibre::relire as Fabrique)]);
+    let ouverture = Session::ouvrir(&octets, IdSession(4), &fabriques).map_err(|e| format!("{e:?}"))?;
+    if !ouverture.absentes.is_empty() {
+        return Err(format!("entités illisibles : {:?}", ouverture.absentes));
+    }
+    comparer(&a.session, &ouverture.session)?;
+    let mut fichier = Empreinte::default();
+    fichier.octets("sauvegarde", &octets);
+    if fichier.to_string() != SAUVEGARDE {
+        return Err(format!("sauvegarde {fichier}, attendue {SAUVEGARDE}"));
+    }
+
     let empreinte = a.session.empreinte().to_string();
     if empreinte != EMPREINTE {
         return Err(format!("empreinte {empreinte}, attendue {EMPREINTE}"));
@@ -239,8 +255,9 @@ pub fn controler(fautif: bool) -> Result<String, String> {
     Ok(format!(
         "J01 conforme : 60 Hz, 144 Hz et relecture identiques\n\
          instant accepté {} s, date {date} ({qualite:?})\n\
-         position {:.3?} m\nempreinte {empreinte}",
+         position {:.3?} m\nempreinte {empreinte}\nsauvegarde {} octets, {fichier}",
         a.session.instant().depuis_origine().en_secondes(),
-        mobile.position.v
+        mobile.position.v,
+        octets.len()
     ))
 }

@@ -1,5 +1,7 @@
 # État du projet
 
+Historique et preuves de chaque lot : [JOURNAL.md](JOURNAL.md).
+
 Mis à jour le 30 décembre 2026. Aucun jalon clos.
 
 ## J00 · Spécification — ouvert
@@ -28,25 +30,30 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Ordres : schéma, droits, expiration, idempotence, refus sans effet, annulation, coupure | Fait |
 | Relecture au bit près depuis le journal | Fait, dans les limites ci-dessous |
 | Première famille : corps libre képlérien | Fait, conforme à une solution à 50 chiffres |
-| Axes continus : bornes, source, expiration, retour au neutre | À faire |
-| Résultat inconnu d'une opération externe, réconciliation | À faire |
-| Files de travail par classe, quotas, vieillissement | À faire |
-| Arrêt sur événement dans un pas (contact, changement de domaine) | À faire |
-| Lecture d'une contribution par une autre dans le même pas | À faire |
-| Sauvegarde versionnée | À faire, J03 l'exige |
+| Axes continus : bornes, source, expiration, retour au neutre | Fait |
+| Arrêt exact sur événement dans un pas | Fait |
+| Lecture d'une entité par une autre, sans effet d'ordre | Fait |
+| Opération externe : résultat inconnu, réconciliation, coût réservé | Fait |
+| Files de travail par classe, quotas, vieillissement | Fait, sans fils d'exécution |
+| Sauvegarde versionnée et réouverture | Fait, sans écriture sur disque |
+| Campagne de mutations complète | À lire sur la CI |
 
-**Critère de sortie, partie sans écran.** Deux sessions entrelacées à 60 et 144 Hz jouent la même partie, avec refus, annulation, pause, coupure et changement de date. Leur état final et celui de la relecture sont identiques au bit près, sur ARM, sur x86-64 (Rosetta) et en version optimisée. Un ordre altéré de 1 µm/s est détecté.
+**Critère de sortie, partie sans écran.** Deux sessions entrelacées à 60 et 144 Hz jouent la même partie, avec refus, annulation, pause, coupure et changement de date. Leur état final et celui de la relecture sont identiques au bit près sur macOS ARM, macOS x86-64, Linux x64 et **Windows x64 MSVC**. La partie fermée puis rouverte reprend au même point. Un ordre altéré de 1 µm/s est détecté.
 
 ## Limites connues
 
-- **Windows : construit, jamais exécuté.** L'exécutable x64 GNU se lie. Ni MSVC, ni lancement sous Windows. L'accord x86-64 vient de macOS.
+- Windows : exécuté sur une machine hébergée, sans écran. Aucun GPU ni poste Windows réel n'a été essayé.
 - La relecture part d'une copie de session. L'ajout ou le retrait d'une entité en cours de route n'est pas rejoué : elle le refuse avec un motif.
 - L'exploration exhaustive couvre les suites de cinq gestes parmi neuf, avec une machine d'essai. Elle ne dit rien des suites plus longues.
 - Aucune mesure de performance n'a été faite.
 - Le corps libre ignore atmosphère, relief et perturbations.
 
+## Ce qui manque pour clore J01
+
+1. Lire la campagne de mutations et combler les trous, objectif 90 % des mutants pertinents.
+2. La clôture de J00, dont J01 dépend selon le plan : parcours du jeu lancé et décisions de Sam.
+
 ## Suite proposée
 
-1. Finir J01 : axes continus, événements dans le pas, sauvegarde versionnée.
-2. J02 : intégration continue Mac et Windows MSVC, puis adaptateur graphique minimal.
-3. J00 en parallèle : parcourir le jeu lancé et confronter ses menus au registre.
+1. J02 : hôte avec fils d'exécution, traçage d'un ordre jusqu'à la sortie, injection de pannes, puis adaptateur graphique minimal Metal et D3D12.
+2. J00 en parallèle : confronter les menus vivants du jeu au registre.
