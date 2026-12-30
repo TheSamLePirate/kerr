@@ -3,6 +3,7 @@
 Répondre et documenter en français. Le plan fait foi : [`../analyse-refonte-kerr/plan-rust/README.md`](../analyse-refonte-kerr/plan-rust/README.md) et ses consignes [`../analyse-refonte-kerr/CLAUDE.md`](../analyse-refonte-kerr/CLAUDE.md). Commencer par [docs/ETAT.md](docs/ETAT.md) et les dernières entrées de [docs/JOURNAL.md](docs/JOURNAL.md), puis [docs/DECISIONS.md](docs/DECISIONS.md).
 
 - `../black-hole-gpu` est une référence en lecture seule. La lire à la révision gelée (`git show f38338a4e:chemin`).
+- Une fois par copie du dépôt : `git config core.hooksPath .githooks` (format, clippy, frontières et registre avant chaque commit).
 - `sh verifier.sh` passe avant de conclure.
 - L'état accepté ne lit ni horloge système, ni bibliothèque mathématique du système (`kerr_mesures::math`), ni préférence d'affichage.
 - Une contribution prépare un état candidat avec `&self`. Elle n'a aucun état partagé modifiable.

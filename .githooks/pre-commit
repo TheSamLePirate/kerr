@@ -1,0 +1,7 @@
+#!/bin/sh
+# Contrôles rapides avant chaque commit. La suite complète : sh verifier.sh, puis la CI.
+set -e
+cargo fmt --all --check
+cargo clippy -q --locked --workspace --all-targets --target-dir target/clippy -- -D warnings
+cargo run -q --locked -p kerr-controle -- frontieres
+cargo run -q --locked -p kerr-controle -- verifier >/dev/null

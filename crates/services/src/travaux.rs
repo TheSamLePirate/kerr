@@ -61,6 +61,9 @@ struct Attente<T> {
     contenu: T,
 }
 
+/// Une file, triée par échéance puis par arrivée.
+type File<T> = BTreeMap<(Instant<Monotone>, u64), Attente<T>>;
+
 struct EnCours {
     classe: Classe,
     generation: Generation,
@@ -71,8 +74,8 @@ struct EnCours {
 pub struct Travaux<T> {
     reglages: Reglages,
     suivant: u64,
-    /// Par classe, triés par échéance puis par arrivée.
-    attente: [BTreeMap<(Instant<Monotone>, u64), Attente<T>>; 3],
+    /// Une par classe.
+    attente: [File<T>; 3],
     en_cours: BTreeMap<Ticket, EnCours>,
     mesures: [Mesures; 3],
 }
