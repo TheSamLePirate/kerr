@@ -1,0 +1,415 @@
+//! Une partie : la scène, la session qui fait autorité sur le temps, et la caméra.
+
+use std::sync::Arc;
+
+use kerr_contenu::ErreurContenu;
+use kerr_contenu::scene::{Lire, Scene};
+use kerr_mesures::angle::Radians;
+use kerr_mesures::identite::Nom;
+use kerr_mesures::longueur::Metres;
+use kerr_mesures::temps::{DateUtc, Duree, Instant, QualiteUtc, Tai};
+use kerr_mesures::unite::Unite;
+use kerr_monde::systeme::Systeme;
+use kerr_session::{
+    Action, Attendu, Auteur, Canal, Champ, ErreurDocument, ErreurSauvegarde, Fabriques, IdOrdre, IdSession,
+    Issue, Ordre, Permission, Quand, Refus, Session, Valeur, cible_session,
+};
+use kerr_vue::cliche::Cliche;
+use kerr_vue::pilote::Pilote;
+use kerr_vue::point::{ErreurVue, Point};
+
+use crate::commande::{Commande, VITESSES};
+
+/// Version du document d'une partie, qui contient celui de la session.
+const VERSION: u32 = 1;
+/// Marge gardée au bord des dates couvertes : la lumière du Soleil et des planètes part avant.
+const MARGE: Duree = Duree::secondes(2 * 86_400);
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RefusPartie {
+    Session(Refus),
+    Vue(ErreurVue),
+    /// L'éphéméride de la scène ne va pas jusque-là.
+    HorsDates {
+        debut: DateUtc,
+        fin: DateUtc,
+    },
+    Valeur,
+}
+
+impl From<ErreurVue> for RefusPartie {
+    fn from(e: ErreurVue) -> Self {
+        Self::Vue(e)
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ErreurOuverture {
+    Contenu(ErreurContenu),
+    Document(ErreurDocument),
+    /// Le document est intact, mais ce n'est pas une partie lisible par cette version.
+    Illisible,
+}
+
+impl From<ErreurContenu> for ErreurOuverture {
+    fn from(e: ErreurContenu) -> Self {
+        Self::Contenu(e)
+    }
+}
+
+/// Ce que l'interface affiche. Elle ne lit rien d'autre.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tableau {
+    pub titre: String,
+    pub date: DateUtc,
+    pub qualite: QualiteUtc,
+    pub pause: bool,
+    pub vitesse: f64,
+    pub ancre: String,
+    pub cible: String,
+    pub solidaire: bool,
+    /// Altitude au-dessus du rayon équatorial de l'ancre [m].
+    pub altitude: f64,
+    /// Distance à la cible [m].
+    pub distance: f64,
+    /// Champ vertical [degrés].
+    pub champ: f64,
+    pub correction: f64,
+    /// La fin des dates couvertes a arrêté le temps.
+    pub bute: bool,
+}
+
+pub struct Partie {
+    nom: String,
+    scene: Arc<Scene>,
+    systeme: Arc<Systeme>,
+    session: Session,
+    pilote: Pilote,
+    bute: bool,
+}
+
+fn joueur() -> Auteur {
+    Auteur {
+        nom: Nom::new("kerr:joueur").expect("nom constant valide"),
+        canal: Canal::Joueur,
+    }
+}
+
+fn depart(s: &Scene) -> Point {
+    let v = &s.vue;
+    Point {
+        ancre: v.ancre.clone(),
+        cible: v.cible.clone(),
+        solidaire: v.solidaire,
+        longitude: v.longitude,
+        latitude: v.latitude,
+        distance: v.distance,
+        champ: v.champ,
+        ecart: (Radians(0.0), Radians(0.0)),
+        correction: 0.0,
+    }
+}
+
+impl Partie {
+    /// Commence la scène `nom` du dossier de contenus.
+    pub fn commencer(nom: &str, id: IdSession, lire: Lire<'_>) -> Result<Self, ErreurOuverture> {
+        let scene = Scene::ouvrir(nom, lire)?;
+        let systeme = scene.systeme(lire)?;
+        // `systeme` a déjà refusé une date que la conversion refuserait.
+        let date = scene.date.vers_tai().map_err(|_| ErreurOuverture::Illisible)?.0;
+        let session = Session::new(id, date.vers_tt());
+        let pilote = Pilote::new(&systeme, depart(&scene));
+        Ok(Self::assembler(nom, scene, systeme, session, pilote))
+    }
+
+    fn assembler(nom: &str, scene: Scene, systeme: Systeme, mut session: Session, pilote: Pilote) -> Self {
+        session.accorder(joueur(), [Permission::Temps, Permission::Monde]);
+        Self {
+            nom: nom.to_owned(),
+            scene: Arc::new(scene),
+            systeme: Arc::new(systeme),
+            session,
+            pilote,
+            bute: false,
+        }
+    }
+
+    pub fn scene(&self) -> &Arc<Scene> {
+        &self.scene
+    }
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+    pub fn point(&self) -> &Point {
+        self.pilote.destination()
+    }
+    pub fn date(&self) -> Instant<Tai> {
+        self.session.date().vers_tai()
+    }
+
+    // --- Commandes
+
+    fn ordonner(&mut self, action: Action) -> Result<(), RefusPartie> {
+        let auteur = joueur();
+        let ordre = Ordre {
+            id: IdOrdre {
+                numero: self.session.prochain_numero(&auteur),
+                auteur,
+            },
+            session: self.session.id(),
+            actions: vec![action],
+            quand: Quand::Maintenant,
+            expire: None,
+            attendu: Attendu::default(),
+        };
+        match self.session.soumettre(ordre) {
+            Issue::Refuse(r) => Err(RefusPartie::Session(r)),
+            _ => Ok(()),
+        }
+    }
+
+    fn bornes(&self) -> (Instant<Tai>, Instant<Tai>) {
+        // TDB et TT diffèrent de 2 ms, la marge les couvre.
+        let (debut, fin) = self.systeme.ephemeride().couverture();
+        let tai = |t: Duree| kerr_mesures::temps::Instant::<kerr_mesures::temps::Tt>::new(t).vers_tai();
+        (
+            tai(debut.depuis_origine() + MARGE),
+            tai(fin.depuis_origine() - MARGE),
+        )
+    }
+
+    fn changer_date(&mut self, t: Instant<Tai>) -> Result<(), RefusPartie> {
+        let (debut, fin) = self.bornes();
+        let civil = |t| DateUtc::depuis_tai(t).map(|d| d.0);
+        if t < debut || t > fin {
+            return match (civil(debut), civil(fin)) {
+                (Ok(debut), Ok(fin)) => Err(RefusPartie::HorsDates { debut, fin }),
+                _ => Err(RefusPartie::Valeur),
+            };
+        }
+        let date = civil(t).map_err(|_| RefusPartie::Valeur)?;
+        self.ordonner(Action::new(&cible_session(), "date.changer").avec("date", Valeur::Date(date)))?;
+        self.bute = false;
+        Ok(())
+    }
+
+    fn vitesse(&mut self, facteur: f64) -> Result<(), RefusPartie> {
+        let v = Valeur::Nombre(facteur, Unite::SansUnite);
+        self.ordonner(Action::new(&cible_session(), "temps.regime").avec("facteur", v))
+    }
+
+    fn pause(&mut self, active: bool) -> Result<(), RefusPartie> {
+        self.ordonner(Action::new(&cible_session(), "temps.pause").avec("active", Valeur::Booleen(active)))
+    }
+
+    /// Une commande refusée ne change rien.
+    pub fn commander(&mut self, c: Commande) -> Result<(), RefusPartie> {
+        let facteur = f64::from(self.session.regime_effectif().en_milliemes()) / 1000.0;
+        match c {
+            Commande::Pause(active) => self.pause(active),
+            Commande::BasculerPause => self.pause(!self.session.en_pause()),
+            Commande::Vitesse(v) => self.vitesse(v),
+            Commande::Accelerer(plus) => {
+                let mut crans = VITESSES.iter().copied();
+                let voulu = if plus {
+                    crans.find(|v| *v > facteur * 1.001)
+                } else {
+                    crans.rev().find(|v| *v < facteur * 0.999)
+                };
+                // Au dernier cran, la touche n'a plus d'effet : ce n'est pas une faute.
+                voulu.map_or(Ok(()), |v| self.vitesse(v))
+            }
+            Commande::Date(d) => {
+                let t = d
+                    .vers_tai()
+                    .map_err(|_| RefusPartie::Session(Refus::impossible("date.avant_1972")))?;
+                self.changer_date(t.0)
+            }
+            Commande::Decaler(s) => self.changer_date(self.date() + Duree::secondes(s)),
+            Commande::Aller(nom) => {
+                let rang = self
+                    .systeme
+                    .rang(&nom)
+                    .ok_or(ErreurVue::CorpsInconnu(nom.clone()))?;
+                let rayon = self.systeme.astres()[rang].figure.demi_grand_axe().0;
+                let avant = self.point().clone();
+                self.pilote.aller(
+                    &self.systeme,
+                    Point {
+                        ancre: nom.clone(),
+                        cible: nom,
+                        // Le corps remplit la moitié de l'image, vu sous le même angle qu'avant.
+                        distance: Metres(rayon * 3.5),
+                        champ: Radians::depuis_degres(35.0),
+                        ecart: (Radians(0.0), Radians(0.0)),
+                        ..avant
+                    },
+                    false,
+                )?;
+                Ok(())
+            }
+            Commande::Viser(nom) => {
+                let avant = self.point().clone();
+                let point = Point {
+                    cible: nom,
+                    ecart: (Radians(0.0), Radians(0.0)),
+                    ..avant
+                };
+                self.pilote.aller(&self.systeme, point, false)?;
+                Ok(())
+            }
+            Commande::Suivant => {
+                let astres = self.systeme.astres();
+                let i = self.systeme.rang(&self.point().ancre).unwrap_or(0);
+                let nom = astres[(i + 1) % astres.len()].nom.clone();
+                self.commander(Commande::Aller(nom))
+            }
+            Commande::Solidaire(oui) => {
+                self.pilote.solidariser(&self.systeme, self.date(), oui)?;
+                Ok(())
+            }
+            Commande::Exposer(d) => {
+                self.pilote.corriger_exposition(&self.systeme, d);
+                Ok(())
+            }
+            Commande::Geste(g) => {
+                self.pilote.geste(&self.systeme, g);
+                Ok(())
+            }
+            Commande::Depart => {
+                let t = self.scene.date.vers_tai().map_err(|_| RefusPartie::Valeur)?.0;
+                self.changer_date(t)?;
+                self.vitesse(1.0)?;
+                self.pilote.aller(&self.systeme, depart(&self.scene), false)?;
+                Ok(())
+            }
+        }
+    }
+
+    // --- Temps et image
+
+    /// Avance du temps réel écoulé. Au bord des dates couvertes, le temps s'arrête et la partie se met en pause.
+    pub fn avancer(&mut self, reel: Duree) {
+        let fin = self.bornes().1;
+        let regime = i128::from(self.session.regime_effectif().en_milliemes());
+        let prevu = self.date() + Duree::flicks(reel.en_flicks() * regime / 1000);
+        if !self.session.en_pause() && prevu >= fin {
+            self.bute = self.pause(true).is_ok();
+            return;
+        }
+        self.session.avancer(reel);
+        if !self.session.en_pause() {
+            self.bute = false;
+        }
+    }
+
+    /// Cliché à dessiner. `dt` : temps réel depuis le précédent, pour la caméra.
+    pub fn cliche(&mut self, dt: Duree) -> Result<Cliche, ErreurVue> {
+        let t = self.date();
+        let camera = self.pilote.camera(&self.systeme, t, dt)?;
+        Cliche::prendre(&self.systeme, &camera, self.pilote.correction(), t)
+    }
+
+    pub fn tableau(&self, c: &Cliche) -> Tableau {
+        let p = self.point();
+        let rang = |n: &Nom| self.systeme.rang(n).unwrap_or(0);
+        let titre = |n: &Nom| {
+            self.scene
+                .corps(n)
+                .map_or_else(|| n.to_string(), |c| c.titre.clone())
+        };
+        let (a, b) = (&c.corps[rang(&p.ancre)], &c.corps[rang(&p.cible)]);
+        let (date, qualite) =
+            DateUtc::depuis_tai(c.instant).unwrap_or((self.scene.date, QualiteUtc::Extrapolee));
+        Tableau {
+            titre: self.scene.titre.clone(),
+            date,
+            qualite,
+            pause: self.session.en_pause(),
+            vitesse: f64::from(self.session.regime_effectif().en_milliemes()) / 1000.0,
+            ancre: titre(&p.ancre),
+            cible: titre(&p.cible),
+            solidaire: p.solidaire,
+            altitude: a.vers.norme() - a.rayons.0,
+            distance: b.vers.norme(),
+            champ: c.champ.to_degrees(),
+            correction: p.correction,
+            bute: self.bute,
+        }
+    }
+
+    // --- Sauvegarde
+
+    pub fn sauvegarder(&self) -> Vec<u8> {
+        let p = self.point();
+        let nom = |n: &Nom| Champ::Texte(n.to_string());
+        Champ::objet([
+            ("contenu", Champ::Texte("partie".into())),
+            ("version", Champ::Entier(VERSION.into())),
+            ("scene", Champ::Texte(self.nom.clone())),
+            ("session", self.session.document()),
+            (
+                "vue",
+                Champ::objet([
+                    ("ancre", nom(&p.ancre)),
+                    ("cible", nom(&p.cible)),
+                    ("solidaire", Champ::Booleen(p.solidaire)),
+                    ("longitude", Champ::Reel(p.longitude.0)),
+                    ("latitude", Champ::Reel(p.latitude.0)),
+                    ("distance", Champ::Reel(p.distance.0)),
+                    ("champ", Champ::Reel(p.champ.0)),
+                    ("ecart_droite", Champ::Reel(p.ecart.0.0)),
+                    ("ecart_haut", Champ::Reel(p.ecart.1.0)),
+                    ("correction", Champ::Reel(p.correction)),
+                ]),
+            ),
+        ])
+        .encoder()
+    }
+
+    /// Rouvre une partie. La scène est relue depuis ses contenus : la sauvegarde ne la recopie pas.
+    pub fn rouvrir(octets: &[u8], id: IdSession, lire: Lire<'_>) -> Result<Self, ErreurOuverture> {
+        use ErreurOuverture::Illisible;
+        let d = Champ::decoder(octets).map_err(ErreurOuverture::Document)?;
+        if d.texte("contenu") != Some("partie") || d.entier::<u32>("version") != Some(VERSION) {
+            return Err(Illisible);
+        }
+        let nom = d.texte("scene").ok_or(Illisible)?;
+        let scene = Scene::ouvrir(nom, lire)?;
+        let systeme = scene.systeme(lire)?;
+        let document = d.lire("session").ok_or(Illisible)?;
+        let session = Session::depuis_document(document, id, &Fabriques::new())
+            .map_err(|e| match e {
+                ErreurSauvegarde::Document(e) => ErreurOuverture::Document(e),
+                ErreurSauvegarde::Contenu => Illisible,
+            })?
+            .session;
+        let point = d.lire("vue").and_then(lire_point).ok_or(Illisible)?;
+        if systeme.rang(&point.ancre).is_none() || systeme.rang(&point.cible).is_none() {
+            return Err(Illisible);
+        }
+        let pilote = Pilote::new(&systeme, point);
+        let p = Self::assembler(nom, scene, systeme, session, pilote);
+        let (debut, fin) = p.bornes();
+        if p.date() < debut || p.date() > fin {
+            return Err(Illisible);
+        }
+        Ok(p)
+    }
+}
+
+fn lire_point(d: &Champ) -> Option<Point> {
+    let reel = |n: &str| d.reel(n).filter(|x| x.is_finite());
+    let nom = |n: &str| Nom::new(d.texte(n)?).ok();
+    Some(Point {
+        ancre: nom("ancre")?,
+        cible: nom("cible")?,
+        solidaire: d.booleen("solidaire")?,
+        longitude: Radians(reel("longitude")?),
+        latitude: Radians(reel("latitude")?),
+        distance: Metres(reel("distance")?),
+        champ: Radians(reel("champ")?),
+        ecart: (Radians(reel("ecart_droite")?), Radians(reel("ecart_haut")?)),
+        correction: reel("correction")?,
+    })
+}

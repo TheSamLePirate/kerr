@@ -60,7 +60,8 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 |---|---|
 | Éphémérides, orientation de la Terre et de la Lune, trajet de la lumière, aberration | Fait, conforme à SPICE et ERFA |
 | Paquet de scène, scènes dérivées par les données seules | Fait : `terre-lune`, `eclipse-2026`, `clair-de-terre` |
-| Vue : cible, orbite, transitions | Fait, sauvegarde à faire |
+| Vue : cible, orbite, transitions | Fait |
+| Partie sans fenêtre : date, vitesse, visée, sauvegarde, réouverture | Fait, le parcours demandé passe |
 | Rendu : Terre, air, nuages, Lune en relief, Soleil, étoiles, éclipses, exposition | Fait sans fenêtre, vérifié en lux et en cd/m² |
 | Tuiles fines : Terre à 500 m, Lune à 240 m | Sources téléchargées, à fabriquer |
 | Fenêtre, présentation et latence réelles | À faire |

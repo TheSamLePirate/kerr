@@ -373,6 +373,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kerr-jeu"
+version = "0.0.1"
+dependencies = [
+ "kerr-contenu",
+ "kerr-mesures",
+ "kerr-monde",
+ "kerr-session",
+ "kerr-vue",
+ "proptest",
+]
+
+[[package]]
 name = "kerr-mesures"
 version = "0.0.1"
 dependencies = [

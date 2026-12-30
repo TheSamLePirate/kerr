@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-30 · J03 · La partie sans fenêtre
+
+- **Contribution.** `kerr-jeu` réunit la scène, la session et la vue. Touches, automatisation et essais passent par les mêmes commandes, qui ont une forme écrite.
+- **Preuve.** `crates/jeu/tests/partie.rs` : date choisie, Terre visée depuis la Lune, changement de corps, sauvegarde puis réouverture au même octet, bord des dates couvertes, 300 suites de commandes au hasard.
+- **Défaut trouvé par le hasard.** Une latitude dépassait sa borne d'un arrondi en passant des étoiles au sol, puis changeait à la réouverture.
+- **Limites.** Les commandes de caméra ne sont pas encore dans le catalogue que lira TARS.
+
 ## 2026-12-30 · J03 · Contenus, vue et moteur de la première scène
 
 - **Contribution.** `kerr-contenu` lit les manifestes, les reliefs, les étoiles, et prépare les textures. `kerr-vue` place la caméra et rend un cliché immuable. `kerr-rendu` dessine : air à diffusion multiple, nuages, eau, villes, relief lunaire et ses ombres, éclipses, étoiles, exposition automatique. `kerr-capture` écrit une image sans fenêtre.

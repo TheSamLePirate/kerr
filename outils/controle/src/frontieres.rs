@@ -20,6 +20,17 @@ const AUTORISEES: &[(&str, &[&str])] = &[
         "kerr-contenu",
         &["flate2", "kerr-mesures", "kerr-monde", "toml", "zune-jpeg"],
     ),
+    // Le jeu sans fenêtre : ni GPU, ni fils, ni horloge.
+    (
+        "kerr-jeu",
+        &[
+            "kerr-contenu",
+            "kerr-mesures",
+            "kerr-monde",
+            "kerr-session",
+            "kerr-vue",
+        ],
+    ),
     // La vue lit le monde. Ni la session, ni le GPU.
     ("kerr-vue", &["kerr-mesures", "kerr-monde"]),
     ("kerr-services", &["kerr-mesures"]),
@@ -104,7 +115,7 @@ fn controler(arbre: &str) -> Resultat {
 mod essais {
     use super::*;
 
-    const SAIN: &str = "0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-hote v0\n\n0 kerr-rendu v0\n\n0 kerr-services v0\n\n0 kerr-sonde v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-capture v0\n\n0 kerr-contenu v0\n\n0 kerr-vue v0\n\n0 kerr-controle v0\n";
+    const SAIN: &str = "0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-hote v0\n\n0 kerr-rendu v0\n\n0 kerr-services v0\n\n0 kerr-sonde v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-capture v0\n\n0 kerr-contenu v0\n\n0 kerr-vue v0\n\n0 kerr-jeu v0\n\n0 kerr-controle v0\n";
 
     #[test]
     fn un_import_interdit_est_vu() {

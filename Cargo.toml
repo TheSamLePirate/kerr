@@ -12,6 +12,7 @@ license = "GPL-2.0-or-later"
 [workspace.dependencies]
 kerr-contenu = { path = "crates/contenu" }
 kerr-hote = { path = "crates/hote" }
+kerr-jeu = { path = "crates/jeu" }
 kerr-mesures = { path = "crates/mesures" }
 kerr-monde = { path = "crates/monde" }
 kerr-rendu = { path = "crates/rendu" }

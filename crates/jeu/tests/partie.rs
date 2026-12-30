@@ -1,0 +1,310 @@
+//! Le parcours demandé à J03, sans écran : choisir une date, viser la Terre depuis la Lune, changer de corps,
+//! sauvegarder et rouvrir.
+
+use std::io;
+
+use kerr_jeu::commande::{Commande, VITESSES, lire_date};
+use kerr_jeu::partie::{ErreurOuverture, Partie, RefusPartie};
+use kerr_mesures::identite::Nom;
+use kerr_mesures::temps::{DateUtc, Duree, QualiteUtc};
+use kerr_session::IdSession;
+use kerr_vue::pilote::Geste;
+use proptest::prelude::*;
+
+fn lire(f: &str) -> io::Result<Vec<u8>> {
+    std::fs::read(format!("{}/../../contenu/{f}", env!("CARGO_MANIFEST_DIR")))
+}
+fn commencer(nom: &str) -> Partie {
+    Partie::commencer(nom, IdSession(1), &lire).unwrap()
+}
+fn image() -> Duree {
+    Duree::fraction(1, 60).unwrap()
+}
+fn faire(p: &mut Partie, commandes: &[&str]) {
+    for c in commandes {
+        let commande = Commande::lire(c).unwrap_or_else(|| panic!("« {c} » illisible"));
+        assert_eq!(p.commander(commande), Ok(()), "{c}");
+    }
+}
+/// Laisse la caméra arriver.
+fn attendre(p: &mut Partie, images: u32) -> kerr_vue::cliche::Cliche {
+    for _ in 0..images {
+        p.avancer(image());
+        p.cliche(image()).unwrap();
+    }
+    p.cliche(Duree::ZERO).unwrap()
+}
+
+#[test]
+fn parcours_de_j03() {
+    let mut p = commencer("terre-lune");
+    faire(
+        &mut p,
+        &["date 2027-02-20T12:00:00Z", "vitesse 60", "aller kerr:lune"],
+    );
+    attendre(&mut p, 300);
+    faire(
+        &mut p,
+        &[
+            "viser kerr:terre",
+            "solidaire oui",
+            "orbite 0.3 -0.1",
+            "approcher 4",
+            "loupe 2",
+            "exposer 1.5",
+        ],
+    );
+    let c = attendre(&mut p, 300);
+    let t = p.tableau(&c);
+    assert_eq!((t.ancre.as_str(), t.cible.as_str()), ("Lune", "Terre"));
+    assert!(t.solidaire && t.vitesse == 60.0 && t.correction == 1.5);
+    assert!((3.5e8..4.1e8).contains(&t.distance), "{t:?}");
+    // Dix secondes réelles à soixante fois la vitesse : dix minutes.
+    assert_eq!(t.date.to_string(), "2027-02-20T12:10:00.000Z");
+    // La Terre est au centre de l'image, à l'aberration près.
+    let v = c.axes.appliquer(c.corps[0].vers.unitaire().unwrap());
+    assert!(v.z < -0.999_999, "{v:?}");
+
+    let octets = p.sauvegarder();
+    let mut q = Partie::rouvrir(&octets, IdSession(2), &lire).unwrap();
+    assert_eq!((p.point(), p.date()), (q.point(), q.date()));
+    assert_eq!(p.session().empreinte(), q.session().empreinte());
+    assert_eq!(
+        q.sauvegarder(),
+        octets,
+        "rouvrir puis sauvegarder rend le même fichier"
+    );
+    // Les deux continuent à l'identique. La caméra rouverte est déjà arrivée.
+    let (a, b) = (attendre(&mut p, 60), attendre(&mut q, 60));
+    assert_eq!(a.instant, b.instant);
+    for (x, y) in a.corps.iter().zip(&b.corps) {
+        assert!((x.vers - y.vers).norme() < 1e-6 * x.vers.norme());
+    }
+}
+
+/// Une vue prise en plein passage se sauvegarde à destination.
+#[test]
+fn sauvegarde_en_plein_passage() {
+    let mut p = commencer("terre-lune");
+    attendre(&mut p, 5);
+    faire(&mut p, &["aller kerr:lune"]);
+    let en_route = attendre(&mut p, 30);
+    let mut q = Partie::rouvrir(&p.sauvegarder(), IdSession(2), &lire).unwrap();
+    let arrivee = q.cliche(Duree::ZERO).unwrap();
+    assert!(arrivee.corps[1].vers.norme() < 7.0e6);
+    assert!(en_route.corps[1].vers.norme() > 2.0 * arrivee.corps[1].vers.norme());
+}
+
+#[test]
+fn vitesses_et_pause() {
+    let mut p = commencer("terre-lune");
+    let v = |p: &mut Partie| {
+        let c = p.cliche(Duree::ZERO).unwrap();
+        (p.tableau(&c).vitesse, p.tableau(&c).pause)
+    };
+    for attendu in &VITESSES[1..] {
+        faire(&mut p, &["plus-vite"]);
+        assert_eq!(v(&mut p).0, *attendu);
+    }
+    faire(&mut p, &["plus-vite", "moins-vite"]);
+    assert_eq!(v(&mut p).0, VITESSES[VITESSES.len() - 2]);
+    // Entre deux crans, on rejoint le voisin.
+    faire(&mut p, &["vitesse 45", "plus-vite"]);
+    assert_eq!(v(&mut p).0, 60.0);
+    faire(&mut p, &["vitesse 45", "moins-vite"]);
+    assert_eq!(v(&mut p).0, 10.0);
+    p.commander(Commande::BasculerPause).unwrap();
+    let avant = p.date();
+    attendre(&mut p, 10);
+    assert_eq!((p.date(), v(&mut p).1), (avant, true));
+    p.commander(Commande::BasculerPause).unwrap();
+    attendre(&mut p, 10);
+    assert!(p.date() > avant);
+    // Refus sans effet.
+    for faux in [0.0, -3.0, 1e9, f64::NAN] {
+        assert!(
+            matches!(p.commander(Commande::Vitesse(faux)), Err(RefusPartie::Session(_))),
+            "{faux}"
+        );
+        assert_eq!(v(&mut p).0, 10.0);
+    }
+}
+
+/// Au bout des dates couvertes, le temps s'arrête au lieu de sortir du monde connu.
+#[test]
+fn bord_des_dates() {
+    let mut p = commencer("terre-lune");
+    faire(&mut p, &["date 2149-12-28T00:00:00Z", "vitesse 1000000"]);
+    let c = attendre(&mut p, 60);
+    let t = p.tableau(&c);
+    assert!(t.pause && t.bute, "{t:?}");
+    assert_eq!(t.qualite, QualiteUtc::Extrapolee);
+    // On en repart en changeant de date.
+    faire(&mut p, &["date 2030-01-01T00:00:00Z", "pause non"]);
+    let c = attendre(&mut p, 2);
+    assert!(!p.tableau(&c).bute);
+    let avant = p.date();
+    for (d, attendu) in [("2150-06-01", false), ("1972-01-01", false), ("1969-07-20", true)] {
+        match p.commander(Commande::Date(lire_date(d).unwrap())) {
+            Err(RefusPartie::HorsDates { debut, fin }) => assert!(!attendu && debut < fin, "{d}"),
+            Err(RefusPartie::Session(_)) => assert!(attendu, "{d}"),
+            autre => panic!("{d} : {autre:?}"),
+        }
+    }
+    assert!(p.commander(Commande::Decaler(-3_000_000_000)).is_err());
+    assert_eq!(p.date(), avant);
+    faire(&mut p, &["decaler 86400"]);
+    assert_eq!(p.date(), avant + Duree::secondes(86_400));
+}
+
+#[test]
+fn corps_suivants_et_depart() {
+    let mut p = commencer("eclipse-2026");
+    let initial = (p.point().clone(), p.date());
+    let mut vus = Vec::new();
+    for _ in 0..3 {
+        faire(&mut p, &["suivant"]);
+        vus.push(p.point().ancre.to_string());
+        attendre(&mut p, 20);
+    }
+    assert_eq!(vus, ["kerr:lune", "kerr:soleil", "kerr:terre"]);
+    let inconnu = Commande::Aller(Nom::new("kerr:mars").unwrap());
+    let avant = p.point().clone();
+    assert!(matches!(p.commander(inconnu), Err(RefusPartie::Vue(_))));
+    assert_eq!(*p.point(), avant);
+    faire(&mut p, &["vitesse 600", "depart"]);
+    assert_eq!((p.point().clone(), p.date()), initial);
+}
+
+#[test]
+fn commandes_ecrites() {
+    for bon in [
+        "pause oui",
+        "vitesse 3.5",
+        "date 2026-08-12",
+        "date 2026-08-12 17:46",
+        "decaler -60",
+        "regard 0.1 0.2",
+        "loupe -1",
+        "depart",
+    ] {
+        assert!(Commande::lire(bon).is_some(), "{bon}");
+    }
+    for faux in [
+        "",
+        "pause",
+        "pause peut-être",
+        "vitesse",
+        "vitesse nan",
+        "vitesse 1 2",
+        "date 2026-13-01",
+        "date 2026-02-30",
+        "date 2026-01-01T25:00",
+        "date hier",
+        "aller",
+        "aller Terre!",
+        "orbite 1",
+        "orbite inf 0",
+        "depart vite",
+        "voler",
+    ] {
+        assert!(Commande::lire(faux).is_none(), "{faux}");
+    }
+    let d = DateUtc::new(2016, 12, 31, 23, 59, 60).unwrap();
+    assert_eq!(lire_date("2016-12-31T23:59:60Z"), Some(d));
+    assert_eq!(lire_date("2017-12-31T23:59:60Z"), None);
+}
+
+#[test]
+fn sauvegardes_fautives_refusees() {
+    let p = commencer("terre-lune");
+    let bon = p.sauvegarder();
+    let refus = |o: &[u8]| Partie::rouvrir(o, IdSession(2), &lire).err();
+    assert!(matches!(
+        refus(&bon[..bon.len() - 1]),
+        Some(ErreurOuverture::Document(_))
+    ));
+    assert!(matches!(
+        refus(b"autre chose"),
+        Some(ErreurOuverture::Document(_))
+    ));
+    // Une session seule est un document valide, pas une partie.
+    assert_eq!(
+        refus(&p.session().sauvegarder()),
+        Some(ErreurOuverture::Illisible)
+    );
+    // La scène a disparu du disque : dit comme tel.
+    let sans = |f: &str| {
+        if f.starts_with("scenes/") {
+            Err(io::ErrorKind::NotFound.into())
+        } else {
+            lire(f)
+        }
+    };
+    assert!(matches!(
+        Partie::rouvrir(&bon, IdSession(2), &sans).err(),
+        Some(ErreurOuverture::Contenu(_))
+    ));
+    let change = |cle: &str, v: kerr_session::Champ| {
+        let kerr_session::Champ::Objet(mut d) = kerr_session::Champ::decoder(&bon).unwrap() else {
+            panic!()
+        };
+        match cle.strip_prefix("vue.") {
+            None => {
+                d.insert(cle.into(), v);
+            }
+            Some(k) => {
+                let Some(kerr_session::Champ::Objet(vue)) = d.get_mut("vue") else {
+                    panic!()
+                };
+                vue.insert(k.into(), v);
+            }
+        }
+        kerr_session::Champ::Objet(d).encoder()
+    };
+    use kerr_session::Champ::{Entier, Reel, Texte};
+    for (cle, v) in [
+        ("version", Entier(2)),
+        ("scene", Entier(1)),
+        ("vue", Entier(1)),
+        ("vue.ancre", Texte("kerr:mars".into())),
+        ("vue.cible", Texte("n'importe quoi".into())),
+        ("vue.distance", Reel(f64::NAN)),
+        ("vue.solidaire", Entier(1)),
+    ] {
+        assert_eq!(refus(&change(cle, v)), Some(ErreurOuverture::Illisible), "{cle}");
+    }
+    // Une distance absurde mais finie est ramenée dans les bornes de la vue.
+    let q = Partie::rouvrir(&change("vue.distance", Reel(1.0)), IdSession(2), &lire).unwrap();
+    assert!(q.point().distance.0 > 6.4e6);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 300, failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// Suites quelconques de commandes : jamais de panique, une image à chaque pas, et une sauvegarde qui se rouvre.
+    #[test]
+    fn suites_quelconques(gestes in prop::collection::vec((0u8..14, -2.0f64..2.0, -2.0f64..2.0), 1..40)) {
+        let mut p = commencer("clair-de-terre");
+        for (g, a, b) in gestes {
+            let c = match g {
+                0 => Commande::BasculerPause,
+                1 => Commande::Accelerer(a > 0.0),
+                2 => Commande::Decaler((a * 1e9) as i64),
+                3 => Commande::Suivant,
+                4 => Commande::Viser(Nom::new(["kerr:terre", "kerr:lune", "kerr:soleil", "kerr:rien"][(b.abs() * 1.99) as usize]).unwrap()),
+                5 => Commande::Solidaire(a > 0.0),
+                6 => Commande::Exposer(a * 20.0),
+                7 => Commande::Depart,
+                8 => Commande::Vitesse(a * 1e6),
+                _ => Commande::Geste(Geste { orbite: (a, b), approche: a * 9.0, regard: (b, a), loupe: b * 9.0 }),
+            };
+            let _ = p.commander(c);
+            p.avancer(image());
+            prop_assert!(p.cliche(image()).is_ok());
+        }
+        let q = Partie::rouvrir(&p.sauvegarder(), IdSession(2), &lire).unwrap();
+        prop_assert_eq!(p.point(), q.point());
+        prop_assert_eq!(p.date(), q.date());
+    }
+}

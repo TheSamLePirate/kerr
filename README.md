@@ -16,6 +16,7 @@ Détail et suite : [docs/ETAT.md](docs/ETAT.md).
 | `crates/rendu` | Périphérique graphique, moteur des scènes, épreuves des adaptateurs |
 | `crates/contenu` | Manifestes de scène, décodage et préparation des ressources |
 | `crates/vue` | Caméra, passages d'un corps à l'autre, cliché immuable |
+| `crates/jeu` | La partie sans fenêtre : scène, session, vue, commandes, sauvegarde |
 | `crates/simulation` | Familles de simulation. Aujourd'hui : corps libre képlérien |
 | `hotes/capture` | Image d'une scène, sans fenêtre |
 | `hotes/banc` | Hôte sans écran, partie de sortie J01 |

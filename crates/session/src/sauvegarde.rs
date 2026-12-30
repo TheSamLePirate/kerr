@@ -58,7 +58,8 @@ impl Session {
         self.document().encoder()
     }
 
-    pub(crate) fn document(&self) -> Champ {
+    /// L'état à enregistrer, à placer seul ou dans un document plus grand.
+    pub fn document(&self) -> Champ {
         let h = &self.horloge;
         let mut entites = self.absentes.clone();
         for (nom, c) in &self.entites {
@@ -103,7 +104,16 @@ impl Session {
         fabriques: &Fabriques,
     ) -> Result<Ouverture, ErreurSauvegarde> {
         let d = Champ::decoder(octets).map_err(ErreurSauvegarde::Document)?;
-        lire_session(&d, id, fabriques).ok_or(ErreurSauvegarde::Contenu)
+        Self::depuis_document(&d, id, fabriques)
+    }
+
+    /// Inverse de [`Session::document`].
+    pub fn depuis_document(
+        d: &Champ,
+        id: IdSession,
+        fabriques: &Fabriques,
+    ) -> Result<Ouverture, ErreurSauvegarde> {
+        lire_session(d, id, fabriques).ok_or(ErreurSauvegarde::Contenu)
     }
 
     /// Entités conservées sans être lues.

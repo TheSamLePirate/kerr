@@ -10,7 +10,7 @@ use kerr_mesures::repere::{Matrice3, Position, Vec3, Vitesse};
 use kerr_mesures::temps::{Duree, Instant, Tai};
 use kerr_monde::systeme::Systeme;
 
-use crate::point::{Camera, ErreurVue, Point, angles, centrer, direction, rang};
+use crate::point::{Camera, ErreurVue, LATITUDE_MAX, Point, angles, centrer, direction, rang};
 
 /// Constante de temps des gestes [s] : l'image suit la main sans à-coup ni retard sensible.
 const SUIVI: f64 = 0.06;
@@ -147,6 +147,8 @@ impl Pilote {
             let apres = p.repere(systeme, t)?;
             let d = avant.transposee().appliquer(direction(p.longitude, p.latitude));
             (p.longitude, p.latitude) = angles(apres.appliquer(d));
+            // L'aller-retour par les vecteurs peut dépasser la borne d'un arrondi.
+            p.latitude.0 = p.latitude.0.clamp(-LATITUDE_MAX, LATITUDE_MAX);
         }
         Ok(())
     }
