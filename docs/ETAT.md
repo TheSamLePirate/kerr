@@ -46,9 +46,9 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 |---|---|
 | Archives de relecture, divergence volontaire située | Fait, vérifié sur macOS, Linux et Windows par la CI |
 | Compilation et essais Windows x64 MSVC | Fait, à chaque envoi |
-| Hôte avec fils d'exécution, pannes injectées | À faire |
-| Traçage d'un ordre jusqu'à la sortie visible | À faire |
-| Écriture atomique sur disque, coupures simulées | À faire |
+| Hôte avec fils d'exécution, pannes injectées | Fait |
+| Traçage d'un ordre jusqu'à l'image qui le montre | Fait en temps virtuel, à brancher sur une vraie présentation |
+| Écriture atomique sur disque, coupures simulées | Fait |
 | Adaptateurs graphiques minimaux, Metal et D3D12 | À faire |
 
 ## Limites connues

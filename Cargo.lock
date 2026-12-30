@@ -64,6 +64,7 @@ version = "0.0.1"
 dependencies = [
  "kerr-mesures",
  "kerr-monde",
+ "kerr-services",
  "kerr-session",
  "kerr-simulation",
 ]
@@ -71,6 +72,14 @@ dependencies = [
 [[package]]
 name = "kerr-controle"
 version = "0.0.1"
+
+[[package]]
+name = "kerr-hote"
+version = "0.0.1"
+dependencies = [
+ "kerr-mesures",
+ "kerr-services",
+]
 
 [[package]]
 name = "kerr-mesures"

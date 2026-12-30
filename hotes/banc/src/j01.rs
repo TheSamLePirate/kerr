@@ -95,7 +95,25 @@ fn partie(fautif: bool) -> Vec<Etape> {
     ]
 }
 
-fn ouvrir(id: u64) -> Session {
+/// Petite impulsion du joueur, préparée sous les générations courantes.
+pub fn impulsion_du_joueur(s: &Session, numero: u64) -> Ordre {
+    Ordre {
+        id: IdOrdre {
+            auteur: auteur(Canal::Joueur),
+            numero,
+        },
+        session: s.id(),
+        actions: vec![impulsion("normale", 0.1)],
+        quand: Quand::Maintenant,
+        expire: None,
+        attendu: Attendu {
+            monde: Some(s.generation_monde()),
+            autorite: Some(s.generation_autorite()),
+        },
+    }
+}
+
+pub fn ouvrir(id: u64) -> Session {
     let t0 = date(2026, 12, 30, 20).vers_tai().expect("après 1972").0.vers_tt();
     let mut s = Session::new(IdSession(id), t0);
     use Permission::*;

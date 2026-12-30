@@ -1,6 +1,7 @@
 //! Hôte sans écran : ni fenêtre, ni GPU, ni réseau.
 
 mod j01;
+mod trace;
 
 use std::process::ExitCode;
 
@@ -10,7 +11,8 @@ const USAGE: &str = "\
 kerr-banc j01                    deux sessions entrelacées, relecture et réouverture de la partie J01
 kerr-banc j01 --temoin-fautif    même contrôle avec un ordre altéré : il doit échouer
 kerr-banc enregistrer <fichier> [--fautif]    archive de la partie J01
-kerr-banc relire <fichier>       rejoue une archive et compare chaque point de contrôle";
+kerr-banc relire <fichier>       rejoue une archive et compare chaque point de contrôle
+kerr-banc trace                  suit des ordres du geste à l'image, en temps virtuel";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -20,6 +22,16 @@ fn main() -> ExitCode {
         ["j01", "--temoin-fautif"] => j01::controler(true),
         ["enregistrer", fichier] => enregistrer(fichier, false),
         ["enregistrer", fichier, "--fautif"] => enregistrer(fichier, true),
+        ["trace"] => trace::mesurer(600, 5, 2).map(|l| {
+            let ms = |d: kerr_mesures::temps::Duree| d.en_secondes() * 1000.0;
+            format!(
+                "{} ordres suivis, médiane {:.3} ms, p95 {:.3} ms, max {:.3} ms (temps virtuel)",
+                l.nombre,
+                ms(l.mediane),
+                ms(l.p95),
+                ms(l.max)
+            )
+        }),
         ["relire", fichier] => std::fs::read(fichier)
             .map_err(|e| e.to_string())
             .and_then(|o| rejouer(&o)),

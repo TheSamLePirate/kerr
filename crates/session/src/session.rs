@@ -117,6 +117,8 @@ pub struct Instantane {
     pub instant: Instant<Simulation>,
     pub date: Instant<Tt>,
     pub mobiles: BTreeMap<Nom, Vec<EtatMobile>>,
+    /// Numéro du premier événement que cette vue ne contient pas. Il relie un ordre à l'image qui le montre.
+    pub evenements: u64,
 }
 
 pub struct Session {
@@ -247,6 +249,7 @@ impl Session {
             monde: self.monde,
             instant: contexte.instant,
             date: contexte.date,
+            evenements: self.journal.suivant(),
             mobiles: self
                 .entites
                 .iter()

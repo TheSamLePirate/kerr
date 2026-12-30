@@ -12,6 +12,7 @@ Détail et suite : [docs/ETAT.md](docs/ETAT.md).
 | `crates/monde` | WGS 84, géodésie, repère tangent |
 | `crates/session` | Autorité du temps et des ordres, transactions, journal, relecture |
 | `crates/services` | Règles des opérations externes et des files de travail |
+| `crates/hote` | Horloge, fils d'exécution et disque réels |
 | `crates/simulation` | Familles de simulation. Aujourd'hui : corps libre képlérien |
 | `hotes/banc` | Hôte sans écran, partie de sortie J01 |
 | `outils/controle` | Registre J00 et frontières entre paquets |

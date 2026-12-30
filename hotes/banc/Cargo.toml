@@ -12,5 +12,6 @@ workspace = true
 [dependencies]
 kerr-mesures.workspace = true
 kerr-monde.workspace = true
+kerr-services.workspace = true
 kerr-session.workspace = true
 kerr-simulation.workspace = true

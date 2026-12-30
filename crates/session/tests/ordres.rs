@@ -38,7 +38,12 @@ fn sec_ec130_01_un_secours_refuse_ne_change_rien() {
     assert_eq!(r, Refus::choix("secours.treuil_absent", vec!["h145"]));
     assert_eq!(r.nature(), NatureRefus::ChoixNecessaire);
     assert_eq!(avant.premier_ecart(&s.releve_complet()), None);
-    assert_eq!(vue, s.publier());
+    // Même vue pour le joueur. Seul le compteur d'événements a avancé : le refus est noté à l'audit.
+    let apres = Instantane {
+        evenements: vue.evenements,
+        ..(*s.publier()).clone()
+    };
+    assert_eq!((&*vue, vue.evenements + 1), (&apres, s.publier().evenements));
     // Le refus n'est visible que dans l'audit, avec sa cause.
     let dernier = s
         .journal()

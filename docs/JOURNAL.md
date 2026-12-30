@@ -2,6 +2,12 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-30 · J02 · Fils d'exécution, disque, traçage
+
+- **Contribution.** `kerr-hote`, seul paquet à lire l'heure et à créer des fils. Écriture qui survit à une coupure. Suivi d'un ordre de sa réception à l'image qui le montre.
+- **Preuve.** `crates/hote/tests/equipe.rs` : une panique reste dans sa tâche, une réponse de l'ancienne scène est périmée, cent fermetures en plein travail ne laissent ni fil ni tâche. `crates/services/tests/stockage.rs` : coupure à chaque opération, avec tous les états qu'un disque peut garder, et un disque menteur que l'exploration démasque. `kerr-banc trace` : latence exacte de 0 à 3 images de retard.
+- **Limites.** La latence est calculée en temps virtuel : aucune mesure réelle d'affichage n'existe encore. Le modèle de disque ne couvre ni secteurs défectueux ni disques en réseau.
+
 ## 2026-12-30 · J02 · Archives de relecture
 
 - **Contribution.** Première moitié du laboratoire : une archive contient un départ, ce qui a été accepté et des points de contrôle complets. `kerr-banc enregistrer` et `kerr-banc relire`.
