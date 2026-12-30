@@ -10,6 +10,7 @@ const AUTORISEES: &[(&str, &[&str])] = &[
     ("kerr-mesures", &["libm"]),
     ("kerr-monde", &["kerr-mesures"]),
     ("kerr-session", &["kerr-mesures"]),
+    ("kerr-services", &["kerr-mesures"]),
     ("kerr-simulation", &["kerr-mesures", "kerr-session"]),
     (
         "kerr-banc",
@@ -71,7 +72,7 @@ fn controler(arbre: &str) -> Resultat {
 mod essais {
     use super::*;
 
-    const SAIN: &str = "0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-controle v0\n";
+    const SAIN: &str = "0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-services v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-controle v0\n";
 
     #[test]
     fn un_import_interdit_est_vu() {

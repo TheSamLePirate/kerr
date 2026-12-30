@@ -109,6 +109,11 @@ echelle!(
     Simulation,
     "SIM"
 );
+echelle!(
+    /// Horloge de service de l'hôte : ne recule pas, ne suit pas le temps simulé.
+    Monotone,
+    "MONO"
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Instant<E: Echelle> {
@@ -313,6 +318,13 @@ impl DateUtc {
         } else {
             Err(ErreurDate::Invalide)
         }
+    }
+
+    /// Année, mois, jour, heure, minute, seconde, puis fraction en flicks : l'inverse de [`DateUtc::new`] et
+    /// [`DateUtc::avec_fraction`].
+    pub fn champs(self) -> ([i32; 6], u32) {
+        let c = [self.mois, self.jour, self.heure, self.minute, self.seconde].map(i32::from);
+        ([self.annee, c[0], c[1], c[2], c[3], c[4]], self.fraction)
     }
 
     pub fn vers_tai(self) -> Result<(Instant<Tai>, QualiteUtc), ErreurDate> {

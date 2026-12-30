@@ -1,0 +1,22 @@
+# Journal
+
+Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
+
+## 2026-12-30 · J01 · Opérations externes et files de travail
+
+- **Contribution.** `kerr-services` : contrat J01.4 §5 (résultat inconnu, réconciliation, coût engagé) et J01.3 (classes, quotas, vieillissement).
+- **Preuve.** `crates/services/tests/`. Les 46 656 suites de six gestes sur une opération suivent un modèle écrit à part. Le travail de fond passe en 1,1 s au plus sous un flot continu d'échéances. DG-1092 (réservations simultanées) a son essai.
+- **Limites.** Aucun fil d'exécution ni réseau : l'hôte les apportera en J02 et J05. Le budget n'a pas encore de fenêtre glissante (J13).
+
+## 2026-12-30 · J01 · Axes, événements dans le pas, lecture entre entités
+
+- **Contribution.** Axes tenus avec bornes, priorité, expiration et coupure. Le pas de la session s'arrête à l'instant exact d'un événement annoncé. Une entité lit une autre au début du pas.
+- **Preuve.** `crates/session/tests/pas.rs`. Contact d'une chute à 2 ns près, identique à 7, 30, 60 et 144 Hz, et à la relecture. Témoins fautifs : événement hors du pas, rafale sans fin.
+- **Limites.** L'expiration d'un axe se compte en temps simulé. Aucun appareil réel n'utilise encore ces axes.
+
+## 2026-12-30 · J00 et J01 · Registre, oracles, noyau de session (`107a884`)
+
+- **Contribution.** Registre de 5 438 entrées, ressources et droits, temps exact, WGS 84, ordres atomiques, relecture, corps libre képlérien.
+- **Preuve.** [CI du commit](https://github.com/TheSamLePirate/kerr/actions/runs/52838257621) : la partie J01 donne la même empreinte sous Windows x64 MSVC, Linux, macOS ARM et macOS x86-64. SEC-EC130-01 est le premier défaut du registre à avoir son essai.
+- **Défauts trouvés par mutation.** Le solveur képlérien repartait en bissection une fois convergé : 200 itérations au pire, 14 après correction. L'horloge pouvait disparaître du relevé d'état sans qu'aucun essai ne le voie.
+- **Limites.** Campagne de mutations locale interrompue, à refaire sur la CI.

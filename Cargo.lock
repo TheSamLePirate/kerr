@@ -89,6 +89,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kerr-services"
+version = "0.0.1"
+dependencies = [
+ "kerr-mesures",
+]
+
+[[package]]
 name = "kerr-session"
 version = "0.0.1"
 dependencies = [
