@@ -10,7 +10,7 @@
 
 ## Droits consignés dans le jeu
 
-Relevé des mentions écrites dans le dépôt. Ce n'est pas un avis juridique.
+Relevé des mentions écrites dans le dépôt. Ce n'est pas un avis juridique. Le sort de chaque famille est décidé en D-013 et D-014 de [DECISIONS.md](DECISIONS.md).
 
 | Familles | Mention relevée | Conséquence à trancher |
 |---|---|---|

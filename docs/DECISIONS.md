@@ -26,14 +26,23 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-011 · Un axe non renouvelé revient au neutre.** Chaque axe déclare sa durée de validité, en temps simulé pour rester rejouable. Joueur, puis équipage, puis automates.
 
-**D-012 · Dépôt privé `TheSamLePirate/kerr`.** Accord de Sam pour pousser et pour envoyer les essais longs sur GitHub Actions. Privé par prudence, à cause des questions de licence ouvertes ci-dessous.
+**D-012 · Dépôt public `TheSamLePirate/kerr`.** Décision de Sam, 30 décembre 2026, qui remplace le choix privé du même jour : les essais longs profitent de GitHub Actions sans quota de minutes.
+
+**D-013 · Licence GPL 2.0 ou ultérieure.** Sam m'a laissé le choix. L'A320 et le H145 de FlightGear sont sous GPL v2, et le jeu actuel en a porté des systèmes entiers (`src/a320/systems/nasal`). Reprendre ces systèmes sous une licence plus permissive n'est pas possible. « Ou ultérieure » garde la porte ouverte aux éléments GPL v3. Le code écrit pour Kerr reste celui de Sam, qui peut le proposer aussi sous une autre licence. Ceci est une lecture des licences, pas un avis juridique.
+
+**D-014 · Règle d'entrée d'une ressource.** Rien n'entre au dépôt sans auteur, source, licence et recette écrits dans `ressources/ORIGINES.tsv`. Conséquences :
+
+| Ressource | Décision |
+|---|---|
+| FlightGear : A320, H145, EC130, navette, navigation, approches, Boeing | Reprise possible sous GPL, avec leurs crédits |
+| Police A320, GPL v3 seule | Non reprise. Police libre de remplacement ou dessin neuf |
+| Porte-avions, avions et navires sans licence consignée, salissure d'objectif | Non repris tant que l'origine manque. Remplacement prévu |
+| CC BY, CC BY-SA, ODbL, domaine public | Reprise avec crédit, partage à l'identique où il est exigé |
 
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |
 |---|---|---|
-| Licence du nouveau jeu. L'A320, les hélicoptères, la navette et la navigation dérivent de FlightGear, sous GPL ([détail](J00-RESSOURCES.md)) | Aucune ressource importée | J05, J08 |
-| Astronaute CGTrader : le contrat autorise-t-il un second projet ? | Non importé | J09 |
 | PC Windows minimal : GPU intégré AMD ou Intel, mémoire, cible | Aucun | J03, premier essai matériel |
 | Jeu complet dans le navigateur, ou seulement Crew ? | Crew web, jeu natif | Hôtes de J04 |
 | Budgets de Q02 et taux d'images manquées toléré | Valeurs proposées par le plan | J03 |
