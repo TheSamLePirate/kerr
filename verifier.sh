@@ -1,5 +1,6 @@
 #!/bin/sh
-# Tous les contrôles, depuis la racine. S'arrête en échec si l'un d'eux échoue.
+# Contrôles locaux, depuis la racine. S'arrête en échec si l'un d'eux échoue.
+# Linux et Windows x64 sont essayés par la CI. `sh verifier.sh tout` ajoute macOS x86-64 et Windows GNU.
 # Les constructions indépendantes tournent ensemble, chacune dans son répertoire.
 set -u
 cd "$(dirname "$0")" || exit 1
@@ -15,13 +16,9 @@ lancer format cargo fmt --all --check
 lancer essais cargo test -q --locked --workspace
 lancer clippy cargo clippy -q --locked --workspace --all-targets --target-dir target/clippy -- -D warnings
 lancer frontieres cargo run -q --locked -p kerr-controle -- frontieres
-if [ "$(uname -s)" = Darwin ]; then
+if [ "${1:-}" = tout ]; then
   lancer essais-x86_64 cargo test -q --locked --workspace --target x86_64-apple-darwin --target-dir target/x86
-fi
-if command -v x86_64-w64-mingw32-gcc >/dev/null; then
   lancer construction-windows cargo build -q --locked --workspace --target x86_64-pc-windows-gnu --target-dir target/win
-else
-  echo "– construction-windows : non faite, mingw-w64 absent"
 fi
 if [ -d ../black-hole-gpu ]; then
   lancer registre cargo run -q --locked -p kerr-controle -- verifier --jeu ../black-hole-gpu

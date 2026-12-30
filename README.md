@@ -19,7 +19,7 @@ Détail et suite : [docs/ETAT.md](docs/ETAT.md).
 | `oracles/` | Tables de référence PROJ, SPICE et mpmath |
 
 ```sh
-sh verifier.sh                          # tout, y compris x86-64 et le jeu gelé
+sh verifier.sh                          # contrôles locaux, la CI fait Linux et Windows
 cargo run -p kerr-banc -- j01           # deux sessions, 60 et 144 Hz, puis relecture
 cargo run -p kerr-controle -- verifier  # état du registre
 ```
