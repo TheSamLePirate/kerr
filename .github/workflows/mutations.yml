@@ -5,7 +5,7 @@ on:
     inputs:
       paquets:
         description: "Paquets à muter"
-        default: "-p kerr-mesures -p kerr-monde -p kerr-session -p kerr-simulation -p kerr-services"
+        default: "-p kerr-mesures -p kerr-monde -p kerr-session -p kerr-simulation -p kerr-services -p kerr-hote"
 permissions:
   contents: read
 concurrency:
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     env:
       # L'exploration complète tourne à chaque envoi. Trois gestes suffisent ici.
       KERR_PROFONDEUR: 3
@@ -34,7 +34,7 @@ jobs:
         run: |
           read -ra p <<< "$PAQUETS"
           code=0
-          cargo mutants -j 2 --shard ${{ matrix.part }}/8 --timeout 60 "${p[@]}" || code=$?
+          cargo mutants -j 2 --shard ${{ matrix.part }}/12 --timeout 20 "${p[@]}" || code=$?
           [ "$code" = 0 ] || [ "$code" = 2 ] || [ "$code" = 3 ]
       - uses: actions/upload-artifact@v4
         if: always()

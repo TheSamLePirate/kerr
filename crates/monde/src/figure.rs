@@ -63,7 +63,8 @@ impl Figure {
         ))
     }
 
-    /// Départ de Bowring puis point fixe jusqu'à convergence. Au pôle, la longitude rendue est 0.
+    /// Point fixe sur la latitude : l'erreur est divisée par 150 à chaque tour, douze suffisent partout où la
+    /// solution est unique. Au pôle, la longitude rendue est 0.
     pub fn depuis_corps_fixe(&self, p: Position<CorpsFixe>) -> Result<Geodesique, ErreurGeodesie> {
         let Vec3 { x, y, z } = p.v;
         if !p.v.est_fini() {
@@ -71,16 +72,12 @@ impl Figure {
         }
         let rho = hypot(x, y);
         let (a, e2) = (self.a, self.e2());
-        let b = a * (1.0 - self.f);
         // La développée de l'ellipse s'étend jusqu'à e²a/(1-f) du centre. On garde une marge de deux.
         let r = hypot(rho, z);
         if r <= 2.0 * e2 * a / (1.0 - self.f) || r == 0.0 {
             return Err(ErreurGeodesie::PresDuCentre);
         }
-        let ep2 = e2 / (1.0 - e2);
-        let u = atan2(z * a, rho * b);
-        let (su, cu) = (sin(u), cos(u));
-        let mut lat = atan2(z + ep2 * b * su * su * su, rho - e2 * a * cu * cu * cu);
+        let mut lat = atan2(z, rho * (1.0 - e2));
         let mut h = 0.0;
         for _ in 0..12 {
             let (s, c) = (sin(lat), cos(lat));

@@ -9,7 +9,6 @@ use kerr_mesures::releve::{Empreinte, Puits};
 
 const MAGIE: &[u8; 4] = b"KERR";
 const VERSION: u32 = 1;
-const EN_TETE: usize = 4 + 4 + 8 + 16;
 /// Imbrication maximale : une lecture ne peut pas épuiser la pile.
 const PROFONDEUR_MAX: usize = 32;
 
@@ -74,7 +73,7 @@ impl Champ {
     pub fn encoder(&self) -> Vec<u8> {
         let mut contenu = Vec::new();
         self.ecrire(&mut contenu);
-        let mut octets = Vec::with_capacity(EN_TETE + contenu.len());
+        let mut octets = Vec::new();
         octets.extend(MAGIE);
         octets.extend(VERSION.to_le_bytes());
         octets.extend((contenu.len() as u64).to_le_bytes());

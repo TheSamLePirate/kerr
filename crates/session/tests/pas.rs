@@ -145,6 +145,61 @@ fn un_axe_non_renouvele_revient_au_neutre() {
     assert_eq!(depart.empreinte(), s.empreinte());
 }
 
+/// Une prise fait partie de l'état accepté. Son échéance non, mais un refus doit la laisser intacte.
+#[test]
+fn les_prises_figurent_au_releve() {
+    let etat = |v: Option<f64>| {
+        let mut s = chute(1, 1e6);
+        s.pas(Duree::fraction(1, 2).unwrap());
+        s.tenir(tenue(&s, Canal::Joueur, "essai:b", v)).unwrap();
+        s
+    };
+    let releve = |s: &Session| {
+        let mut r = Releve::default();
+        s.decrire(&mut r);
+        r
+    };
+    let (a, b) = (etat(Some(0.0)), etat(Some(-0.0)));
+    // Poussée nulle : même physique, mais l'axe est tenu autrement.
+    assert_eq!(releve(&a).premier_ecart(&releve(&b)), Some("axe.valeur"));
+    assert_eq!(releve(&etat(None)).premier_ecart(&releve(&a)), Some("axe"));
+    let mut c = etat(Some(0.0));
+    let avant = c.releve_complet();
+    c.tenir(tenue(&c, Canal::Joueur, "essai:b", Some(0.0))).unwrap();
+    assert_eq!(avant.premier_ecart(&c.releve_complet()), None);
+    c.pas(Duree::fraction(1, 50).unwrap());
+    let avant = c.releve_complet();
+    c.tenir(tenue(&c, Canal::Joueur, "essai:b", Some(0.0))).unwrap();
+    assert_eq!(avant.premier_ecart(&c.releve_complet()), Some("axe.echeance"));
+}
+
+/// Une relecture n'expire rien d'elle-même : seul le journal dit quand un axe a été lâché.
+#[test]
+fn une_relecture_garde_un_axe_renouvele() {
+    let mut s = chute(1, 1e6);
+    s.tenir(tenue(&s, Canal::Joueur, "essai:b", Some(1.0))).unwrap();
+    // Copiée avec une échéance proche, puis renouvelée dans la partie d'origine seulement.
+    let mut r = s.copier(IdSession(2));
+    let debut = s.journal().suivant();
+    for _ in 0..6 {
+        s.pas(Duree::fraction(1, 2).unwrap());
+        s.tenir(tenue(&s, Canal::Joueur, "essai:b", Some(1.0))).unwrap();
+    }
+    let e: Vec<_> = s.journal().depuis(debut).unwrap().cloned().collect();
+    r.rejouer(&e, s.instant()).unwrap();
+    assert_eq!(r.empreinte(), s.empreinte());
+}
+
+/// Une entité sans événement ni axe ne laisse aucune trace au journal pendant ses pas.
+#[test]
+fn une_entite_silencieuse_ne_dit_rien() {
+    let mut s = session(1);
+    s.inscrire(nom("essai:m"), Box::new(Machine::new(true))).unwrap();
+    let debut = s.journal().suivant();
+    s.avancer(Duree::secondes(1));
+    assert_eq!(s.journal().suivant(), debut);
+}
+
 #[test]
 fn ce_qui_retire_une_prise() {
     let prises = |s: &mut Session| {

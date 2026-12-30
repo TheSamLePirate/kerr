@@ -99,6 +99,22 @@ fn files_bornees_et_generations() {
     assert_eq!(f.annuler_avant(G.suivante()), 0);
 }
 
+/// Seules les générations dépassées partent, et le compte est juste quand il en reste.
+#[test]
+fn une_annulation_partielle_garde_le_reste() {
+    let mut f = files();
+    for g in [1, 2, 1, 3, 2] {
+        f.proposer(Classe::Urgent, t(0), Generation(g), t(0), "x")
+            .unwrap();
+    }
+    assert_eq!(f.en_attente(Classe::Urgent), 5);
+    assert_eq!(
+        (f.annuler_avant(Generation(2)), f.en_attente(Classe::Urgent)),
+        (2, 3)
+    );
+    assert_eq!(f.mesures(Classe::Urgent).annules, 2);
+}
+
 /// Témoins fautifs : des réglages qui permettraient d'affamer une classe sont refusés à la construction.
 #[test]
 fn reglages_dangereux_refuses() {

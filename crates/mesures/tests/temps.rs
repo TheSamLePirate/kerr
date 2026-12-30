@@ -118,6 +118,25 @@ fn domaine_et_qualite_d_utc() {
 }
 
 #[test]
+fn les_champs_d_une_date_la_reconstruisent() {
+    let d = DateUtc::new(2031, 2, 3, 4, 5, 6)
+        .unwrap()
+        .avec_fraction(789)
+        .unwrap();
+    assert_eq!(d.champs(), ([2031, 2, 3, 4, 5, 6], 789));
+}
+
+/// Une année qui déborderait 32 bits et retomberait en 2100 est refusée avant tout calcul.
+#[test]
+fn une_date_hors_calendrier_ne_deborde_pas() {
+    let s = ((1i64 << 32) as f64 * 365.2425 * 86_400.0) as i64 + 100 * 31_556_952;
+    assert_eq!(
+        DateUtc::depuis_tai(Instant::new(Duree::secondes(s))),
+        Err(ErreurDate::Invalide)
+    );
+}
+
+#[test]
 fn les_cadences_usuelles_sont_exactes() {
     for hz in [
         24, 25, 30, 48, 50, 60, 72, 90, 100, 120, 144, 240, 44_100, 48_000, 96_000,
