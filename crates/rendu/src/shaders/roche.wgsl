@@ -11,11 +11,46 @@
 // Lumière réfractée par l'air du corps écran, selon la distance au centre de l'ombre en rayons apparents, de 0 à 1,5.
 @group(1) @binding(5) var<uniform> penombre: array<vec4f, 64>;
 
-fn hauteur(n: vec3f, niveau: f32) -> f32 {
-    return textureSampleLevel(relief, carte, place_equirect(n), niveau).r * corps.a.x;
-}
+@group(1) @binding(6) var grille_couleur: texture_2d_array<u32>;
+@group(1) @binding(7) var pile_couleur: texture_2d_array<f32>;
+@group(1) @binding(8) var grille_relief: texture_2d_array<u32>;
+@group(1) @binding(9) var pile_relief: texture_2d_array<f32>;
+
 fn maille() -> f32 {
     return 2.0 * PI / f32(textureDimensions(relief).x);
+}
+
+// Hauteur [rayons] vue avec cette finesse [rad].
+fn hauteur(n: vec3f, largeur: f32) -> f32 {
+    let base = textureSampleLevel(relief, carte, place_equirect(n), max(log2(largeur / maille()), 0.0)).r * corps.a.x;
+    let part = corps.fines[1].z * (1.0 - smoothstep(0.6, 1.0, largeur / maille()));
+    if part <= 0.0 {
+        return base;
+    }
+    let p = placer(grille_relief, n, corps.fines[1]);
+    if !p.presente {
+        return base;
+    }
+    let m = 0.5 * PI / TUILE_GRANDE / p.echelle;
+    let f = textureSampleLevel(pile_relief, carte, p.a, p.couche.x, max(log2(largeur / m.x), 0.0)).r * corps.a.x;
+    var avant = base;
+    if p.part < 1.0 && p.couche.y >= 0 {
+        avant = textureSampleLevel(pile_relief, carte, p.b, p.couche.y, max(log2(largeur / m.y), 0.0)).r * corps.a.x;
+    }
+    return mix(base, mix(avant, f, p.part), part);
+}
+
+// Plus petit écart qui ait un sens entre deux hauteurs, à cet endroit.
+fn maille_ici(n: vec3f, largeur: f32) -> f32 {
+    if corps.fines[1].z <= 0.0 || largeur >= maille() {
+        return maille();
+    }
+    let p = placer(grille_relief, n, corps.fines[1]);
+    if !p.presente {
+        return maille();
+    }
+    let fine = 0.5 * PI / TUILE_GRANDE / p.echelle.x;
+    return mix(maille(), fine, p.part * (1.0 - smoothstep(0.6, 1.0, largeur / maille())));
 }
 
 struct Contact {
@@ -42,7 +77,7 @@ fn parcourir(r: Rayon) -> Contact {
         let p = r.q + r.d * s;
         let l = length(p);
         let largeur = point_a(r, s);
-        let h = hauteur(p / l, max(log2(largeur / maille()), 0.0));
+        let h = hauteur(p / l, largeur);
         let ecart = (r.b2 - 1.0 + s * s) / (l + 1.0) - h;
         if ecart <= 0.0 {
             // Sécante entre les deux derniers points.
@@ -65,11 +100,10 @@ fn parcourir(r: Rayon) -> Contact {
 }
 
 // Part de la source laissée libre par le relief, d'après l'angle le plus serré au-dessus du sol.
-fn ombre(p: vec3f, l0: f32, u: vec3f, taille: f32, largeur: f32) -> f32 {
-    let depart = max(largeur, maille() * 0.5);
+fn ombre(p: vec3f, u: vec3f, taille: f32, largeur: f32, maille_locale: f32) -> f32 {
+    let depart = max(largeur, maille_locale * 0.5);
     var s = depart;
     var angle = 1.0;
-    let mu0 = dot(p, u);
     for (var i = 0; i < 48; i++) {
         let q = p + u * s;
         let l = length(q);
@@ -77,7 +111,7 @@ fn ombre(p: vec3f, l0: f32, u: vec3f, taille: f32, largeur: f32) -> f32 {
         if au_dessus > corps.a.z {
             break;
         }
-        let h = hauteur(q / l, max(log2((largeur + 0.1 * s) / maille()), 0.0));
+        let h = hauteur(q / l, largeur + 0.1 * s);
         let libre = au_dessus - h;
         angle = min(angle, libre / s);
         if angle < -taille {
@@ -128,18 +162,19 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
         discard;
     }
     let p = r.q + r.d * c.s;
-    let l = length(p);
-    let n = normale(p / l);
+    let n = normale(normalize(p));
     let e = empreinte(r, c.s, n);
     let largeur = sqrt(length(e.x) * length(e.y));
     let uv = place_equirect(n);
-    let albedo = textureSampleGrad(couleur, carte, uv, variation_equirect(n, e.x), variation_equirect(n, e.y)).rgb * corps.a.w;
+    let large = textureSampleGrad(couleur, carte, uv, variation_equirect(n, e.x), variation_equirect(n, e.y)).rgb;
+    let detail = lire_fine(grille_couleur, pile_couleur, carte, n, e.x, e.y, corps.fines[0]);
+    let albedo = mix(large, detail.rgb, detail.a) * corps.a.w;
 
-    let pas = max(largeur, maille());
-    let niveau = log2(pas / maille());
+    let fine = maille_ici(n, largeur);
+    let pas = max(largeur, fine);
     let b = base_locale(n);
-    let gx = (hauteur(normalize(n + b.est * pas), niveau) - hauteur(normalize(n - b.est * pas), niveau)) / (2.0 * pas);
-    let gy = (hauteur(normalize(n + b.nord * pas), niveau) - hauteur(normalize(n - b.nord * pas), niveau)) / (2.0 * pas);
+    let gx = (hauteur(normalize(n + b.est * pas), pas) - hauteur(normalize(n - b.est * pas), pas)) / (2.0 * pas);
+    let gy = (hauteur(normalize(n + b.nord * pas), pas) - hauteur(normalize(n - b.nord * pas), pas)) / (2.0 * pas);
     let m = normalize(n - b.est * gx - b.nord * gy);
 
     let vue = -r.d;
@@ -162,7 +197,7 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let loi = part * 2.0 * mu0 / (mu0 + mu) + (1.0 - part) * mu0;
         var lumiere = source.eclairement.rgb * (loi * table_phase(g) / PI);
         if corps.b.x > 0.0 && dot(n, u) < 0.85 {
-            lumiere *= ombre(p + n * (largeur * 0.5), l, u, source.direction.w, largeur);
+            lumiere *= ombre(p + n * (largeur * 0.5), u, source.direction.w, largeur, fine);
         }
         if j == 0 {
             lumiere *= eclairee(p);

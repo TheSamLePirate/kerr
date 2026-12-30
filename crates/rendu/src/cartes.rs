@@ -212,14 +212,12 @@ pub(crate) fn envoyer(p: &Peripherique, faces: &[&Texture]) -> Result<Carte, Err
                 (l >> niveau).max(1).next_multiple_of(4),
                 (h >> niveau).max(1).next_multiple_of(4),
             );
-            ecrire(
+            copier_niveau(
                 p,
                 &t,
-                niveau,
-                couche,
+                (niveau, couche),
                 (l, h),
-                l / 4 * premiere.blocs.octets(),
-                h / 4,
+                (l / 4 * premiere.blocs.octets(), h / 4),
                 donnees,
             );
             octets += donnees.len() as u64;
@@ -238,18 +236,13 @@ pub(crate) fn envoyer(p: &Peripherique, faces: &[&Texture]) -> Result<Carte, Err
     Ok(Carte { vue, octets })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "place et taille d'une copie, toutes nécessaires"
-)]
-fn ecrire(
+/// Copie un niveau d'une couche. `(ligne, lignes)` : octets par ligne et lignes, en blocs pour un format compressé.
+pub(crate) fn copier_niveau(
     p: &Peripherique,
     t: &wgpu::Texture,
-    niveau: usize,
-    couche: usize,
+    (niveau, couche): (usize, usize),
     (l, h): (usize, usize),
-    ligne: usize,
-    lignes: usize,
+    (ligne, lignes): (usize, usize),
     donnees: &[u8],
 ) {
     p.queue.write_texture(
@@ -295,7 +288,7 @@ pub(crate) fn envoyer_relief(p: &Peripherique, r: &Relief) -> Carte {
             .flat_map(|&m| demi(m.into()).to_le_bytes())
             .collect();
         let (l, h) = (courant.largeur, courant.hauteur);
-        ecrire(p, &t, niveau, 0, (l, h), l * 2, h, &donnees);
+        copier_niveau(p, &t, (niveau, 0), (l, h), (l * 2, h), &donnees);
         octets += donnees.len() as u64;
         courant = courant.reduire();
     }

@@ -1,0 +1,82 @@
+#!/bin/sh
+# Preuve d'autonomie d'une scène sur Mac (J03) : paquet neuf, lancé réseau coupé et sans accès au dépôt.
+#   sh outils/autonomie.sh [scène] [changements de scène] [finesse]
+# Ouvre une vraie fenêtre pendant quelques minutes.
+set -eu
+cd "$(dirname "$0")/.."
+depot=$PWD
+scene=${1:-terre-lune}
+tours=${2:-100}
+finesse=${3:-basse}
+t=$(cd "$(mktemp -d)" && pwd -P)
+trap 'rm -rf "$t"' EXIT
+echec=0
+dire() { if [ "$1" = 0 ]; then echo "✓ $2"; else echo "✗ $2"; echec=1; fi; }
+
+cargo build -q --release --locked -p kerr
+cargo run -q --locked -p kerr-controle -- paquet "$scene" target/release/kerr "$t/paquet"
+
+# 1. Le programme : bibliothèques du système seulement, aucun appel de réseau.
+echo "— programme"
+otool -L "$t/paquet/kerr" | tail -n +2 | awk '{print "  " $1}'
+hors=$(otool -L "$t/paquet/kerr" | tail -n +2 | awk '{print $1}' | grep -vc -e '^/usr/lib/' -e '^/System/Library/' || true)
+dire "$hors" "bibliothèques du système seulement"
+reseau=$(nm -u "$t/paquet/kerr" | grep -E '_(socket|connect|getaddrinfo|send|sendto|recvfrom|bind|listen)$' | tr -d ' ' | tr '\n' ' ' || true)
+[ -z "$reseau" ] && dire 0 "aucune fonction de réseau importée" || dire 1 "réseau importé : $reseau"
+
+# 2. Le parcours de J03, puis les changements de scène, dans un bac à sable qui interdit réseau et dépôt.
+cat >"$t/bac.sb" <<FIN
+(version 1)
+(allow default)
+(deny network*)
+(deny file-read* file-write* (subpath "$depot"))
+FIN
+cat >"$t/parcours.txt" <<FIN
+0.5 date 2026-08-12T17:46:00Z
+1 aller kerr:lune
+4 viser kerr:terre
+6 sauver
+6.5 aller kerr:terre
+9 aller kerr:soleil
+12 ouvrir
+14 photo $t/retour.png
+15 endurance $tours
+16 note fin
+17 quitter
+FIN
+mkdir "$t/parties"
+(
+  cd "$t"
+  exec nice -n 5 sandbox-exec -f "$t/bac.sb" "$t/paquet/kerr" "$scene" finesse="$finesse" taille=1280x720 sauvegardes="$t/parties" parcours="$t/parcours.txt"
+) >"$t/sortie.txt" 2>&1 &
+pid=$!
+sleep 8
+echo "— fichiers ouverts"
+lsof -p $pid -Fn 2>/dev/null | sed -n 's/^n//p' | sort -u >"$t/ouverts.txt" || true
+grep -E '^/' "$t/ouverts.txt" | grep -v -e '^/System/' -e '^/usr/' -e '^/dev/' -e '^/Library/' -e '^/private/var/' -e '^/$' | sed 's/^/  /' || true
+grep -q "^$depot" "$t/ouverts.txt" && dire 1 "un fichier du dépôt est ouvert" || dire 0 "aucun fichier du dépôt"
+ports=$(lsof -a -i -p $pid 2>/dev/null | wc -l | tr -d ' ')
+dire "$ports" "aucune connexion"
+: >"$t/memoire.txt"
+while kill -0 $pid 2>/dev/null; do
+  footprint -p $pid 2>/dev/null | sed -n 's/.*Footprint: \([0-9]*\) \([KMG]B\).*/\1 \2/p' >>"$t/memoire.txt" || true
+  sleep 3
+done
+code=0; wait $pid || code=$?
+sed 's/^/  /' "$t/sortie.txt"
+dire $code "parcours, sauvegarde, reprise et $tours changements de scène"
+grep -q "0 tâches abandonnées" "$t/sortie.txt" && dire 0 "aucune tâche orpheline" || dire 1 "tâches orphelines"
+[ -s "$t/retour.png" ] && [ -s "$t/parties/partie.kerr" ] && dire 0 "partie écrite et image rendue" || dire 1 "partie ou image absente"
+
+# 3. Mémoire du processus, réserve de l'allocateur comprise : la seconde moitié ne dépasse pas la première.
+awk '{m = $1 * ($2 == "GB" ? 1024 : $2 == "KB" ? 1/1024 : 1); v[NR] = m}
+  END { h = int(NR / 2); for (i = 3; i <= h; i++) if (v[i] > a) a = v[i]; for (i = h + 1; i <= NR; i++) if (v[i] > b) b = v[i]
+    printf "  mémoire du processus : pic %d Mio dans la première moitié, %d dans la seconde, %d relevés\n", a, b, NR; exit !(NR > 8 && b <= a * 1.05) }' "$t/memoire.txt" \
+  && dire 0 "mémoire stable" || dire 1 "mémoire croissante ou trop peu de relevés"
+
+# 4. Après la fermeture : plus aucun processus, rien d'écrit hors du dossier de sauvegarde.
+reste=$(pgrep -f "$t/paquet/kerr" | wc -l | tr -d ' ')
+dire "$reste" "aucun processus après la fermeture, donc aucune consommation"
+ecrits=$(find "$t/paquet" -newer "$t/parcours.txt" -type f | wc -l | tr -d ' ')
+dire "$ecrits" "paquet intact"
+if [ $echec = 0 ]; then echo "Scène autonome."; else exit 1; fi

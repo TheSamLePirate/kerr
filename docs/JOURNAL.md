@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Tuiles fines et autonomie
+
+- **Tuiles.** Chaque face du cube se découpe en tuiles de 512 points avec marge. Le moteur demande celles que l'image réclame, garde 256 couches par carte, remplace la moins utile et fond la nouvelle dans l'ancienne en 0,35 s. Lecture et décodage hors de la fenêtre, quatre copies par image au plus.
+- **Preuve du placement.** Une mire dont la couleur dit le lieu, sur les six faces : écart de 0,005 au pire, 0,128 si les tuiles sont posées en travers.
+- **Images communes.** Huit vues écrites sur Metal, comparées à chaque envoi par la CI sur Direct3D 12.
+- **Autonomie.** `outils/autonomie.sh` fabrique le paquet d'une scène, le lance dans un bac à sable qui interdit le réseau et la lecture du dépôt, joue le parcours de J03, change cent fois de scène dont vingt-cinq pendant un chargement, et compare les objets graphiques vivants.
+- **Défauts trouvés.** L'encodeur de textures éclaircissait toute carte de 0,6 niveau : une couleur unie revient désormais exacte. Le Soleil vu de près donnait un écran blanc. Un essai de texture exigeait une borne jamais garantie, il est remplacé par un contrôle de teinte sur une vraie carte.
+- **Limites.** Le Mac ne dit pas la mémoire graphique par objet : les objets sont comptés, la mémoire du processus est relevée à part. Nuages et nuit restent à 2 km par point.
+
 ## 2026-12-31 · J03 · Deux défauts trouvés par la CI
 
 - **Orbites presque paraboliques.** Un essai tiré au hasard sous Linux a trouvé un état que `propager` abandonnait : `r − sin r` perd une soixantaine d'arrondis juste au-dessus du seuil des séries, le temps écoulé tremble plus que la tolérance et Newton ne conclut pas. Le calcul refait alors un essai avec les séries prolongées. Le premier essai ne change pas d'un bit, donc les parties enregistrées restent valables.

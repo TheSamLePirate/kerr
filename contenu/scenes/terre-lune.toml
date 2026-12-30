@@ -23,6 +23,7 @@ nuit = "terre/nuit"
 nuages = "terre/nuages"
 eau = "terre/eau"
 relief = "terre/relief.elv"
+eau-fine = "fin/terre-eau.ktui"
 luminance-nuit = 0.6
 altitude-nuages = 6000.0
 
@@ -51,6 +52,8 @@ rotation = "lune"
 genre = "roche"
 couleur = "lune/couleur.jpg"
 relief = "lune/relief.elv"
+couleur-fine = "fin/lune-couleur.ktui"
+relief-fin = "fin/lune-relief.ktui"
 albedo-geometrique = 0.12
 
 [[corps]]

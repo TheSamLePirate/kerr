@@ -31,6 +31,8 @@ Détail et suite : [docs/ETAT.md](docs/ETAT.md).
 sh verifier.sh                          # contrôles locaux, la CI fait Linux et Windows
 cargo run -p kerr-banc -- j01           # deux sessions, 60 et 144 Hz, puis relecture
 cargo run --release -p kerr             # le jeu, H pour l'aide
+sh contenu/telecharger.sh               # tuiles fines de la Terre et de la Lune, facultatives
+sh outils/autonomie.sh                  # preuve d'autonomie sur Mac, ouvre une fenêtre
 cargo run --release -p kerr-capture -- eclipse-2026 image.png
 cargo run -p kerr-sonde                 # adaptateur graphique de cette machine
 cargo run -p kerr-controle -- verifier  # état du registre

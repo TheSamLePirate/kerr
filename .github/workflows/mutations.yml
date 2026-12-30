@@ -5,7 +5,7 @@ on:
     inputs:
       paquets:
         description: "Paquets à muter"
-        default: "-p kerr-mesures -p kerr-monde -p kerr-session -p kerr-simulation -p kerr-services -p kerr-hote"
+        default: "-p kerr-mesures -p kerr-monde -p kerr-session -p kerr-simulation -p kerr-services -p kerr-hote -p kerr-contenu -p kerr-vue -p kerr-jeu"
 permissions:
   contents: read
 concurrency:

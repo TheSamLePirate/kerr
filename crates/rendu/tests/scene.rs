@@ -7,16 +7,19 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use kerr_contenu::image::{Canaux, Image};
 use kerr_contenu::scene::{Apparence, Scene};
+use kerr_contenu::texture::{Codage, comprimer_tuile};
+use kerr_contenu::tuiles::{COTE, Cle, GRAND, MARGE, NIVEAUX, Table, Tuile};
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
-use kerr_mesures::math::tan;
+use kerr_mesures::math::{asin, atan2, sin, tan};
 use kerr_mesures::repere::Vec3;
 use kerr_mesures::temps::{DateUtc, Instant, Tai};
 use kerr_monde::systeme::Systeme;
 use kerr_rendu::cartes::{Finesse, Pret, taches};
-use kerr_rendu::moteur::{Demande, Moteur, SceneGpu};
+use kerr_rendu::moteur::{Archives, Demande, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, Peripherique};
 use kerr_rendu::photometrie;
 use kerr_vue::cliche::Cliche;
@@ -70,7 +73,7 @@ fn banc() -> MutexGuard<'static, Banc> {
         let moteur = Moteur::new(&p, format).unwrap();
         let gpu = moteur
             .atelier()
-            .charger(&p, &scene, &|f| prets.get(f).cloned())
+            .charger(&p, &scene, &|f| prets.get(f).cloned(), &Archives::default())
             .unwrap();
         let image = p.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -214,7 +217,7 @@ fn la_pleine_lune_a_son_albedo() {
     let claire = b
         .moteur
         .atelier()
-        .charger(&b.p, &autre, &|f| b.prets.get(f).cloned())
+        .charger(&b.p, &autre, &|f| b.prets.get(f).cloned(), &Archives::default())
         .unwrap();
     let saine = std::mem::replace(&mut b.gpu, claire);
     let faux = mesure(&mut b);
@@ -366,4 +369,316 @@ fn rendu_reproductible() {
     );
     let a = b.rendre(&c).1;
     assert_eq!(a, b.rendre(&c).1);
+}
+
+/// Écart entre deux images : moyenne des écarts, et part des points qui diffèrent de plus de huit niveaux.
+fn comparer(a: &[u8], b: &[u8]) -> (f64, f64) {
+    assert_eq!(a.len(), b.len());
+    let (mut somme, mut loin) = (0u64, 0usize);
+    for (x, y) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
+        let e: [u8; 3] = std::array::from_fn(|c| x[c].abs_diff(y[c]));
+        somme += e.iter().map(|v| u64::from(*v)).sum::<u64>();
+        loin += usize::from(e.iter().any(|v| *v > 8));
+    }
+    let points = (a.len() / 4) as f64;
+    (somme as f64 / (3.0 * points), loin as f64 / points)
+}
+
+fn lire_png(f: &std::path::Path) -> Vec<u8> {
+    let mut l = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(f).unwrap()))
+        .read_info()
+        .unwrap();
+    let mut o = vec![0; l.output_buffer_size().unwrap()];
+    l.next_frame(&mut o).unwrap();
+    o
+}
+
+fn ecrire_png(f: &std::path::Path, o: &[u8]) {
+    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    let mut e = png::Encoder::new(std::fs::File::create(f).unwrap(), TAILLE.0, TAILLE.1);
+    e.set_color(png::ColorType::Rgba);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().unwrap().write_image_data(o).unwrap();
+}
+
+/// La même scène sur Metal et sur Direct3D 12 : images écrites sur M1 Max, comparées partout. Une image changée
+/// exprès se réécrit avec `KERR_REFERENCES=1`, après l'avoir regardée. Les images fautives vont dans `target/ecarts`.
+#[test]
+fn memes_images_sur_chaque_plateforme() {
+    let racine = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut b = banc();
+    let ici = |ancre, cible, lieu, distance, champ| {
+        let mut p = point(ancre, cible, lieu, distance, champ);
+        p.solidaire = true;
+        p
+    };
+    let vues = [
+        (
+            "terre",
+            ici("terre", "terre", (15.0, 15.0), 1.3e7, 60.0),
+            date(2026, 6, 21, 11, 0),
+        ),
+        (
+            "limbe",
+            ici("terre", "terre", (12.0, 42.0), 7.6e6, 100.0),
+            date(2026, 6, 21, 17, 30),
+        ),
+        (
+            "nuit",
+            ici("terre", "terre", (10.0, 45.0), 8.0e6, 60.0),
+            date(2026, 12, 21, 23, 0),
+        ),
+        (
+            "lune",
+            ici("lune", "lune", (-10.0, -30.0), 2.6e6, 60.0),
+            date(2027, 1, 17, 1, 0),
+        ),
+        (
+            "lune-cachee",
+            ici("lune", "terre", (180.0, 5.0), 3.0e6, 45.0),
+            date(2026, 12, 9, 0, 0),
+        ),
+        (
+            "eclipse",
+            ici("terre", "terre", (-25.0, 60.0), 1.2e7, 60.0),
+            date(2026, 8, 12, 17, 46),
+        ),
+        (
+            "soleil",
+            point("soleil", "soleil", (0.0, 0.0), 3.0e9, 40.0),
+            date(2026, 6, 21, 12, 0),
+        ),
+        (
+            "contre-jour",
+            point("terre", "terre", (90.0, 0.0), 4.0e8, 60.0),
+            date(2026, 12, 21, 12, 0),
+        ),
+    ];
+    let mut fautes = Vec::new();
+    for (nom, p, t) in vues {
+        let c = b.cliche(&p, t);
+        let vue = b.rendre(&c).1;
+        let f = racine.join("tests/references").join(format!("{nom}.png"));
+        if std::env::var_os("KERR_REFERENCES").is_some() {
+            ecrire_png(&f, &vue);
+        }
+        let (moyenne, loin) = comparer(&lire_png(&f), &vue);
+        println!(
+            "{nom} : écart moyen {moyenne:.3} niveau, {:.3} % des points au-delà de huit",
+            100.0 * loin
+        );
+        if moyenne > 0.5 || loin > 0.005 {
+            ecrire_png(
+                &racine.join("../../target/ecarts").join(format!("{nom}.png")),
+                &vue,
+            );
+            fautes.push(nom);
+        }
+    }
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+#[test]
+fn un_ecart_d_image_est_vu() {
+    let a = vec![100u8; 4000];
+    let mut b = a.clone();
+    assert_eq!(comparer(&a, &b), (0.0, 0.0));
+    b[..80].fill(120);
+    let (moyenne, loin) = comparer(&a, &b);
+    assert!(
+        (moyenne - 0.4).abs() < 1e-9 && (loin - 0.02).abs() < 1e-9,
+        "{moyenne} {loin}"
+    );
+}
+
+/// Direction du centre d'un point d'une tuile, écrite depuis la convention des cartes en cube de WebGPU.
+fn direction_de_tuile(c: Cle, x: f64, y: f64) -> Vec3 {
+    let n = f64::from(1u32 << c.niveau);
+    let s = 2.0 * (f64::from(c.colonne) + x) / n - 1.0;
+    let t = 2.0 * (f64::from(c.ligne) + y) / n - 1.0;
+    let v = match c.face {
+        0 => Vec3::new(1.0, -t, -s),
+        1 => Vec3::new(-1.0, -t, s),
+        2 => Vec3::new(s, 1.0, t),
+        3 => Vec3::new(s, -1.0, -t),
+        4 => Vec3::new(s, -t, 1.0),
+        _ => Vec3::new(-s, -t, -1.0),
+    };
+    v.unitaire().unwrap()
+}
+
+/// Mire : la couleur d'un lieu dit où il est. Un point mal rangé, une face tournée ou une marge fausse se voient.
+fn couleur_de_mire(d: Vec3) -> [f64; 3] {
+    [d.x, d.y, d.z].map(|v| 0.5 + 0.4 * sin(8.0 * v))
+}
+
+fn tuile_de_mire(cle: Cle, tournee: bool) -> Tuile {
+    let mut octets = Vec::with_capacity(GRAND * GRAND * 4);
+    for y in 0..GRAND {
+        for x in 0..GRAND {
+            let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+            let (u, v) = if tournee {
+                (place(y), place(x))
+            } else {
+                (place(x), place(y))
+            };
+            octets.extend(couleur_de_mire(direction_de_tuile(cle, u, v)).map(|c| (c * 255.0).round() as u8));
+            octets.push(255);
+        }
+    }
+    let image = Image {
+        largeur: GRAND,
+        hauteur: GRAND,
+        canaux: Canaux::Rgba,
+        octets,
+    };
+    Tuile::Texture(comprimer_tuile(image, Codage::Lineaire, NIVEAUX))
+}
+
+/// Archive fictive où toutes les tuiles des niveaux 3 et 4 existent.
+fn table_pleine() -> Arc<Table> {
+    let n = 6 * (64 + 256);
+    let mut o = b"KTUI".to_vec();
+    for m in [1, COTE as u32, MARGE as u32, 3, 2] {
+        o.extend(m.to_le_bytes());
+    }
+    let debut = (24 + n * 12) as u64;
+    for i in 0..n as u64 {
+        o.extend((debut + i).to_le_bytes());
+        o.extend(1u32.to_le_bytes());
+    }
+    o.resize(o.len() + n, 0);
+    Arc::new(Table::lire("mire", &o[..], o.len() as u64).unwrap())
+}
+
+/// Pire écart entre la couleur lue au centre de l'image et celle du lieu, sur des lieux des six faces.
+fn pire_ecart_de_mire(b: &mut Banc, tournee: bool) -> (f64, [usize; 6]) {
+    let archives = Archives {
+        tables: [("fin/lune-couleur.ktui".to_owned(), table_pleine())].into(),
+        pile: 64,
+    };
+    let mire = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let vraie = std::mem::replace(&mut b.gpu, mire);
+    let (mut pire, mut faces) = (0f64, [0; 6]);
+    // Suite fixe et mêlée : six lieux par face, chacun un jour de décembre où le Soleil l'éclaire.
+    let mut x = 0.5f64;
+    let mut suivant = || {
+        x = (x * 9301.0 + 0.492_97).fract();
+        x
+    };
+    for i in 0..36 {
+        let face = Cle {
+            face: i % 6,
+            niveau: 0,
+            colonne: 0,
+            ligne: 0,
+        };
+        let lieu = direction_de_tuile(face, suivant(), suivant());
+        let degres = (atan2(lieu.y, lieu.x).to_degrees(), asin(lieu.z).to_degrees());
+        let mut p = point("lune", "lune", degres, 1.7374e6 + 1.5e5 + 3e5 * suivant(), 20.0);
+        p.solidaire = true;
+        let Some(c) = (1..=29)
+            .map(|jour| b.cliche(&p, date(2026, 12, jour, 0, 0)))
+            .find(|c| eclairement_lunaire(c, lieu) > 0.3)
+        else {
+            // Trop près d'un pôle : le Soleil n'y monte jamais assez.
+            continue;
+        };
+        loop {
+            let demandes = b.gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                break;
+            }
+            for d in demandes {
+                b.gpu
+                    .poser(&b.p, d.carte, d.cle, Some(&tuile_de_mire(d.cle, tournee)));
+            }
+        }
+        let l = b.rendre(&c).0;
+        // Un point voisin du centre, et le lieu exact qu'il montre.
+        let n = (TAILLE.1 / 2 * TAILLE.0 + TAILLE.0 / 2) as usize;
+        let vu = l[n];
+        let somme: f64 = vu.iter().map(|v| f64::from(*v)).sum();
+        // Un point à l'ombre d'un relief ne reçoit que le halo, mêlé des couleurs voisines.
+        let moyenne = l.iter().flatten().map(|v| f64::from(*v)).sum::<f64>() / l.len() as f64;
+        if somme < 0.5 * moyenne {
+            continue;
+        }
+        let arriere = c.axes.0[2];
+        let f = f64::from(TAILLE.1) * 0.5 / tan(c.champ * 0.5);
+        let d = (c.axes.0[0] * (0.5 / f) - c.axes.0[1] * (0.5 / f) - arriere)
+            .unitaire()
+            .unwrap();
+        let v = &c.corps[1];
+        let k = d.scalaire(v.vers);
+        let distance = k - (k * k - v.vers.scalaire(v.vers) + v.rayons.0 * v.rayons.0).sqrt();
+        let lieu = v.axes.appliquer(d * distance - v.vers).unitaire().unwrap();
+        let attendu = couleur_de_mire(lieu);
+        let total: f64 = attendu.iter().sum();
+        for (v, a) in vu.iter().zip(attendu) {
+            pire = pire.max((f64::from(*v) / somme - a / total).abs());
+        }
+        faces[face.face as usize] += 1;
+    }
+    b.gpu = vraie;
+    (pire, faces)
+}
+
+/// Sinus de la hauteur du Soleil sur un lieu de la Lune.
+fn eclairement_lunaire(c: &Cliche, lieu: Vec3) -> f64 {
+    let v = &c.corps[1];
+    let soleil = v.axes.appliquer(v.voisins[2]).unitaire().unwrap();
+    soleil.scalaire(lieu)
+}
+
+#[test]
+fn chaque_tuile_est_a_sa_place() {
+    let mut b = banc();
+    let (pire, faces) = pire_ecart_de_mire(&mut b, false);
+    assert!(faces.iter().all(|n| *n >= 4), "faces vues : {faces:?}");
+    // Les codes BC7 et le halo mêlent un peu les couleurs voisines.
+    assert!(pire < 0.015, "{pire}");
+    // Témoin : des tuiles posées en travers sont vues.
+    let (pire, _) = pire_ecart_de_mire(&mut b, true);
+    assert!(pire > 0.06, "{pire}");
+}
+
+/// Une pile plus petite que ce que la vue réclame : les lectures s'arrêtent quand elle est pleine.
+#[test]
+fn une_pile_trop_petite_ne_relit_pas_sans_fin() {
+    let b = banc();
+    let archives = Archives {
+        tables: [("fin/lune-couleur.ktui".to_owned(), table_pleine())].into(),
+        pile: 6,
+    };
+    let mut s = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let mut p = point("lune", "lune", (0.0, 0.0), 1.7374e6 + 1.5e5, 60.0);
+    p.solidaire = true;
+    // Deux lieux opposés, puis retour : la pile suit la vue.
+    for longitude in [0.0, 180.0, 0.0] {
+        p.longitude = Radians::depuis_degres(longitude);
+        let c = b.cliche(&p, date(2026, 12, 23, 0, 0));
+        let (mut lues, mut images) = (0, 0);
+        loop {
+            let demandes = s.demander(&c, TAILLE);
+            images += 1;
+            if demandes.is_empty() {
+                break;
+            }
+            for d in demandes {
+                lues += 1;
+                s.poser(&b.p, d.carte, d.cle, Some(&tuile_de_mire(d.cle, false)));
+            }
+            assert!(images < 20, "{lues} tuiles lues");
+        }
+        assert!((1..=6).contains(&lues), "{lues}");
+    }
 }

@@ -3,11 +3,14 @@
 //! Ordre d'une image : corps du plus lointain au plus proche, mesure de la lumière, ciel là où rien ne le cache, halo de
 //! l'optique, puis courbe de sortie. Chaque genre de corps a son programme : une scène sans planète à air n'en paie rien.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use kerr_contenu::scene::{Apparence, Atmosphere, Scene, faces};
+use kerr_contenu::texture::Codage;
+use kerr_contenu::tuiles::{Cle, Nature, Table, Tuile};
 use kerr_mesures::math::asin;
 use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::{Cliche, CorpsVu};
@@ -17,6 +20,7 @@ use crate::geometrie::{Projection, Rayons};
 use crate::peripherique::{ErreurGpu, Peripherique};
 use crate::photometrie::{self, ALBEDO_TERRE};
 use crate::tables::{AIR, Tables, lisse, octets};
+use crate::tuiles::{DemandeTuile, Fines, absentes};
 
 const UNITE_ASTRONOMIQUE: f64 = 149_597_870_700.0;
 const LUMIERE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -46,6 +50,10 @@ enum Lien {
     Stockage,
     Image,
     Cube,
+    /// Pile de tuiles.
+    Pile,
+    /// Grille d'entiers qui désigne les tuiles.
+    Grille,
     Filtre,
 }
 
@@ -76,6 +84,12 @@ fn disposition(
                 Lien::Stockage => tampon(wgpu::BufferBindingType::Storage { read_only: true }),
                 Lien::Image => texture(wgpu::TextureViewDimension::D2),
                 Lien::Cube => texture(wgpu::TextureViewDimension::Cube),
+                Lien::Pile => texture(wgpu::TextureViewDimension::D2Array),
+                Lien::Grille => wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Uint,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
                 Lien::Filtre => wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             },
             count: None,
@@ -352,6 +366,8 @@ struct CorpsGpu {
     genre: Genre,
     reglages: wgpu::Buffer,
     groupe: wgpu::BindGroup,
+    /// Rang de ses deux archives de tuiles dans la scène.
+    fines: [Option<usize>; 2],
 }
 
 /// Une scène copiée sur le GPU. La lâcher rend sa mémoire.
@@ -361,6 +377,9 @@ pub struct SceneGpu {
     etoiles: wgpu::Buffer,
     nombre: u32,
     octets: u64,
+    fines: Vec<Fines>,
+    /// Images préparées, pour l'âge des tuiles.
+    image: u64,
 }
 
 /// Une image à produire.
@@ -374,7 +393,7 @@ pub struct Demande<'a> {
     pub coupe: bool,
 }
 
-const RELATIF_CORPS: usize = 6 * 16 + 2 * 16 + 4 * 16 + 3 * 16;
+const RELATIF_CORPS: usize = 6 * 16 + 2 * 16 + 4 * 16 + 3 * 16 + 2 * 16;
 
 impl Moteur {
     pub fn new(p: &Peripherique, format: wgpu::TextureFormat) -> Result<Self, ErreurGpu> {
@@ -382,12 +401,13 @@ impl Moteur {
     }
 
     fn creer(p: &Peripherique, format: wgpu::TextureFormat) -> Self {
-        use Lien::{Cube, Filtre, Image, Stockage, Uniforme};
+        use Lien::{Cube, Filtre, Grille, Image, Pile, Stockage, Uniforme};
         use wgpu::BlendFactor as F;
         let constantes = include_str!("shaders/constantes.wgsl");
         let commun = include_str!("shaders/commun.wgsl");
         let corps = include_str!("shaders/corps.wgsl");
         let cartes = include_str!("shaders/cartes.wgsl");
+        let tuiles = include_str!("shaders/tuiles.wgsl");
         let tout = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let points = wgpu::ShaderStages::FRAGMENT;
         let d_image = disposition(p, "image", tout, &[Uniforme, Stockage]);
@@ -396,7 +416,9 @@ impl Moteur {
             p,
             "roche",
             points,
-            &[Uniforme, Filtre, Image, Image, Uniforme, Uniforme],
+            &[
+                Uniforme, Filtre, Image, Image, Uniforme, Uniforme, Grille, Pile, Grille, Pile,
+            ],
         );
         let d_terre = disposition(
             p,
@@ -404,6 +426,7 @@ impl Moteur {
             points,
             &[
                 Uniforme, Uniforme, Image, Image, Image, Filtre, Filtre, Cube, Cube, Cube, Cube, Image,
+                Grille, Pile, Grille, Pile,
             ],
         );
         let d_ciel = disposition(p, "ciel", tout, &[Image, Filtre, Stockage]);
@@ -423,6 +446,7 @@ impl Moteur {
                 commun,
                 corps,
                 cartes,
+                tuiles,
                 include_str!("shaders/roche.wgsl"),
             ],
         );
@@ -434,6 +458,7 @@ impl Moteur {
                 commun,
                 corps,
                 cartes,
+                tuiles,
                 AIR,
                 include_str!("shaders/terre.wgsl"),
             ],
@@ -529,7 +554,7 @@ impl Moteur {
             sortie: dessin(&m_sortie, "ecran", "afficher", &[&d_sortie], None, format, false),
             compter: calcul("compter"),
             adapter: calcul("adapter"),
-            casiers: vide(128 * 4, wgpu::BufferUsages::STORAGE),
+            casiers: vide(176 * 4, wgpu::BufferUsages::STORAGE),
             etat,
             reglage: vide(16, wgpu::BufferUsages::UNIFORM),
             r_sortie: vide(16, wgpu::BufferUsages::UNIFORM),
@@ -658,6 +683,9 @@ impl Moteur {
         self.preparer_cible(p, taille);
         let proj = Projection::new(d.cliche, taille.0, taille.1);
         self.ecrire_image(p, d, &proj);
+        for f in &mut scene.fines {
+            f.avancer(p, d.dt.as_secs_f32(), d.coupe);
+        }
         let lots = scene.preparer(p, d.cliche, &proj);
         p.queue
             .write_buffer(&self.r_sortie, 0, &octets(&[DISPERSION, 0.0, 0.0, 0.0]));
@@ -720,7 +748,8 @@ impl Moteur {
             d.dt.as_secs_f64().min(1.0),
             d.cliche.correction,
             f64::from(u8::from(immediat)),
-            0.0,
+            // Points comptés : un sur quatre.
+            f64::from(d.taille.0.div_ceil(2)) * f64::from(d.taille.1.div_ceil(2)),
         ];
         p.queue.write_buffer(&self.reglage, 0, &octets(&v));
     }
@@ -890,14 +919,16 @@ impl Moteur {
 }
 
 impl Atelier {
-    /// Copie une scène sur le GPU. `prets` donne le contenu préparé de chaque fichier.
+    /// Copie une scène sur le GPU. `prets` donne le contenu préparé de chaque fichier. Une archive qui manque laisse
+    /// la carte de base seule.
     pub fn charger(
         &self,
         p: &Peripherique,
         scene: &Scene,
         prets: &dyn Fn(&str) -> Option<Arc<Pret>>,
+        archives: &Archives,
     ) -> Result<SceneGpu, ErreurGpu> {
-        p.surveiller(|| self.copier(p, scene, prets))?
+        p.surveiller(|| self.copier(p, scene, prets, archives))?
     }
 
     fn copier(
@@ -905,6 +936,7 @@ impl Atelier {
         p: &Peripherique,
         scene: &Scene,
         prets: &dyn Fn(&str) -> Option<Arc<Pret>>,
+        archives: &Archives,
     ) -> Result<SceneGpu, ErreurGpu> {
         let absent = |f: &str| ErreurGpu::Validation(format!("{f} : contenu absent ou d'un autre genre"));
         let lire = |f: &str| prets(f).ok_or_else(|| absent(f));
@@ -933,8 +965,25 @@ impl Atelier {
             }
             envoyer(p, &t)
         };
+        let mut fines: Vec<Fines> = Vec::new();
+        let mut ouvrir = |nom: &Option<String>, nature: Nature| {
+            let table = nom.as_ref().and_then(|n| Some((n, archives.tables.get(n)?)));
+            match table {
+                Some((n, t)) => {
+                    let f = Fines::new(p, n, nature, Arc::clone(t), archives.pile);
+                    let vues = (f.vue_grille.clone(), f.vue_pile.clone());
+                    fines.push(f);
+                    (vues, Some(fines.len() - 1))
+                }
+                None => {
+                    let (pile, grille) = absentes(p, nature);
+                    ((grille, pile), None)
+                }
+            }
+        };
         let mut corps = Vec::new();
         for c in &scene.corps {
+            let mut siennes = [None; 2];
             let reglages = p.tampon(&vec![0; RELATIF_CORPS], wgpu::BufferUsages::UNIFORM);
             let filtre = |s| wgpu::BindingResource::Sampler(s);
             let (genre, groupe) = match &c.apparence {
@@ -952,7 +1001,12 @@ impl Atelier {
                     couleur,
                     relief: hauteurs,
                     albedo_geometrique,
+                    couleur_fine,
+                    relief_fin,
                 } => {
+                    let (vues_couleur, a) = ouvrir(couleur_fine, Nature::Couleur(Codage::Lineaire));
+                    let (vues_relief, b) = ouvrir(relief_fin, Nature::Hauteurs);
+                    siennes = [a, b];
                     let Pret::Albedo(t, moyenne) = &*lire(couleur)? else {
                         return Err(absent(couleur));
                     };
@@ -972,6 +1026,10 @@ impl Atelier {
                             image(&carte),
                             phases.as_entire_binding(),
                             penombre.as_entire_binding(),
+                            image(&vues_couleur.0),
+                            image(&vues_couleur.1),
+                            image(&vues_relief.0),
+                            image(&vues_relief.1),
                         ],
                     );
                     let genre = Genre::Roche {
@@ -989,10 +1047,15 @@ impl Atelier {
                     nuages,
                     relief: hauteurs,
                     eau,
+                    jour_fin,
+                    eau_fine,
                     luminance_nuit,
                     altitude_nuages,
                     atmosphere,
                 } => {
+                    let (vues_jour, a) = ouvrir(jour_fin, Nature::Couleur(Codage::Srgb));
+                    let (vues_eau, b) = ouvrir(eau_fine, Nature::Grandeur);
+                    siennes = [a, b];
                     let tables = Tables::calculer(p, atmosphere, c.figure.demi_grand_axe().0);
                     let cartes = [jour, nuages, nuit, eau]
                         .map(|d| cube(d).map(&mut noter))
@@ -1015,6 +1078,10 @@ impl Atelier {
                             image(&cartes[2]),
                             image(&cartes[3]),
                             image(&carte),
+                            image(&vues_jour.0),
+                            image(&vues_jour.1),
+                            image(&vues_eau.0),
+                            image(&vues_eau.1),
                         ],
                     );
                     let genre = Genre::Terre {
@@ -1029,6 +1096,7 @@ impl Atelier {
                 genre,
                 reglages,
                 groupe,
+                fines: siennes,
             });
         }
         let voie = noter(texture(&scene.ciel.voie_lactee)?);
@@ -1061,9 +1129,18 @@ impl Atelier {
             ciel,
             etoiles,
             nombre: liste.len() as u32,
-            octets: total + donnees.len() as u64,
+            octets: total + donnees.len() as u64 + fines.iter().map(Fines::octets).sum::<u64>(),
+            fines,
+            image: 0,
         })
     }
+}
+
+/// Tables des archives de tuiles ouvertes, par nom, et tuiles gardées en mémoire graphique pour chacune.
+#[derive(Clone, Debug, Default)]
+pub struct Archives {
+    pub tables: HashMap<String, Arc<Table>>,
+    pub pile: u32,
 }
 
 struct Lot {
@@ -1085,6 +1162,42 @@ impl SceneGpu {
     /// Mémoire graphique des cartes et des étoiles [octets].
     pub fn octets(&self) -> u64 {
         self.octets
+    }
+
+    /// Tuiles que ce cliché demande et qui manquent encore. L'hôte les lit et les rend par [`SceneGpu::poser`].
+    pub fn demander(&mut self, c: &Cliche, taille: (u32, u32)) -> Vec<DemandeTuile> {
+        self.image += 1;
+        let proj = Projection::new(c, taille.0.max(1), taille.1.max(1));
+        let mut demandes = Vec::new();
+        for (i, corps) in self.corps.iter().enumerate().take(c.corps.len()) {
+            let vu = &c.corps[i];
+            let relief = match corps.genre {
+                Genre::Roche { hauteurs, .. } => hauteurs.1.max(0.0),
+                _ => 9_000.0,
+            };
+            if proj.rectangle(vu.vers, vu.rayons.0 + relief).is_none() {
+                continue;
+            }
+            for f in corps.fines.into_iter().flatten() {
+                demandes.extend(self.fines[f].demander(vu, &proj, relief, self.image, f));
+            }
+        }
+        demandes
+    }
+
+    /// Range une tuile demandée. `None` : illisible.
+    pub fn poser(&mut self, p: &Peripherique, carte: usize, cle: Cle, tuile: Option<&Tuile>) {
+        let image = self.image;
+        if let Some(f) = self.fines.get_mut(carte) {
+            f.poser(p, cle, tuile, image);
+        }
+    }
+
+    /// Une demande que l'hôte n'a pas pu servir maintenant. Elle reviendra.
+    pub fn abandonner(&mut self, carte: usize, cle: Cle) {
+        if let Some(f) = self.fines.get_mut(carte) {
+            f.abandonner(cle);
+        }
     }
 
     fn soleil(&self) -> Option<(usize, f64)> {
@@ -1267,6 +1380,12 @@ impl SceneGpu {
                 // Vent moyen de 7 m/s : pente quadratique de Cox et Munk.
                 n.extend([1.0 / rayon, *nuages / rayon, *villes, 0.003 + 0.005_12 * 7.0]);
                 n.extend([0.0; 4]);
+            }
+        }
+        for f in self.corps[i].fines {
+            match f.map(|f| self.fines[f].niveaux()) {
+                Some((a, b)) => n.extend([a, b, 1.0, 0.0]),
+                None => n.extend([1.0, 0.0, 0.0, 0.0]),
             }
         }
         debug_assert_eq!(n.len() * 4, RELATIF_CORPS);

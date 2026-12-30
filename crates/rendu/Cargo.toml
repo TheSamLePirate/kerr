@@ -19,4 +19,5 @@ wgpu.workspace = true
 
 [dev-dependencies]
 kerr-monde.workspace = true
+png.workspace = true
 proptest.workspace = true

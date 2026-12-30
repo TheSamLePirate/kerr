@@ -15,6 +15,8 @@ pub enum Etape {
     /// Oublie les mesures faites jusque-là.
     Mesurer,
     Note(String),
+    /// Change de scène autant de fois, puis compare les objets graphiques vivants.
+    Endurance(u32),
     Quitter,
 }
 
@@ -40,6 +42,7 @@ pub fn lire(texte: &str) -> Result<Vec<(f64, Etape)>, String> {
             ("photo", f) if !f.is_empty() => Etape::Photo(f.into()),
             ("ecran", f) if !f.is_empty() => Etape::Ecran(f.into()),
             ("scene", s) if !s.is_empty() => Etape::Scene(s.into()),
+            ("endurance", n) => Etape::Endurance(n.parse().map_err(|_| faute())?),
             ("note", n) => Etape::Note(n.into()),
             ("sauver", "") => Etape::Sauver,
             ("ouvrir", "") => Etape::Ouvrir,

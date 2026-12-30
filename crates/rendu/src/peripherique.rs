@@ -84,6 +84,31 @@ pub struct Peripherique {
     perte: Arc<Mutex<Option<String>>>,
 }
 
+/// Objets graphiques vivants, comptés par le pilote de wgpu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Vivants {
+    pub textures: isize,
+    pub vues: isize,
+    pub tampons: isize,
+    pub groupes: isize,
+    pub programmes: isize,
+}
+
+impl Peripherique {
+    /// Attend d'abord la fin du travail en cours : une image en vol garde ses copies et ses groupes.
+    pub fn vivants(&self) -> Vivants {
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        let c = self.device.get_internal_counters().hal;
+        Vivants {
+            textures: c.textures.read(),
+            vues: c.texture_views.read(),
+            tampons: c.buffers.read(),
+            groupes: c.bind_groups.read(),
+            programmes: c.render_pipelines.read() + c.compute_pipelines.read() + c.shader_modules.read(),
+        }
+    }
+}
+
 fn api_du_systeme() -> wgpu::Backends {
     wgpu::Backends::METAL | wgpu::Backends::DX12
 }

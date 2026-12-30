@@ -68,6 +68,14 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-026 · Un vrai cache des données téléchargées.** Demande de Sam, 30 décembre 2026. Contrat dans le plan, [02 · M07](../../analyse-refonte-kerr/plan-rust/02-monde.md), exigences C-01 à C-17, livré en J05 avant tout flux de tuiles en ligne. Les tuiles fines de J03 lisent des archives locales et préparent les mêmes piles.
 
+**D-027 · Les tuiles fines vivent hors du dépôt.** Près d'un gigaoctet. Leur origine, leur taille et leur SHA-256 sont dans `contenu/FINES.tsv`, contrôlé comme `ORIGINES.tsv`. Elles se téléchargent depuis une publication GitHub, ou se refabriquent avec `contenu/fabrique/tuiles.py`. Une archive absente n'empêche jamais d'ouvrir la scène.
+
+**D-028 · Le Soleil se regarde derrière un filtre.** L'exposition ignore une source plus claire qu'un nuage au soleil, sauf si elle occupe plus de 0,2 % de l'image, et entièrement à partir de 1 %. Sans cela, voyager vers le Soleil finissait dans un écran blanc.
+
+**D-029 · Une loi enregistrée ne change pas de bits.** Corriger une solution numérique ne doit pas invalider les parties déjà écrites. La nouvelle voie ne sert que là où l'ancienne ne rendait rien.
+
+**D-030 · Vidéo : un outil pour jouer et pour développer.** Demande de Sam, 31 décembre 2026. Contrat dans le plan, [08 · C06](../../analyse-refonte-kerr/plan-rust/08-creation.md), exigences V-01 à V-18. Avancé de J14 au début de J04, pour juger chaque passe du moteur en mouvement.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

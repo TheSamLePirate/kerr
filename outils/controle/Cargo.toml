@@ -10,4 +10,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+kerr-contenu.workspace = true
 kerr-mesures.workspace = true

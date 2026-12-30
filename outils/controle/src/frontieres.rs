@@ -10,7 +10,7 @@ const AUTORISEES: &[(&str, &[&str])] = &[
     ("kerr-mesures", &["libm"]),
     ("kerr-monde", &["kerr-mesures"]),
     ("kerr-session", &["kerr-mesures"]),
-    ("kerr-hote", &["kerr-mesures", "kerr-services"]),
+    ("kerr-hote", &["kerr-contenu", "kerr-mesures", "kerr-services"]),
     // Le rendu ignore la session et la simulation : il reçoit un cliché et des contenus décodés.
     (
         "kerr-rendu",
@@ -83,7 +83,7 @@ const AUTORISEES: &[(&str, &[&str])] = &[
             "wgpu",
         ],
     ),
-    ("kerr-controle", &["kerr-mesures"]),
+    ("kerr-controle", &["kerr-contenu", "kerr-mesures"]),
 ];
 
 pub fn verifier(racine: &Path) -> Resultat {

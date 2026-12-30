@@ -1,0 +1,4 @@
+fichier	octets	sha256	nature	source	licence	recette
+lune-couleur.ktui	97964502	246c91b867a63e6c10094d3897eb7b3c3082b723e066b7060248c7c2b9877224	couleur, 333 m par point	NASA GSFC SVS, CGI Moon Kit, mosaïque LROC WAC, https://svs.gsfc.nasa.gov/4720	Domaine public (NASA), citer NASA GSFC SVS, LRO et ASU	fabrique/tuiles.py couleur
+lune-relief.ktui	447408274	cb83a70a4e7a0cf7d9f41f4a5a71b2f00517964911a65b3e895ce225cf1613d9	relief, 333 m par point	NASA LRO/LOLA, LDEM_128, https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/	Domaine public (NASA), citer LOLA, Smith et al. 2010	fabrique/tuiles.py relief
+terre-eau.ktui	50497412	796ac5e16b150e01fe02dbbe128c13a349fc338b98d72f4c5a8a32b47bec48a8	masque des eaux, 611 m par point	NASA GIBS, MODIS_Water_Mask niveau 7, https://nasa-gibs.github.io/gibs-api-docs/	Domaine public (NASA), citer GIBS et MODIS	fabrique/tuiles.py eau

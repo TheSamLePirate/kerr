@@ -1,2 +1,4 @@
 /target
 .DS_Store
+/contenu/fin
+__pycache__

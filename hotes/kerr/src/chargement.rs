@@ -1,22 +1,33 @@
 //! Chargement d'une scène en arrière-plan : lire, décoder, puis copier sur le GPU, sans jamais bloquer la fenêtre.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use kerr_contenu::scene::Scene;
-use kerr_hote::equipe::{Equipe, ErreurEquipe, Resultat};
+use kerr_contenu::tuiles::{Cle, Tuile};
+use kerr_hote::contenus;
+use kerr_hote::equipe::{Equipe, ErreurEquipe, Jeton, Resultat};
 use kerr_hote::horloge::Horloge;
 use kerr_mesures::identite::Generation;
 use kerr_mesures::temps::Duree;
 use kerr_rendu::cartes::{Finesse, Pret, taches};
-use kerr_rendu::moteur::{Atelier, SceneGpu};
+use kerr_rendu::moteur::{Archives, Atelier, SceneGpu};
 use kerr_rendu::peripherique::Peripherique;
+use kerr_rendu::tuiles::DemandeTuile;
 use kerr_services::travaux::{Classe, Reglages};
 
 enum Rendu {
     Pret(String, Result<Pret, String>),
     Scene(Result<SceneGpu, String>),
+    Tuile(TuileLue),
+}
+
+/// Tuile prête à ranger, ou refusée par son décodeur.
+pub struct TuileLue {
+    pub carte: usize,
+    pub cle: Cle,
+    pub tuile: Option<Tuile>,
 }
 
 /// Une scène en route.
@@ -35,6 +46,9 @@ pub struct Chargeur {
     finesse: Finesse,
     generation: Generation,
     demande: Option<Demande>,
+    tuiles: VecDeque<TuileLue>,
+    /// Tuiles gardées en mémoire graphique par archive.
+    pile: u32,
 }
 
 pub enum Avancement {
@@ -53,16 +67,22 @@ impl Chargeur {
         let reglages = Reglages {
             ouvriers,
             en_cours_max: [1, ouvriers, ouvriers],
-            attente_max: [4, 4, 64],
+            attente_max: [4, 64, 64],
             vieillissement: Duree::secondes(10),
         };
         Ok(Self {
-            equipe: Equipe::new(reglages, 64, horloge, None)?,
+            equipe: Equipe::new(reglages, 128, horloge, None)?,
             horloge,
             contenu,
             finesse,
             generation: Generation::default(),
             demande: None,
+            tuiles: VecDeque::new(),
+            pile: match finesse {
+                Finesse::Haute => 256,
+                Finesse::Moyenne => 128,
+                Finesse::Basse => 32,
+            },
         })
     }
 
@@ -70,6 +90,7 @@ impl Chargeur {
     pub fn charger(&mut self, scene: Arc<Scene>, gpu: Arc<Peripherique>, atelier: Arc<Atelier>) {
         self.generation = self.generation.suivante();
         self.equipe.annuler_avant(self.generation);
+        self.tuiles.clear();
         let liste = taches(&scene);
         self.demande = Some(Demande {
             scene,
@@ -106,8 +127,16 @@ impl Chargeur {
                 Resultat::Perime => continue,
                 Resultat::Echec(e) => return self.echouer(format!("panique d'un chargement : {e}")),
             };
+            let rendu = match rendu {
+                Rendu::Tuile(t) => {
+                    self.tuiles.push_back(t);
+                    continue;
+                }
+                r => r,
+            };
             let Some(d) = &mut self.demande else { continue };
             match rendu {
+                Rendu::Tuile(_) => {}
                 Rendu::Pret(f, Ok(p)) => {
                     d.prets.insert(f, Arc::new(p));
                     if d.prets.len() == d.attendus {
@@ -115,10 +144,16 @@ impl Chargeur {
                             (Arc::clone(&d.scene), Arc::clone(&d.gpu), Arc::clone(&d.atelier));
                         let prets = std::mem::take(&mut d.prets);
                         d.attendus = usize::MAX;
+                        let (contenu, pile) = (self.contenu.clone(), self.pile);
                         self.proposer(move || {
+                            let (tables, fautes) = contenus::tables(&contenu, &scene);
+                            for f in fautes {
+                                eprintln!("! {f}");
+                            }
+                            let archives = Archives { tables, pile };
                             Rendu::Scene(
                                 atelier
-                                    .charger(&gpu, &scene, &|f| prets.get(f).cloned())
+                                    .charger(&gpu, &scene, &|f| prets.get(f).cloned(), &archives)
                                     .map_err(|e| e.to_string()),
                             )
                         });
@@ -137,6 +172,33 @@ impl Chargeur {
             Some(d) if d.attendus == usize::MAX => Avancement::EnCours(0.9),
             Some(d) => Avancement::EnCours(0.9 * d.prets.len() as f32 / d.attendus.max(1) as f32),
         }
+    }
+
+    /// Lit et décode une tuile en arrière-plan. `false` : la file est pleine.
+    pub fn demander(&self, d: DemandeTuile) -> bool {
+        let contenu = self.contenu.clone();
+        // Une seconde : au-delà, la caméra est ailleurs et une demande plus fraîche passe devant.
+        let limite = self.horloge.maintenant() + Duree::secondes(1);
+        let tache = move |_: &Jeton| {
+            let tuile = contenus::tuile(&contenu, &d.archive, d.place, d.nature);
+            if let Err(e) = &tuile {
+                eprintln!("! {e}");
+            }
+            Rendu::Tuile(TuileLue {
+                carte: d.carte,
+                cle: d.cle,
+                tuile: tuile.ok(),
+            })
+        };
+        self.equipe
+            .proposer(Classe::Echeance, limite, self.generation, tache)
+            .is_some()
+    }
+
+    /// Tuiles arrivées, au plus `n` : les copier prend du temps à l'image.
+    pub fn tuiles(&mut self, n: usize) -> impl Iterator<Item = TuileLue> + '_ {
+        let n = n.min(self.tuiles.len());
+        self.tuiles.drain(..n)
     }
 
     fn echouer(&mut self, e: String) -> Avancement {

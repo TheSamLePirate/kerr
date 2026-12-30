@@ -17,7 +17,7 @@ use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
 use kerr_mesures::temps::{DateUtc, Duree};
 use kerr_rendu::cartes::{Finesse, Pret, taches};
-use kerr_rendu::moteur::{Demande, Moteur};
+use kerr_rendu::moteur::{Archives, Demande, Moteur};
 use kerr_rendu::peripherique::{Adaptateur, Peripherique};
 use kerr_vue::cliche::Cliche;
 use kerr_vue::point::Point;
@@ -121,9 +121,14 @@ fn executer(args: &[String]) -> Resultat<()> {
     println!("{}", gpu.fiche());
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut moteur = Moteur::new(&gpu, format).map_err(|e| e.to_string())?;
+    let (tables, fautes) = kerr_hote::contenus::tables(&racine, &scene);
+    for f in fautes {
+        eprintln!("! {f}");
+    }
+    let archives = Archives { tables, pile: 256 };
     let mut s = moteur
         .atelier()
-        .charger(&gpu, &scene, &|f| prets.get(f).cloned())
+        .charger(&gpu, &scene, &|f| prets.get(f).cloned(), &archives)
         .map_err(|e| e.to_string())?;
     println!("scène sur le GPU en {:.2} s, {} Mio", depuis(), s.octets() >> 20);
     let image = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -141,6 +146,26 @@ fn executer(args: &[String]) -> Resultat<()> {
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
+    let mut tuiles = 0;
+    loop {
+        let demandes = s.demander(&cliche, taille);
+        if demandes.is_empty() {
+            break;
+        }
+        tuiles += demandes.len();
+        let lues = std::thread::scope(|e| {
+            let fils: Vec<_> = demandes
+                .iter()
+                .map(|d| e.spawn(|| kerr_hote::contenus::tuile(&racine, &d.archive, d.place, d.nature)))
+                .collect();
+            fils.into_iter().map(|f| f.join().ok()).collect::<Vec<_>>()
+        });
+        for (d, t) in demandes.iter().zip(lues) {
+            let t = t.ok_or("une tuile a paniqué")?.map_err(|e| e.to_string())?;
+            s.poser(&gpu, d.carte, d.cle, Some(&t));
+        }
+    }
+    println!("{tuiles} tuiles fines");
     let demande = Demande {
         cliche: &cliche,
         vers: &image.create_view(&wgpu::TextureViewDescriptor::default()),

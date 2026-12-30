@@ -12,3 +12,4 @@ pub mod peripherique;
 pub mod photometrie;
 mod tables;
 pub mod texte;
+pub mod tuiles;

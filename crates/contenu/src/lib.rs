@@ -9,6 +9,7 @@ pub mod relief;
 pub mod scene;
 mod table;
 pub mod texture;
+pub mod tuiles;
 
 /// Où et pourquoi un contenu est refusé, à l'usage de son auteur.
 #[derive(Clone, Debug, PartialEq, Eq)]

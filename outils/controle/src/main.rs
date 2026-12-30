@@ -5,11 +5,13 @@
 //!     kerr-controle sortie-j00                    échoue tant qu'une entrée n'a pas de décision approuvée
 //!     kerr-controle frontieres                    dépendances entre paquets autorisées
 //!     kerr-controle origines                      provenance de chaque fichier de contenu/
+//!     kerr-controle paquet <scène> <programme> <dossier neuf>     tout ce qu'il faut à une scène, rien d'autre
 
 mod frontieres;
 mod importer;
 mod jeu;
 mod origines;
+mod paquet;
 mod registre;
 
 use std::path::Path;
@@ -29,8 +31,11 @@ fn main() -> ExitCode {
         ["sortie-j00"] => registre::sortie_j00(racine),
         ["frontieres"] => frontieres::verifier(racine),
         ["origines"] => origines::verifier(racine),
+        ["paquet", scene, programme, dossier] => {
+            paquet::faire(racine, scene, Path::new(programme), Path::new(dossier))
+        }
         _ => Err(vec![
-            "usage : importer <plan> | verifier [--jeu <dépôt>] | sortie-j00 | frontieres | origines".into(),
+            "usage : importer <plan> | verifier [--jeu <dépôt>] | sortie-j00 | frontieres | origines | paquet <scène> <programme> <dossier>".into(),
         ]),
     };
     match resultat {

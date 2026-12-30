@@ -14,6 +14,10 @@
 @group(1) @binding(9) var nuit: texture_cube<f32>;
 @group(1) @binding(10) var eau: texture_cube<f32>;
 @group(1) @binding(11) var relief: texture_2d<f32>;
+@group(1) @binding(12) var grille_jour: texture_2d_array<u32>;
+@group(1) @binding(13) var pile_jour: texture_2d_array<f32>;
+@group(1) @binding(14) var grille_eau: texture_2d_array<u32>;
+@group(1) @binding(15) var pile_eau: texture_2d_array<f32>;
 
 // Transmission vers une source de rayon apparent `taille`, qui se couche progressivement derrière l'horizon.
 fn vers_source(r: f32, mu: f32, taille: f32) -> vec3f {
@@ -118,8 +122,10 @@ fn voile(c: f32) -> Voile {
 
 fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
     let e = empreinte(r, s, n);
-    let couleur = textureSampleGrad(jour, carte, n, e.x, e.y).rgb;
-    let mer = textureSampleGrad(eau, carte, n, e.x, e.y).r;
+    let fine = lire_fine(grille_jour, pile_jour, carte, n, e.x, e.y, corps.fines[0]);
+    let couleur = mix(textureSampleGrad(jour, carte, n, e.x, e.y).rgb, fine.rgb, fine.a);
+    let rivage = lire_fine(grille_eau, pile_eau, carte, n, e.x, e.y, corps.fines[1]);
+    let mer = mix(textureSampleGrad(eau, carte, n, e.x, e.y).r, rivage.r, rivage.a);
     let largeur = sqrt(length(e.x) * length(e.y));
     let bosse = mix(normale_relief(n, largeur), n, mer);
     let vue = -r.d;

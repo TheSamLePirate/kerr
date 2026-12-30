@@ -1,0 +1,55 @@
+# La vraie application, dans une vraie fenêtre, depuis un paquet isolé (J03).
+name: Autonomie
+on:
+  push:
+    branches: [main]
+    paths: ["crates/**", "hotes/kerr/**", "contenu/**", "outils/**", ".github/workflows/autonomie.yml"]
+  workflow_dispatch:
+    inputs:
+      tours:
+        description: "Changements de scène"
+        default: "100"
+permissions:
+  contents: read
+concurrency:
+  group: autonomie-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  TOURS: ${{ inputs.tours || '16' }}
+
+jobs:
+  windows:
+    # Sans carte graphique : D3D12 tourne sur WARP. Atteste le fonctionnement, pas la vitesse.
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked -p kerr
+      - run: cargo run -q --locked -p kerr-controle -- paquet terre-lune target/release/kerr.exe ../paquet
+      - name: Parcours et changements de scène, dépôt mis à l'écart
+        run: |
+          mkdir -p ../essai/parties
+          cat > ../essai/parcours.txt <<FIN
+          0.5 date 2026-08-12T17:46:00Z
+          1 aller kerr:lune
+          6 viser kerr:terre
+          10 sauver
+          11 aller kerr:terre
+          16 ouvrir
+          20 photo retour.png
+          21 endurance $TOURS
+          22 quitter
+          FIN
+          mv contenu contenu-ecarte
+          cd ../essai
+          ../paquet/kerr.exe terre-lune finesse=basse taille=640x360 sauvegardes=parties parcours=parcours.txt
+          test -s retour.png && test -s parties/partie.kerr
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: autonomie-windows
+          path: ../essai
+          if-no-files-found: ignore

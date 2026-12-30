@@ -27,6 +27,8 @@ struct Corps {
     // Réglages propres à l'apparence.
     a: vec4f,
     b: vec4f,
+    // Réglages de lecture des deux archives de tuiles : voir `tuiles.wgsl`.
+    fines: array<vec4f, 2>,
 };
 
 @group(1) @binding(0) var<uniform> corps: Corps;

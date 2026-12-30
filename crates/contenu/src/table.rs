@@ -56,6 +56,9 @@ impl<'a> Cles<'a> {
             erreur(&self.sous(cle), format!("chemin refusé « {t} »"))
         }
     }
+    pub fn chemin_facultatif(&self, cle: &str) -> Result<Option<String>, ErreurContenu> {
+        self.valeur(cle).map(|_| self.chemin(cle)).transpose()
+    }
     pub fn reel(&self, cle: &str, bornes: RangeInclusive<f64>) -> Result<f64, ErreurContenu> {
         nombre(&self.sous(cle), self.exiger(cle)?, &bornes)
     }

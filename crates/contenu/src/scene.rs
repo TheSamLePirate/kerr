@@ -66,6 +66,9 @@ pub enum Apparence {
         relief: String,
         /// Part de lumière renvoyée à phase nulle, rapportée à un disque mat parfait de même taille.
         albedo_geometrique: f64,
+        /// Archives de tuiles plus fines que les cartes. Absentes du disque, la scène se contente des cartes.
+        couleur_fine: Option<String>,
+        relief_fin: Option<String>,
     },
     Tellurique {
         /// Dossiers de six faces de cube.
@@ -74,6 +77,8 @@ pub enum Apparence {
         nuages: String,
         relief: String,
         eau: String,
+        jour_fin: Option<String>,
+        eau_fine: Option<String>,
         /// Luminance des villes pour un point blanc de la carte de nuit [cd/m²].
         luminance_nuit: f64,
         /// Altitude de la nappe de nuages [m].
@@ -231,7 +236,30 @@ impl Scene {
         self.corps.iter().find(|c| c.nom == *nom)
     }
 
-    /// Tous les fichiers dont la scène a besoin, manifestes exclus. Un paquet autonome contient ceux-là, rien d'autre.
+    /// Archives de tuiles fines nommées par la scène. Leur absence n'empêche pas de l'ouvrir.
+    pub fn archives(&self) -> Vec<String> {
+        let mut a: Vec<String> = self
+            .corps
+            .iter()
+            .flat_map(|c| match &c.apparence {
+                Apparence::Etoile { .. } => [None, None],
+                Apparence::Roche {
+                    couleur_fine,
+                    relief_fin,
+                    ..
+                } => [couleur_fine.clone(), relief_fin.clone()],
+                Apparence::Tellurique {
+                    jour_fin, eau_fine, ..
+                } => [jour_fin.clone(), eau_fine.clone()],
+            })
+            .flatten()
+            .collect();
+        a.sort();
+        a.dedup();
+        a
+    }
+
+    /// Tous les fichiers dont la scène a besoin, manifestes et tuiles fines exclus.
     pub fn ressources(&self) -> Vec<String> {
         let mut r = vec![
             self.ephemeride.clone(),
@@ -359,6 +387,8 @@ fn lire_apparence(c: Cles<'_>) -> Result<Apparence, ErreurContenu> {
             couleur: c.chemin("couleur")?,
             relief: c.chemin("relief")?,
             albedo_geometrique: c.reel("albedo-geometrique", 0.001..=1.5)?,
+            couleur_fine: c.chemin_facultatif("couleur-fine")?,
+            relief_fin: c.chemin_facultatif("relief-fin")?,
         },
         "tellurique" => Apparence::Tellurique {
             jour: c.chemin("jour")?,
@@ -366,6 +396,8 @@ fn lire_apparence(c: Cles<'_>) -> Result<Apparence, ErreurContenu> {
             nuages: c.chemin("nuages")?,
             relief: c.chemin("relief")?,
             eau: c.chemin("eau")?,
+            jour_fin: c.chemin_facultatif("jour-fin")?,
+            eau_fine: c.chemin_facultatif("eau-fine")?,
             luminance_nuit: c.reel("luminance-nuit", 0.0..=1e4)?,
             altitude_nuages: c.reel("altitude-nuages", 0.0..=3e4)?,
             atmosphere: lire_atmosphere(c.table("atmosphere")?)?,

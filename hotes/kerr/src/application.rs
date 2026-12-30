@@ -27,6 +27,7 @@ use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
 use crate::chargement::{Avancement, Chargeur};
+use crate::endurance::Endurance;
 use crate::interface::{self, Contexte};
 use crate::lancement::Options;
 use crate::mesures::{Image, Mesures};
@@ -35,6 +36,8 @@ use crate::parcours::Etape;
 const FICHIER: &str = "partie.kerr";
 /// Cadence la plus haute, décidée par Sam.
 const IMAGES_MAX: i64 = 120;
+/// Tuiles copiées sur le GPU par image, au plus : quatre pèsent moins de 1,5 Mio.
+const TUILES_PAR_IMAGE: usize = 4;
 /// Au-delà, le programme a été suspendu : la partie ne saute pas d'autant.
 const TROU: Duree = Duree::secondes(1);
 
@@ -74,6 +77,7 @@ struct Application {
     /// Départ du parcours, à la première image de la scène.
     depart: Option<Instant<Monotone>>,
     etape: usize,
+    endurance: Option<Endurance>,
     /// Fichier à écrire, avec ou sans les textes.
     photo: Option<(String, bool)>,
     erreur: Option<String>,
@@ -108,6 +112,7 @@ pub fn executer(options: Options) -> Result<(), String> {
         rappel_jusqu_a: zero + Duree::secondes(20),
         depart: None,
         etape: 0,
+        endurance: None,
         photo: None,
         erreur: None,
         options,
@@ -231,7 +236,7 @@ impl Application {
         }
     }
 
-    fn scene_suivante(&mut self) {
+    fn scenes(&self) -> Vec<String> {
         let mut noms: Vec<String> = std::fs::read_dir(self.options.contenu.join("scenes"))
             .into_iter()
             .flatten()
@@ -239,6 +244,11 @@ impl Application {
             .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".toml")?.to_owned()))
             .collect();
         noms.sort();
+        noms
+    }
+
+    fn scene_suivante(&mut self) {
+        let noms = self.scenes();
         let i = noms
             .iter()
             .position(|n| *n == self.options.scene)
@@ -515,6 +525,9 @@ impl Application {
     // --- Parcours
 
     fn suivre_parcours(&mut self, boucle: &ActiveEventLoop) {
+        if self.endurance.is_some() {
+            return self.endurer();
+        }
         let Some(depart) = self.depart else { return };
         let ecoule = (self.horloge.maintenant() - depart).en_secondes();
         while let Some((t, etape)) = self.options.parcours.get(self.etape).cloned() {
@@ -533,6 +546,10 @@ impl Application {
                 Etape::Sauver => self.sauvegarder(),
                 Etape::Ouvrir => self.rouvrir(),
                 Etape::Scene(s) => self.changer_scene(&s, true),
+                Etape::Endurance(n) => {
+                    self.endurance = Some(Endurance::new(self.scenes(), n));
+                    return;
+                }
                 Etape::Note(n) => println!("{n}"),
                 Etape::Mesurer => {
                     if let Some(m) = &mut self.mesures {
@@ -544,6 +561,28 @@ impl Application {
                     return;
                 }
             }
+        }
+    }
+
+    fn endurer(&mut self) {
+        let (Some(e), Some(g)) = (&mut self.endurance, &self.gpu) else {
+            return;
+        };
+        let charge = self.contexte.chargement.is_some();
+        if e.finie() {
+            // Le dernier chargement se termine avant la suite du parcours.
+            if !charge {
+                let (texte, sain) = e.bilan();
+                print!("{texte}");
+                if !sain {
+                    self.erreur = Some("des objets graphiques survivent à leur scène".into());
+                }
+                self.endurance = None;
+            }
+            return;
+        }
+        if let Some(nom) = e.avancer(&self.options.scene, charge, || g.p.vivants()) {
+            self.changer_scene(&nom, true);
         }
     }
 
@@ -619,6 +658,17 @@ impl Application {
         };
         match &mut g.scene {
             Some(s) => {
+                if let Some(c) = &mut self.chargeur {
+                    for t in c.tuiles(TUILES_PAR_IMAGE) {
+                        s.poser(&g.p, t.carte, t.cle, t.tuile.as_ref());
+                    }
+                    for d in s.demander(&cliche, taille) {
+                        let (carte, cle) = (d.carte, d.cle);
+                        if !c.demander(d) {
+                            s.abandonner(carte, cle);
+                        }
+                    }
+                }
                 g.moteur.dessiner(&g.p, s, &demande)?;
                 self.coupe = false;
             }

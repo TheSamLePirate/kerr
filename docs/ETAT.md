@@ -2,7 +2,7 @@
 
 Historique et preuves de chaque lot : [JOURNAL.md](JOURNAL.md).
 
-Mis à jour le 30 décembre 2026. Aucun jalon clos.
+Mis à jour le 31 décembre 2026. Aucun jalon clos.
 
 ## J00 · Spécification — ouvert
 
@@ -63,11 +63,12 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Vue : cible, orbite, transitions | Fait |
 | Partie sans fenêtre : date, vitesse, visée, sauvegarde, réouverture | Fait, le parcours demandé passe |
 | Rendu : Terre, air, nuages, Lune en relief, Soleil, étoiles, éclipses, exposition | Fait sans fenêtre, vérifié en lux et en cd/m² |
-| Tuiles fines : Terre à 500 m, Lune à 240 m | Sources téléchargées, à fabriquer |
-| Fenêtre, chargement en arrière-plan, reprise après perte du GPU | Fait sur Mac, compilé pour Windows, jamais ouvert sous Windows |
+| Tuiles fines : Terre à 611 m, Lune à 333 m par point | Lune et eaux terrestres faites, couleur de la Terre en fabrication. À télécharger par `contenu/telecharger.sh`. Sans elles, la scène garde ses cartes |
+| Mêmes images sur Metal et Direct3D 12 | Huit vues de référence, comparées par la CI |
+| Fenêtre, chargement en arrière-plan, reprise après perte du GPU | Fait sur Mac, ouvert sous Windows par la CI seulement |
 | Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
 | Mesure des images et du délai geste-image, parcours rejouables | Fait, relevé calme à prendre |
-| Autonomie : fichiers, requêtes, cent changements de scène, mémoire | À faire |
+| Autonomie : fichiers, requêtes, cent changements de scène, mémoire | Fait sur Mac par `outils/autonomie.sh`. Sous Windows par la CI, sur rendu logiciel |
 | Relevés sur M1 Max, puis revue indépendante | À faire |
 
 ## Limites connues
@@ -75,7 +76,8 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 - Windows : exécuté sur une machine hébergée, sans écran, avec un rendu logiciel. Aucun GPU ni poste Windows réel n'a été essayé.
 - La relecture part d'une copie de session. L'ajout ou le retrait d'une entité en cours de route n'est pas rejoué : elle le refuse avec un motif.
 - L'exploration exhaustive couvre les suites de cinq gestes parmi neuf, avec une machine d'essai. Elle ne dit rien des suites plus longues.
-- Aucune mesure de performance n'a été faite.
+- Aucune mesure de performance de référence : les relevés pris jusqu'ici partagent la machine avec d'autres travaux.
+- Mémoire au chargement en finesse haute : jusqu'à 2,2 Gio, le temps de comprimer les cartes. La scène posée garde 28 Mio côté processeur et environ 660 Mio côté GPU. macOS conserve en réserve ce qui a été rendu. Le cache de J05 supprimera la compression à l'ouverture.
 - Le corps libre ignore atmosphère, relief et perturbations.
 
 ## Ce qui manque pour clore J01
@@ -85,6 +87,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 ## Exigences ajoutées par Sam
 
 - Cache des données téléchargées, exigences C-01 à C-17 du plan 02 § M07. Prévu en J05, rien d'écrit encore hors les archives locales de tuiles.
+- Enregistrer et analyser l'image en mouvement, exigences V-01 à V-18 du plan 08 § C06. Outil de développement juste après J03, direct en J04, Studio en J14. Rien d'écrit encore.
 
 ## Suite proposée
 
