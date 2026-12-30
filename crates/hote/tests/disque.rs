@@ -36,6 +36,17 @@ fn publication_sur_un_vrai_disque() {
 }
 
 #[test]
+fn supprimer_retire_le_fichier() {
+    let chemin = dossier("supprimer");
+    let mut d = Dossier::ouvrir(&chemin).unwrap();
+    d.ecrire("a", b"x").unwrap();
+    d.supprimer("a").unwrap();
+    assert_eq!(d.lire("a").unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    assert!(d.supprimer("a").is_err() && d.synchroniser("a").is_err());
+    std::fs::remove_dir_all(&chemin).unwrap();
+}
+
+#[test]
 fn un_nom_ne_sort_pas_du_dossier() {
     let chemin = dossier("noms");
     let mut d = Dossier::ouvrir(&chemin).unwrap();

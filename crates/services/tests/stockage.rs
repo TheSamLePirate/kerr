@@ -215,6 +215,19 @@ fn une_version_abimee_ne_chasse_pas_la_bonne() {
     assert_eq!(etats_fautifs(&d, &[1, 9]).1, 0);
 }
 
+/// Deux parties dans le même dossier : chacune garde sa propre version précédente.
+#[test]
+fn deux_fichiers_ne_partagent_pas_leur_precedent() {
+    let mut d = DisqueFragile::default();
+    for (nom, n) in [("une", 1), ("une", 2), ("autre", 5), ("autre", 6)] {
+        publier(&mut d, nom, "a", &version(n), valide).unwrap();
+    }
+    for (nom, n) in [("une", 1), ("autre", 5)] {
+        d.noms.remove(nom);
+        assert_eq!(relire(&d, nom, lire), Some((n, Source::Precedente)), "{nom}");
+    }
+}
+
 #[test]
 fn disque_plein_et_fichier_absent() {
     let mut d = DisqueFragile::default();

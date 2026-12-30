@@ -186,6 +186,31 @@ fn passages_au_periapside() {
     }
 }
 
+/// Le passage annoncé est toujours le premier : jamais plus d'une période plus tard, et le même vu de juste avant.
+#[test]
+fn le_prochain_passage_est_le_premier() {
+    let c = corps(Vec3::new(8e6, 1e6, 0.0), Vec3::new(-900.0, 7900.0, 100.0)).unwrap();
+    let premier = c.prochain_periapside(Instant::ORIGINE).unwrap();
+    let periode = c.prochain_periapside(premier).unwrap() - premier;
+    let un = Duree::flicks(1);
+    for i in -40..400 {
+        // Du passé, du futur lointain, et l'instant exact d'un passage.
+        for t in [
+            Instant::ORIGINE + Duree::secondes(i * 777),
+            premier + Duree::flicks(periode.en_flicks() * i128::from(i)),
+        ] {
+            let p = c.prochain_periapside(t).unwrap();
+            assert!(
+                p > t && p - t <= periode + Duree::fraction(1, 1000).unwrap(),
+                "{i} : {:?}",
+                p - t
+            );
+            assert_eq!(c.prochain_periapside(p + -un), Some(p));
+            assert!(c.prochain_periapside(p).unwrap() > p);
+        }
+    }
+}
+
 #[test]
 fn periapside_unique_ou_absent() {
     let o = Instant::ORIGINE;

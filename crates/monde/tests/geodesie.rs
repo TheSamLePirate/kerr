@@ -91,6 +91,7 @@ fn figures_impossibles_refusees() {
     ] {
         assert_eq!(Figure::new(Metres(a), f), None);
     }
+    assert_eq!(WGS84.demi_grand_axe(), Metres(6_378_137.0));
     assert!((WGS84.demi_petit_axe().0 - 6_356_752.314245).abs() < 1e-6);
 }
 

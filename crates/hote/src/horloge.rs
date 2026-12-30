@@ -1,4 +1,6 @@
-use kerr_mesures::temps::{Duree, Instant, Monotone};
+use std::time::Duration;
+
+use kerr_mesures::temps::{Duree, FLICKS_PAR_SECONDE, Instant, Monotone};
 
 /// Horloge monotone, comptée depuis sa création.
 #[derive(Clone, Copy, Debug)]
@@ -11,9 +13,35 @@ impl Horloge {
     }
 
     pub fn maintenant(&self) -> Instant<Monotone> {
-        let d = self.0.elapsed();
-        // 1 flick = 1/705,6 µs : la nanoseconde s'arrondit au flick inférieur.
-        let flicks = i128::from(d.subsec_nanos()) * kerr_mesures::temps::FLICKS_PAR_SECONDE / 1_000_000_000;
-        Instant::new(Duree::secondes(d.as_secs().min(i64::MAX as u64) as i64) + Duree::flicks(flicks))
+        Instant::new(convertir(self.0.elapsed()))
+    }
+}
+
+/// Au flick inférieur : une nanoseconde vaut 0,7056 flick.
+fn convertir(d: Duration) -> Duree {
+    // Tient sur 128 bits : 2⁶⁴ s × 7·10¹⁷ < 2¹²⁷.
+    Duree::flicks((d.as_nanos() as i128) * FLICKS_PAR_SECONDE / 1_000_000_000)
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn conversion_exacte() {
+        assert_eq!(
+            convertir(Duration::from_millis(12_345)),
+            Duree::fraction(12_345, 1000).unwrap()
+        );
+        assert_eq!(convertir(Duration::from_nanos(10)), Duree::flicks(7));
+        assert!(convertir(Duration::MAX) > Duree::secondes(i64::MAX));
+    }
+
+    #[test]
+    fn elle_avance() {
+        let h = Horloge::demarrer();
+        let a = h.maintenant();
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(h.maintenant() - a >= Duree::fraction(5, 1000).unwrap());
     }
 }
