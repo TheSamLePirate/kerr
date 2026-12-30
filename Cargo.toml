@@ -10,6 +10,8 @@ publish = false
 license = "GPL-2.0-or-later"
 
 [workspace.dependencies]
+kerr-contenu = { path = "crates/contenu" }
+kerr-hote = { path = "crates/hote" }
 kerr-mesures = { path = "crates/mesures" }
 kerr-monde = { path = "crates/monde" }
 kerr-rendu = { path = "crates/rendu" }
@@ -18,9 +20,16 @@ kerr-session = { path = "crates/session" }
 kerr-simulation = { path = "crates/simulation" }
 # Fonctions mathématiques en Rust pur : mêmes bits sur Mac et Windows (docs/DECISIONS.md, D-003).
 libm = { version = "=0.2.16", default-features = false }
+# Captures d'image.
+png = "=0.18.1"
 pollster = "=1.0.3"
 # Metal et Direct3D 12 seulement (docs/DECISIONS.md, D-015).
+kerr-vue = { path = "crates/vue" }
 wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "metal", "dx12"] }
+# Contenus : manifestes, reliefs compressés, photographies. Tous en Rust pur.
+flate2 = { version = "=1.2.0", default-features = false, features = ["rust_backend"] }
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+zune-jpeg = { version = "=0.5.19", default-features = false, features = ["std", "x86", "neon"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
@@ -36,3 +45,9 @@ debug = "line-tables-only"
 
 [profile.release]
 debug = "line-tables-only"
+
+# Décodage et compression des textures : inutilisables sans optimisation.
+[profile.dev.package]
+kerr-contenu.opt-level = 3
+miniz_oxide.opt-level = 3
+zune-jpeg.opt-level = 3

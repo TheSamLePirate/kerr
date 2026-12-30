@@ -1,21 +1,22 @@
 # Décisions. selecteur, classement, jalons, statut, date, motif. La règle la plus précise l'emporte.
 # « approuve » : décision explicite de Sam. « propose » : lecture du plan, à confirmer.
-REG-*	conservation	J01,J04	propose	2026-12-30	Annexe A : chaque clé reçoit nom, unité, bornes et surface, ou devient un état interne justifié
-SC-*	conservation	J03,J16	propose	2026-12-30	Annexe A : nom conservé en alias, pose, heure et optique reprises
-EPR-*	conservation	J06,J16	propose	2026-12-30	Annexe I : épreuve visuelle de la scène de même numéro
-TARS-*	conservation	J04,J13	propose	2026-12-30	Plan 07 S04 : chaque outil engendré depuis le catalogue d'actions
-ARG-*	conservation	J04,J13	propose	2026-12-30	Annexe G : paramètre repris avec unité et bornes vérifiées
-CREW-*	conservation	J12	propose	2026-12-30	Plan 07 S03 : toutes les capacités sauf le manche
-CLA-*	conservation	J04	propose	2026-12-30	Annexe B : commande découvrable, disposition libre
-AXE-*	conservation	J04	propose	2026-12-30	Annexe B : axe avec bornes, source, expiration et retour au neutre
-UI-*	conservation	J04,J16	propose	2026-12-30	Annexe B : parcours conservé, organisation libre
-BH-*	conservation	J01,J04,J13,J16	propose	2026-12-30	Annexe C : opération métier conservée, sonde de navigateur remplacée par son équivalent natif
-DG-*	correction	J16	propose	2026-12-30	Annexe E : cas rejoué ou non-applicabilité prouvée
-DL-*	correction	J16	propose	2026-12-30	Annexe E : titres locaux
-DN-*	correction	J16	propose	2026-12-30	Correctifs postérieurs au gel
-EXP-*	conservation	J01,J16	propose	2026-12-30	Annexe F : propriété reliée à la transition Rust, au défaut injecté et au témoin sain
-TST-*	remplacement	J16	propose	2026-12-30	Annexe F : comportement utile repris, essai de syntaxe TypeScript retiré avec motif
-RES-*	conservation	J00,J17	propose	2026-12-30	Annexe J : source, droits et recette à établir (docs/J00-RESSOURCES.md)
+# Familles (*) : classement approuvé par Sam le 30 décembre 2026, « ok pour ces règles ». Les jalons restent une proposition.
+REG-*	conservation	J01,J04	approuve	2026-12-30	Annexe A : chaque clé reçoit nom, unité, bornes et surface, ou devient un état interne justifié
+SC-*	conservation	J03,J16	approuve	2026-12-30	Annexe A : nom conservé en alias, pose, heure et optique reprises
+EPR-*	conservation	J06,J16	approuve	2026-12-30	Annexe I : épreuve visuelle de la scène de même numéro
+TARS-*	conservation	J04,J13	approuve	2026-12-30	Plan 07 S04 : chaque outil engendré depuis le catalogue d'actions
+ARG-*	conservation	J04,J13	approuve	2026-12-30	Annexe G : paramètre repris avec unité et bornes vérifiées
+CREW-*	conservation	J12	approuve	2026-12-30	Plan 07 S03 : toutes les capacités sauf le manche
+CLA-*	conservation	J04	approuve	2026-12-30	Annexe B : commande découvrable, disposition libre
+AXE-*	conservation	J04	approuve	2026-12-30	Annexe B : axe avec bornes, source, expiration et retour au neutre
+UI-*	conservation	J04,J16	approuve	2026-12-30	Annexe B : parcours conservé, organisation libre
+BH-*	conservation	J01,J04,J13,J16	approuve	2026-12-30	Annexe C : opération métier conservée, sonde de navigateur remplacée par son équivalent natif
+DG-*	correction	J16	approuve	2026-12-30	Annexe E : cas rejoué ou non-applicabilité prouvée
+DL-*	correction	J16	approuve	2026-12-30	Annexe E : titres locaux
+DN-*	correction	J16	approuve	2026-12-30	Correctifs postérieurs au gel
+EXP-*	conservation	J01,J16	approuve	2026-12-30	Annexe F : propriété reliée à la transition Rust, au défaut injecté et au témoin sain
+TST-*	remplacement	J16	approuve	2026-12-30	Annexe F : comportement utile repris, essai de syntaxe TypeScript retiré avec motif
+RES-*	conservation	J00,J17	approuve	2026-12-30	Annexe J : source, droits et recette à établir (docs/J00-RESSOURCES.md)
 DG-1066	suppression	J00	approuve	2026-12-30	Linux OBC retiré du périmètre par Sam
 DG-1074	suppression	J00	approuve	2026-12-30	Linux OBC retiré du périmètre par Sam
 DG-1079	suppression	J00	approuve	2026-12-30	Linux OBC retiré du périmètre par Sam

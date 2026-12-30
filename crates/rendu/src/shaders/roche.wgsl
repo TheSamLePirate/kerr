@@ -1,0 +1,173 @@
+// Corps sans air : relief parcouru par le rayon, ombres portées par ce même relief, sol poudreux.
+//
+// corps.a : inverse du rayon [1/m], hauteurs minimale et maximale (espace unité), facteur d'albédo.
+// corps.b : 1 si le relief est assez grand à l'image pour être parcouru, puis loi de phase, éclairement réfracté.
+
+@group(1) @binding(1) var carte: sampler;
+@group(1) @binding(2) var couleur: texture_2d<f32>;
+@group(1) @binding(3) var relief: texture_2d<f32>;
+// Pour un angle de phase de 0 à 180° : éclat du sol relativement à la pleine phase.
+@group(1) @binding(4) var<uniform> phases: array<vec4f, 46>;
+// Lumière réfractée par l'air du corps écran, selon la distance au centre de l'ombre en rayons apparents, de 0 à 1,5.
+@group(1) @binding(5) var<uniform> penombre: array<vec4f, 64>;
+
+fn hauteur(n: vec3f, niveau: f32) -> f32 {
+    return textureSampleLevel(relief, carte, place_equirect(n), niveau).r * corps.a.x;
+}
+fn maille() -> f32 {
+    return 2.0 * PI / f32(textureDimensions(relief).x);
+}
+
+struct Contact {
+    // Part du point d'image couverte.
+    part: f32,
+    s: f32,
+};
+
+// Avance tant que le relief est sous le rayon. Le pas suit la hauteur libre, la descente du rayon et une pente de 31°,
+// rare à l'échelle d'une maille.
+fn parcourir(r: Rayon) -> Contact {
+    let dehors = 1.0 + corps.a.z;
+    if r.b2 >= dehors * dehors {
+        return Contact(0.0, 0.0);
+    }
+    let bord = sqrt(dehors * dehors - r.b2);
+    var s = max(-bord, r.camera);
+    var libre = 1e9;
+    var avant = s;
+    var ecart_avant = 1.0;
+    let dedans = 1.0 + corps.a.y;
+    let fond = select(bord, -sqrt(max(dedans * dedans - r.b2, 0.0)), r.b2 < dedans * dedans);
+    for (var i = 0; i < 160; i++) {
+        let p = r.q + r.d * s;
+        let l = length(p);
+        let largeur = point_a(r, s);
+        let h = hauteur(p / l, max(log2(largeur / maille()), 0.0));
+        let ecart = (r.b2 - 1.0 + s * s) / (l + 1.0) - h;
+        if ecart <= 0.0 {
+            // Sécante entre les deux derniers points.
+            let t = clamp(ecart_avant / max(ecart_avant - ecart, 1e-12), 0.0, 1.0);
+            return Contact(1.0, mix(avant, s, t));
+        }
+        libre = min(libre, ecart / max(largeur, 1e-9));
+        if s >= fond {
+            break;
+        }
+        avant = s;
+        ecart_avant = ecart;
+        s = min(s + max(ecart / (abs(s) / l + 0.6), largeur * 0.5), fond);
+    }
+    if fond < bord {
+        return Contact(1.0, fond);
+    }
+    // Raté de moins d'un point : bord adouci.
+    return Contact(clamp(1.0 - libre, 0.0, 1.0), 0.0);
+}
+
+// Part de la source laissée libre par le relief, d'après l'angle le plus serré au-dessus du sol.
+fn ombre(p: vec3f, l0: f32, u: vec3f, taille: f32, largeur: f32) -> f32 {
+    let depart = max(largeur, maille() * 0.5);
+    var s = depart;
+    var angle = 1.0;
+    let mu0 = dot(p, u);
+    for (var i = 0; i < 48; i++) {
+        let q = p + u * s;
+        let l = length(q);
+        let au_dessus = l - 1.0;
+        if au_dessus > corps.a.z {
+            break;
+        }
+        let h = hauteur(q / l, max(log2((largeur + 0.1 * s) / maille()), 0.0));
+        let libre = au_dessus - h;
+        angle = min(angle, libre / s);
+        if angle < -taille {
+            return 0.0;
+        }
+        s += max(libre * 0.8, max(depart, s * 0.06));
+    }
+    return smoothstep(-taille, taille, angle);
+}
+
+fn table_phase(g: f32) -> f32 {
+    let x = clamp(g / PI, 0.0, 1.0) * 180.0;
+    let i = min(u32(x), 179u);
+    let a = phases[i / 4u][i % 4u];
+    let b = phases[(i + 1u) / 4u][(i + 1u) % 4u];
+    return mix(a, b, x - f32(i));
+}
+
+// Lumière de l'étoile après le corps écran : part directe, puis lueur rouge courbée par son air.
+fn eclairee(p: vec3f) -> vec3f {
+    let e = vers_ecran(p * corps.rayons.xyz);
+    if e.x < 0.0 {
+        return vec3f(1.0);
+    }
+    let direct = part_visible(corps.lumieres[0].direction.w, e.y, e.x);
+    if corps.b.z <= 0.0 {
+        return vec3f(direct);
+    }
+    let x = clamp(e.x / e.y / 1.5, 0.0, 1.0) * 63.0;
+    let i = min(u32(x), 62u);
+    return vec3f(direct) + mix(penombre[i].rgb, penombre[i + 1u].rgb, x - f32(i));
+}
+
+@fragment
+fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
+    let r = rayon(place.xy);
+    if r.camera > 0.0 && r.b2 > 1.0 {
+        discard;
+    }
+    var c: Contact;
+    if corps.b.x > 0.0 {
+        c = parcourir(r);
+    } else {
+        let b = sqrt(r.b2);
+        c = Contact(clamp(0.5 + (1.0 - b) / max(point_a(r, 0.0), 1e-9), 0.0, 1.0), -sqrt(max(1.0 - r.b2, 0.0)));
+    }
+    if c.part <= 0.0 {
+        discard;
+    }
+    let p = r.q + r.d * c.s;
+    let l = length(p);
+    let n = normale(p / l);
+    let e = empreinte(r, c.s, n);
+    let largeur = sqrt(length(e.x) * length(e.y));
+    let uv = place_equirect(n);
+    let albedo = textureSampleGrad(couleur, carte, uv, variation_equirect(n, e.x), variation_equirect(n, e.y)).rgb * corps.a.w;
+
+    let pas = max(largeur, maille());
+    let niveau = log2(pas / maille());
+    let b = base_locale(n);
+    let gx = (hauteur(normalize(n + b.est * pas), niveau) - hauteur(normalize(n - b.est * pas), niveau)) / (2.0 * pas);
+    let gy = (hauteur(normalize(n + b.nord * pas), niveau) - hauteur(normalize(n - b.nord * pas), niveau)) / (2.0 * pas);
+    let m = normalize(n - b.est * gx - b.nord * gy);
+
+    let vue = -r.d;
+    var total = vec3f(0.0);
+    for (var j = 0; j < 2; j++) {
+        let source = corps.lumieres[j];
+        if source.eclairement.w <= 0.0 {
+            continue;
+        }
+        let u = source.direction.xyz;
+        let mu0 = dot(m, u);
+        if mu0 <= 0.0 || dot(n, u) < -0.2 {
+            continue;
+        }
+        let mu = max(dot(m, vue), 0.02);
+        let g = acos(clamp(dot(u, vue), -1.0, 1.0));
+        // McEwen : Lommel-Seeliger près de l'opposition, vers Lambert aux grands angles.
+        let d = g * 180.0 / PI;
+        let part = clamp(1.0 + d * (-0.019 + d * (2.42e-4 - 1.46e-6 * d)), 0.0, 1.0);
+        let loi = part * 2.0 * mu0 / (mu0 + mu) + (1.0 - part) * mu0;
+        var lumiere = source.eclairement.rgb * (loi * table_phase(g) / PI);
+        if corps.b.x > 0.0 && dot(n, u) < 0.85 {
+            lumiere *= ombre(p + n * (largeur * 0.5), l, u, source.direction.w, largeur);
+        }
+        if j == 0 {
+            lumiere *= eclairee(p);
+        }
+        total += albedo * lumiere;
+    }
+    return vec4f(exposer(total) * c.part, c.part);
+}

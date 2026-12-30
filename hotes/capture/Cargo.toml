@@ -1,0 +1,20 @@
+[package]
+name = "kerr-capture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kerr-contenu.workspace = true
+kerr-hote.workspace = true
+kerr-mesures.workspace = true
+kerr-monde.workspace = true
+kerr-rendu.workspace = true
+kerr-vue.workspace = true
+png.workspace = true
+wgpu.workspace = true

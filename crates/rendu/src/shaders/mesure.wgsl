@@ -1,0 +1,62 @@
+// Exposition automatique : histogramme des luminances des corps, avant le ciel, puis adaptation de l'œil.
+
+struct Reglage {
+    // Pas de temps [s], correction [diaphragmes], 1 pour une adaptation immédiate, réserve.
+    v: vec4f,
+};
+struct Etat {
+    facteur: f32,
+    mesure: f32,
+    reserve: vec2f,
+};
+@group(0) @binding(0) var scene: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> casiers: array<atomic<u32>, 128>;
+@group(0) @binding(2) var<storage, read_write> etat: Etat;
+@group(0) @binding(3) var<uniform> reglage: Reglage;
+
+// Casiers d'un quart de diaphragme, de 2^-12 à 2^20 cd/m².
+const BAS = -12.0;
+const FIN = 4.0;
+// Au-delà d'un nuage en plein soleil, la source elle-même : elle n'a pas à assombrir la scène.
+const PLAFOND = 30000.0;
+// Ciel nocturne sans corps éclairé.
+const PLANCHER = 4e-3;
+// Valeur donnée, avant la courbe de sortie, à la luminance de référence.
+const CLE = 0.65;
+// De nuit, l'image monte jusqu'à ce facteur : les villes éblouissent un peu, mais la terre autour se devine.
+const NUIT = 2.6;
+
+@compute @workgroup_size(8, 8)
+fn compter(@builtin(global_invocation_id) id: vec3u) {
+    let t = textureDimensions(scene);
+    let p = id.xy * 2u;
+    if any(p >= t) {
+        return;
+    }
+    let c = textureLoad(scene, p, 0).rgb;
+    let l = dot(c, vec3f(0.2126, 0.7152, 0.0722)) / etat.facteur;
+    if l > exp2(BAS) {
+        atomicAdd(&casiers[u32(clamp((log2(l) - BAS) * FIN, 0.0, 127.0))], 1u);
+    }
+}
+
+@compute @workgroup_size(1)
+fn adapter() {
+    // Moyenne pondérée par le carré de la luminance : ce qui est le plus éclairé commande, même petit dans l'image.
+    var haut = 0.0;
+    var bas = 0.0;
+    for (var i = 0u; i < 128u; i++) {
+        let n = f32(atomicExchange(&casiers[i], 0u));
+        let l = min(exp2(BAS + (f32(i) + 0.5) / FIN), PLAFOND);
+        haut += n * l * l * l;
+        bas += n * l * l;
+    }
+    let mesure = max(select(PLANCHER, haut / bas, bas > 0.0), PLANCHER);
+    let cle = CLE * mix(NUIT, 1.0, smoothstep(-1.0, 2.0, log2(mesure) / 3.3219));
+    let voulu = cle / mesure * exp2(reglage.v.y);
+    // S'éblouir est plus rapide que s'habituer au noir.
+    let vitesse = select(1.2, 4.0, voulu < etat.facteur);
+    let k = select(1.0 - exp(-reglage.v.x * vitesse), 1.0, reglage.v.z > 0.0);
+    etat.facteur = clamp(etat.facteur * pow(voulu / etat.facteur, k), 1e-9, 1e4);
+    etat.mesure = mesure;
+}

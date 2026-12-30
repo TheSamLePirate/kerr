@@ -1,6 +1,12 @@
-//! Rendu : périphérique graphique et épreuves des adaptateurs.
+//! Rendu : périphérique graphique, moteur des scènes et épreuves des adaptateurs.
 //!
-//! Metal sur Mac, Direct3D 12 sur Windows. Ce paquet ne connaît ni la session ni la simulation.
+//! Metal sur Mac, Direct3D 12 sur Windows. Ce paquet ne connaît ni la session ni la simulation : il reçoit un cliché
+//! et des contenus décodés.
 
+pub mod cartes;
 pub mod epreuves;
+mod geometrie;
+pub mod moteur;
 pub mod peripherique;
+pub mod photometrie;
+mod tables;

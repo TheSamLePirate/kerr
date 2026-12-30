@@ -1,3 +1,6 @@
 * text=auto eol=lf
 *.kerr binary
 *.keph binary
+*.keto binary
+*.elv binary
+*.jpg binary

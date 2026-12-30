@@ -8,6 +8,12 @@ Les données de `contenu/` ont leur origine et leur licence dans [`contenu/ORIGI
 
 **Mesures de la rotation de la Terre** (`crates/monde/src/rotation_terre.rs`) : IERS, série EOP 20 C04, centre de l'orientation de la Terre de l'Observatoire de Paris.
 
+**Courbe de sortie** (`crates/rendu/src/shaders/sortie.wgsl`) : ajustement d'ACES par Stephen Hill, publié dans [BakingLab](https://github.com/TheRealMJP/BakingLab) sous licence MIT, © 2016 MJP.
+
+**Diffusion multiple de l'air** (`crates/rendu/src/shaders/tables.wgsl`) : écrite d'après l'article de Sébastien Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique*, 2020. Paramétrage des tables d'après Éric Bruneton et Fabrice Neyret, 2008.
+
+Texte de la licence d'ERFA :
+
 ```text
 Copyright (C) 2013-2021, NumFOCUS Foundation.
 All rights reserved.

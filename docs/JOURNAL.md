@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-30 · J03 · Contenus, vue et moteur de la première scène
+
+- **Contribution.** `kerr-contenu` lit les manifestes, les reliefs, les étoiles, et prépare les textures. `kerr-vue` place la caméra et rend un cliché immuable. `kerr-rendu` dessine : air à diffusion multiple, nuages, eau, villes, relief lunaire et ses ombres, éclipses, étoiles, exposition automatique. `kerr-capture` écrit une image sans fenêtre.
+- **Preuve.** `crates/rendu/tests/scene.rs` mesure des quantités de lumière. Soleil à 1 % près, pleine Lune à 6 %, Terre à 12 % par couleur, étoiles à 6 % quel que soit le champ. Transmission de l'air à 0,002 près d'une intégrale fine. Éclipse du 12 août 2026 au lieu publié par la NASA, éclipse de Lune rouge, 60 vues sans valeur indéfinie. Chaque épreuve chiffrée a son témoin ou sa borne étroite.
+- **Défauts trouvés par ces preuves.** Disque noir au zénith du Soleil : racine d'un arrondi négatif. Masque d'eau vide et neige prise pour des villes : recettes corrigées. Étoile de Barnard ralentie : HYG borne les mouvements propres à 9 999,99. Terre trop sombre de 20 %.
+- **Limites.** Sol et nuages à 2 km par point : flous sous 1 000 km d'altitude. Nuages figés, d'un seul jour de 2002. Pas de réfraction dans l'air, pas de lueur nocturne, pas de surfaces glacées en hiver. Aucune mesure de cadence.
+
 ## 2026-12-30 · J03 · Positions et orientations des astres
 
 - **Contribution.** `kerr-monde` lit un extrait de DE440 et oriente Terre, Lune et Soleil. Une vue tient compte du trajet de la lumière et de l'aberration. Provenance de chaque contenu contrôlée par `kerr-controle origines`.

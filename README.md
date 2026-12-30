@@ -3,7 +3,7 @@
 Simulation native en Rust, de l'orbite au sol. Mac Apple Silicon et Windows x64. Refonte de
 [Black Hole GPU](https://github.com/TheSamLePirate/black-hole-gpu), qui sert de référence et n'est jamais modifié d'ici. Le plan vit à côté, dans `../analyse-refonte-kerr`.
 
-**État au 30 décembre 2026.** J00 ouvert, J01 et J02 écrits, J03 en cours. Aucun jalon clos. Rien à voir à l'écran : le noyau tourne sans fenêtre.
+**État au 30 décembre 2026.** J00 ouvert, J01 et J02 écrits, J03 en cours. Aucun jalon clos. Premières images sans fenêtre.
 Détail et suite : [docs/ETAT.md](docs/ETAT.md).
 
 | Paquet | Rôle |
@@ -13,8 +13,11 @@ Détail et suite : [docs/ETAT.md](docs/ETAT.md).
 | `crates/session` | Autorité du temps et des ordres, transactions, journal, relecture |
 | `crates/services` | Règles des opérations externes et des files de travail |
 | `crates/hote` | Horloge, fils d'exécution et disque réels |
-| `crates/rendu` | Périphérique graphique et épreuves des adaptateurs |
+| `crates/rendu` | Périphérique graphique, moteur des scènes, épreuves des adaptateurs |
+| `crates/contenu` | Manifestes de scène, décodage et préparation des ressources |
+| `crates/vue` | Caméra, passages d'un corps à l'autre, cliché immuable |
 | `crates/simulation` | Familles de simulation. Aujourd'hui : corps libre képlérien |
+| `hotes/capture` | Image d'une scène, sans fenêtre |
 | `hotes/banc` | Hôte sans écran, partie de sortie J01 |
 | `hotes/sonde` | Quel adaptateur tourne, et rend-il les bons résultats |
 | `outils/controle` | Registre J00 et frontières entre paquets |
@@ -25,6 +28,7 @@ Détail et suite : [docs/ETAT.md](docs/ETAT.md).
 ```sh
 sh verifier.sh                          # contrôles locaux, la CI fait Linux et Windows
 cargo run -p kerr-banc -- j01           # deux sessions, 60 et 144 Hz, puis relecture
+cargo run --release -p kerr-capture -- eclipse-2026 image.png
 cargo run -p kerr-sonde                 # adaptateur graphique de cette machine
 cargo run -p kerr-controle -- verifier  # état du registre
 ```

@@ -1,0 +1,76 @@
+# Terre, Lune et Soleil. Les nombres sont en unités SI, les angles en degrés.
+format = 1
+titre = "Terre, Lune, Soleil"
+date = 2026-12-30T21:00:00Z
+ephemeride = "ephemerides/de440-1972-2149.keph"
+
+[ciel]
+etoiles = "ciel/etoiles.keto"
+voie-lactee = "ciel/voie-lactee.jpg"
+
+[[corps]]
+nom = "kerr:terre"
+titre = "Terre"
+astre = 399
+demi-grand-axe = 6378137.0
+aplatissement = 0.0033528106647474805 # WGS 84
+rotation = "terre"
+
+[corps.apparence]
+genre = "tellurique"
+jour = "terre/jour"
+nuit = "terre/nuit"
+nuages = "terre/nuages"
+eau = "terre/eau"
+relief = "terre/relief.elv"
+luminance-nuit = 0.6
+altitude-nuages = 6000.0
+
+# Air terrestre de référence de Bruneton (2017) : molécules, aérosols clairs, ozone.
+[corps.apparence.atmosphere]
+sommet = 100000.0
+molecules = [5.802e-6, 13.558e-6, 33.1e-6]
+hauteur-molecules = 8000.0
+aerosols-diffusion = 3.996e-6
+aerosols-absorption = 0.444e-6
+hauteur-aerosols = 1200.0
+asymetrie = 0.8
+ozone = [0.650e-6, 1.881e-6, 0.085e-6]
+altitude-ozone = 25000.0
+demi-epaisseur-ozone = 15000.0
+
+[[corps]]
+nom = "kerr:lune"
+titre = "Lune"
+astre = 301
+demi-grand-axe = 1737400.0
+aplatissement = 0.0
+rotation = "lune"
+
+[corps.apparence]
+genre = "roche"
+couleur = "lune/couleur.jpg"
+relief = "lune/relief.elv"
+albedo-geometrique = 0.12
+
+[[corps]]
+nom = "kerr:soleil"
+titre = "Soleil"
+astre = 10
+demi-grand-axe = 695700000.0
+aplatissement = 0.0
+rotation = "soleil"
+
+[corps.apparence]
+genre = "etoile"
+eclairement = 133000.0
+assombrissement = [0.397, 0.503, 0.652] # Hestroffer et Magnan, 1998, vers 680, 550 et 440 nm
+
+[vue]
+ancre = "kerr:terre"
+cible = "kerr:terre"
+solidaire = false
+longitude = 60.0
+latitude = 15.0
+distance = 22000000.0
+champ = 45.0

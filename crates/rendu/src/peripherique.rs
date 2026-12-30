@@ -127,6 +127,12 @@ fn manques(l: &wgpu::Limits, adapter: &wgpu::Adapter) -> Vec<String> {
             m.push(nom.into());
         }
     }
+    if !adapter
+        .features()
+        .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+    {
+        m.push("textures en blocs BC".into());
+    }
     let usages = adapter
         .get_texture_format_features(wgpu::TextureFormat::Rgba16Float)
         .allowed_usages;
@@ -161,11 +167,12 @@ impl Peripherique {
         let horodatages = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("kerr"),
-            required_features: if horodatages {
-                wgpu::Features::TIMESTAMP_QUERY
-            } else {
-                wgpu::Features::empty()
-            },
+            required_features: wgpu::Features::TEXTURE_COMPRESSION_BC
+                | if horodatages {
+                    wgpu::Features::TIMESTAMP_QUERY
+                } else {
+                    wgpu::Features::empty()
+                },
             ..Default::default()
         }))
         .map_err(|e| ErreurGpu::Validation(e.to_string()))?;
@@ -266,6 +273,40 @@ impl Peripherique {
         drop(vue);
         tampon.unmap();
         Ok(octets)
+    }
+
+    /// Octets d'une texture non compressée, ligne après ligne. Lecture synchrone, comme [`Self::lire`].
+    pub fn lire_image(&self, t: &wgpu::Texture) -> Result<Vec<u8>, ErreurGpu> {
+        let (l, h) = (t.width(), t.height());
+        let point = t.format().block_copy_size(None).unwrap_or(4);
+        let ligne = (l * point).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let tampon = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(ligne) * u64::from(h),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut e = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        e.copy_texture_to_buffer(
+            t.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &tampon,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(ligne),
+                    rows_per_image: None,
+                },
+            },
+            t.size(),
+        );
+        self.queue.submit([e.finish()]);
+        let o = self.lire(&tampon)?;
+        Ok(o.chunks_exact(ligne as usize)
+            .flat_map(|x| &x[..(l * point) as usize])
+            .copied()
+            .collect())
     }
 
     /// Détruit le périphérique, comme le ferait un pilote qui redémarre. Pour les essais de reprise.

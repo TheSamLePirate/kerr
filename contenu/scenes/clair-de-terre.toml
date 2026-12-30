@@ -1,0 +1,14 @@
+# La Terre depuis la Lune, juste au-dessus du sol lunaire.
+format = 1
+base = "terre-lune"
+titre = "Clair de Terre"
+date = 2026-06-15T06:00:00Z
+
+[vue]
+ancre = "kerr:lune"
+cible = "kerr:terre"
+solidaire = true
+longitude = 62.0
+latitude = -8.0
+distance = 1860000.0
+champ = 30.0

@@ -49,11 +49,27 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-019 · La Terre tourne selon les mesures de l'IERS.** Précession IAU 2006, nutation 2000B, UT1 et pôle mesurés tous les dix jours jusqu'au 25 novembre 2026. Ensuite la dernière valeur est prolongée et la rotation se déclare `Prolongee`. Prendre UT1 égal à UTC aurait décalé le sol de 420 m au plus, avec un saut de 465 m à chaque seconde intercalaire.
 
+**D-020 · Réponses de Sam, 30 décembre 2026.**
+
+- **Cadence** : « 60fps, 30fps min, 120 max ». L'affichage est limité à 120 images par seconde. Le taux d'images manquées toléré reste à proposer après la première mesure.
+- **Dates avant 1972** : « ok », lu comme l'accord de garder le refus motivé. Apollo demandera un modèle de temps propre s'il revient.
+- **Jeu et Crew** : « en application séparés », deux applications distinctes. Page web ou application native pour Crew : à demander en J04.
+- **Registre** : « ok pour ces règles », pour les seize règles par famille, y compris Crew sans le manche. Toute suppression nouvelle repasse par lui.
+
+**D-021 · Les meilleures données pour la Terre et la Lune.** Sam, 30 décembre 2026 : « on prends des super données pour la terre et la lune ». Les cartes viennent de leurs sources publiques, avec leur recette, et non du paquet de textures de l'ancien jeu, sauf les nuages. Base toujours présente : 2 km par point pour la Terre, 1,3 km pour la Lune. Les tuiles fines s'ajoutent par-dessus.
+
+**D-022 · Une image se calcule en unités physiques.** Luminances en cd/m², éclairements en lux, exposition comme un appareil photo. Une sortie de contrôle avant exposition permet de vérifier des flux, pas une ressemblance. Le blanc est celui d'une feuille au soleil par ciel clair. Courbe de sortie : référence SDR d'ACES 1.0, ajustée par Stephen Hill. HDR : pas encore.
+
+**D-023 · Éclat de la Terre réglé sur l'observation.** Albédo géométrique visuel de 0,242 ([Robinson, 2025](https://arxiv.org/abs/2507.22258)), rouge et bleu d'EPIC ([Yang et al., 2018](https://www.mdpi.com/2072-4292/10/2/254)). La valeur courante de 0,434 vient, selon Robinson, d'une erreur d'angle. L'opacité des nuages est l'ajustement : la carte source ne donne qu'un blanc relatif.
+
+**D-024 · Ce qui est interprété, pas mesuré.** La courbe qui ramène Blue Marble à des réflectances, l'exposant de la carte lunaire, la luminance des villes, l'albédo des nuages. Les ancres sont des ordres de grandeur usuels. Chaque recette le dit.
+
+**D-025 · Un programme graphique par genre de corps.** Une scène sans planète à air n'en charge ni les tables ni les cartes. Rien de Kerr, d'un appareil ou d'un pays n'est accessible depuis cette scène : `kerr-controle frontieres` le vérifie.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |
 |---|---|---|
-| Jeu complet dans le navigateur, ou seulement Crew ? | Crew web, jeu natif | Hôtes de J04 |
-| Budgets de Q02 et taux d'images manquées toléré | Valeurs proposées par le plan | J03 |
-| Dates avant 1972, Apollo comprise : quel modèle de temps ? | Refusées avec un motif | J03 |
-| Classement des 5 433 entrées proposées du registre | Règles par famille | Clôture de J00 |
+| Crew : page web ou application native ? | Les deux possibles | Hôtes de J04 |
+| Taux d'images manquées toléré | À proposer après la première mesure | J03 |
+| Lignes particulières du registre et jalons | Lecture du plan | Clôture de J00 |

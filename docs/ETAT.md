@@ -59,9 +59,10 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Lot | État |
 |---|---|
 | Éphémérides, orientation de la Terre et de la Lune, trajet de la lumière, aberration | Fait, conforme à SPICE et ERFA |
-| Paquet de scène, seconde scène par les données seules | À faire |
-| Vue : cible, orbite, transitions, sauvegarde | À faire |
-| Rendu : Terre, air, nuages, Lune, Soleil, étoiles, éclipses, exposition | À faire |
+| Paquet de scène, scènes dérivées par les données seules | Fait : `terre-lune`, `eclipse-2026`, `clair-de-terre` |
+| Vue : cible, orbite, transitions | Fait, sauvegarde à faire |
+| Rendu : Terre, air, nuages, Lune en relief, Soleil, étoiles, éclipses, exposition | Fait sans fenêtre, vérifié en lux et en cd/m² |
+| Tuiles fines : Terre à 500 m, Lune à 240 m | Sources téléchargées, à fabriquer |
 | Fenêtre, présentation et latence réelles | À faire |
 | Commandes et affichage minimal | À faire |
 | Autonomie : fichiers, requêtes, cent changements de scène, mémoire | À faire |

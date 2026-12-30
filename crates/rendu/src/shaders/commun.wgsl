@@ -1,0 +1,37 @@
+// Partagé par toutes les passes. Luminances en cd/m², éclairements en lux, multipliés par l'exposition à l'écriture.
+
+// Plus grande valeur écrite : sous le maximum du demi-flottant, pour que les sommes restent finies.
+const ECRETAGE = 60000.0;
+
+struct Image {
+    // Largeur, hauteur [points], distance focale [points], années depuis J2000.
+    taille: vec4f,
+    // Axes de la caméra en axes inertiels : droite, haut, arrière.
+    droite: vec4f,
+    haut: vec4f,
+    arriere: vec4f,
+    // Vitesse de l'observateur rapportée à c. w : part de lumière diffusée par l'optique.
+    beta: vec4f,
+};
+
+struct Exposition {
+    // Facteur appliqué aux luminances de cette image.
+    facteur: f32,
+    // Luminance de référence mesurée [cd/m²].
+    mesure: f32,
+    reserve: vec2f,
+};
+
+@group(0) @binding(0) var<uniform> image: Image;
+@group(0) @binding(1) var<storage, read> exposition: Exposition;
+
+fn exposer(luminance: vec3f) -> vec3f {
+    return min(max(luminance, vec3f(0.0)) * exposition.facteur, vec3f(ECRETAGE));
+}
+
+// Triangle couvrant l'écran. Le rectangle utile est fixé par la découpe.
+@vertex
+fn plein_ecran(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}

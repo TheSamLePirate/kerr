@@ -1,0 +1,12 @@
+# L'ombre de la Lune sur l'Atlantique nord et l'Espagne. Tout le reste vient de la scène de base.
+format = 1
+base = "terre-lune"
+titre = "Éclipse du 12 août 2026"
+date = 2026-08-12T17:46:00Z
+
+[vue]
+solidaire = true
+longitude = -25.0
+latitude = 62.0
+distance = 16000000.0
+champ = 50.0
