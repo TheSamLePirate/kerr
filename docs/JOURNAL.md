@@ -2,13 +2,20 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
-## 2026-12-30 · J02 · Fils d'exécution, disque, traçage
+## 2026-12-30 · J02 · Adaptateurs graphiques minimaux
+
+- **Contribution.** `kerr-rendu` ouvre le périphérique et décrit ce qui tourne vraiment. `kerr-sonde` joue cinq scènes au résultat connu (occultation, calcul indirect, texture, profondeur sur dix décades, 4 096 rayons sur la Terre), puis un shader invalide et une perte de périphérique.
+- **Preuve.** `cargo run -p kerr-sonde` sur M1 Max. Sonde WARP dans la CI Windows. Chaque scène refuse son défaut injecté.
+- **Défaut trouvé.** L'utilitaire `create_buffer_init` de wgpu panique quand le périphérique est perdu. Le projet passe par la file d'envoi.
+- **Limites.** Aucune fenêtre, aucune présentation, aucune mesure de temps. WARP ne dit rien des pilotes ni des performances d'un PC.
+
+## 2026-12-30 · J02 · Fils d'exécution, disque, traçage (`f176cab`)
 
 - **Contribution.** `kerr-hote`, seul paquet à lire l'heure et à créer des fils. Écriture qui survit à une coupure. Suivi d'un ordre de sa réception à l'image qui le montre.
 - **Preuve.** `crates/hote/tests/equipe.rs` : une panique reste dans sa tâche, une réponse de l'ancienne scène est périmée, cent fermetures en plein travail ne laissent ni fil ni tâche. `crates/services/tests/stockage.rs` : coupure à chaque opération, avec tous les états qu'un disque peut garder, et un disque menteur que l'exploration démasque. `kerr-banc trace` : latence exacte de 0 à 3 images de retard.
 - **Limites.** La latence est calculée en temps virtuel : aucune mesure réelle d'affichage n'existe encore. Le modèle de disque ne couvre ni secteurs défectueux ni disques en réseau.
 
-## 2026-12-30 · J02 · Archives de relecture
+## 2026-12-30 · J02 · Archives de relecture (`6d48583`)
 
 - **Contribution.** Première moitié du laboratoire : une archive contient un départ, ce qui a été accepté et des points de contrôle complets. `kerr-banc enregistrer` et `kerr-banc relire`.
 - **Preuve.** `crates/session/tests/archive.rs`. `hotes/banc/archives/j01-v1.kerr` vient de macOS ARM et doit être conforme sur chaque hôte. Sa jumelle altérée de 1 µm/s doit être refusée, avec l'intervalle et le champ (`v0.x`, entre 152 et 1 152 s). La CI le fait sous Windows et Linux.

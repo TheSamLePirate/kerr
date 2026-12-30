@@ -39,6 +39,10 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 | Porte-avions, avions et navires sans licence consignée, salissure d'objectif | Non repris tant que l'origine manque. Remplacement prévu |
 | CC BY, CC BY-SA, ODbL, domaine public | Reprise avec crédit, partage à l'identique où il est exigé |
 
+**D-015 · wgpu 31, Metal et Direct3D 12 seulement.** Vulkan et OpenGL ne sont pas compilés : un repli non éprouvé ne doit pas pouvoir être choisi en silence. Linux sert aux essais sans écran, pas au rendu. Les limites exigées sont celles de WebGPU par défaut, sans lancer de rayons matériel.
+
+**D-016 · Une épreuve graphique prouve aussi qu'elle voit.** Chaque épreuve est jouée saine, puis avec un défaut injecté qu'elle doit refuser. Faute d'adaptateur, la sonde rend un code à part, ni succès ni échec.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

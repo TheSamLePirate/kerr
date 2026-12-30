@@ -11,6 +11,8 @@ const AUTORISEES: &[(&str, &[&str])] = &[
     ("kerr-monde", &["kerr-mesures"]),
     ("kerr-session", &["kerr-mesures"]),
     ("kerr-hote", &["kerr-mesures", "kerr-services"]),
+    // Le rendu ignore la session et la simulation : il recevra des descriptions d'image.
+    ("kerr-rendu", &["pollster", "wgpu"]),
     ("kerr-services", &["kerr-mesures"]),
     ("kerr-simulation", &["kerr-mesures", "kerr-session"]),
     (
@@ -23,6 +25,7 @@ const AUTORISEES: &[(&str, &[&str])] = &[
             "kerr-simulation",
         ],
     ),
+    ("kerr-sonde", &["kerr-rendu"]),
     ("kerr-controle", &[]),
 ];
 
@@ -79,7 +82,7 @@ fn controler(arbre: &str) -> Resultat {
 mod essais {
     use super::*;
 
-    const SAIN: &str = "0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-hote v0\n\n0 kerr-services v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-controle v0\n";
+    const SAIN: &str = "0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-hote v0\n\n0 kerr-rendu v0\n\n0 kerr-services v0\n\n0 kerr-sonde v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-controle v0\n";
 
     #[test]
     fn un_import_interdit_est_vu() {

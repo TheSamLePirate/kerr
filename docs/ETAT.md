@@ -49,7 +49,9 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Hôte avec fils d'exécution, pannes injectées | Fait |
 | Traçage d'un ordre jusqu'à l'image qui le montre | Fait en temps virtuel, à brancher sur une vraie présentation |
 | Écriture atomique sur disque, coupures simulées | Fait |
-| Adaptateurs graphiques minimaux, Metal et D3D12 | À faire |
+| Adaptateur Metal (M1 Max) | Fait, sept épreuves conformes |
+| Adaptateur Direct3D 12 logiciel (WARP) | Vérifié par la CI Windows |
+| Direct3D 12 sur un vrai GPU | Non essayé : aucun PC disponible |
 
 ## Limites connues
 

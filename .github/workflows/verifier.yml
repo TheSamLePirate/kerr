@@ -44,3 +44,14 @@ jobs:
       - run: rustc -vV
       - run: cargo test --locked --workspace
       - run: cargo run --locked --release -p kerr-banc -- j01
+      # Direct3D 12 logiciel (WARP) : vérifie des résultats, ne dit rien d'une cadence.
+      - name: Sonde Direct3D 12
+        if: runner.os == 'Windows'
+        run: cargo run --locked -p kerr-sonde -- --logiciel
+      # Sans API retenue, la sonde doit dire « non exécuté » (code 3), jamais réussir.
+      - name: Sonde sans adaptateur
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          code=0; cargo run --locked -p kerr-sonde || code=$?
+          [ "$code" = 3 ]

@@ -13,8 +13,10 @@ Détail et suite : [docs/ETAT.md](docs/ETAT.md).
 | `crates/session` | Autorité du temps et des ordres, transactions, journal, relecture |
 | `crates/services` | Règles des opérations externes et des files de travail |
 | `crates/hote` | Horloge, fils d'exécution et disque réels |
+| `crates/rendu` | Périphérique graphique et épreuves des adaptateurs |
 | `crates/simulation` | Familles de simulation. Aujourd'hui : corps libre képlérien |
 | `hotes/banc` | Hôte sans écran, partie de sortie J01 |
+| `hotes/sonde` | Quel adaptateur tourne, et rend-il les bons résultats |
 | `outils/controle` | Registre J00 et frontières entre paquets |
 | `registre/` | Inventaire, décisions, preuves |
 | `oracles/` | Tables de référence PROJ, SPICE et mpmath |
@@ -22,6 +24,7 @@ Détail et suite : [docs/ETAT.md](docs/ETAT.md).
 ```sh
 sh verifier.sh                          # contrôles locaux, la CI fait Linux et Windows
 cargo run -p kerr-banc -- j01           # deux sessions, 60 et 144 Hz, puis relecture
+cargo run -p kerr-sonde                 # adaptateur graphique de cette machine
 cargo run -p kerr-controle -- verifier  # état du registre
 ```
 
