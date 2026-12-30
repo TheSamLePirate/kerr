@@ -1,7 +1,7 @@
 # Terre, Lune et Soleil. Les nombres sont en unités SI, les angles en degrés.
 format = 1
 titre = "Terre, Lune, Soleil"
-date = 2026-12-30T21:00:00Z
+date = 2026-12-30T10:30:00Z
 ephemeride = "ephemerides/de440-1972-2149.keph"
 
 [ciel]
@@ -70,7 +70,10 @@ assombrissement = [0.397, 0.503, 0.652] # Hestroffer et Magnan, 1998, vers 680, 
 ancre = "kerr:terre"
 cible = "kerr:terre"
 solidaire = false
-longitude = 60.0
-latitude = 15.0
-distance = 22000000.0
-champ = 45.0
+longitude = 232.0
+latitude = 12.0
+distance = 21000000.0
+champ = 38.0
+# Écart du regard par rapport à la cible.
+regard-droite = 0.0
+regard-haut = 0.0

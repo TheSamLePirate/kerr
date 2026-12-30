@@ -68,7 +68,10 @@ fn banc() -> MutexGuard<'static, Banc> {
         println!("{}", p.fiche());
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let moteur = Moteur::new(&p, format).unwrap();
-        let gpu = moteur.charger(&p, &scene, &|f| prets.get(f).cloned()).unwrap();
+        let gpu = moteur
+            .atelier()
+            .charger(&p, &scene, &|f| prets.get(f).cloned())
+            .unwrap();
         let image = p.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
@@ -210,6 +213,7 @@ fn la_pleine_lune_a_son_albedo() {
     *albedo_geometrique *= 1.15;
     let claire = b
         .moteur
+        .atelier()
         .charger(&b.p, &autre, &|f| b.prets.get(f).cloned())
         .unwrap();
     let saine = std::mem::replace(&mut b.gpu, claire);

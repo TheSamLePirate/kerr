@@ -5,8 +5,10 @@
 
 pub mod cartes;
 pub mod epreuves;
+pub mod fenetre;
 mod geometrie;
 pub mod moteur;
 pub mod peripherique;
 pub mod photometrie;
 mod tables;
+pub mod texte;

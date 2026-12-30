@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · La fenêtre
+
+- **Contribution.** `kerr` ouvre une fenêtre, charge la scène sans la bloquer, dessine, écoute souris et clavier, sauvegarde et rouvre. Parcours écrits, rejoués sur la vraie application, et relevé image par image.
+- **Preuve.** Premier parcours sur M1 Max en 1 920 × 1 080, machine partagée avec d'autres sessions : 94 images par seconde, GPU 5,3 ms en médiane, 0,7 % d'images au-delà de 20,8 ms, dont celles des photos et de la réouverture. Ce n'est pas la mesure de référence.
+- **Défaut trouvé par la CI.** Viser un corps presque au zénith déformait l'image d'un dix-milliardième. Le cas est ajouté.
+- **Limites.** Le délai geste-image s'arrête à la fin du travail du GPU : la présentation réelle à l'écran n'est pas lisible depuis wgpu. Aucun essai sous Windows. Ni manette ni réglage des touches (J04).
+
 ## 2026-12-30 · J03 · La partie sans fenêtre
 
 - **Contribution.** `kerr-jeu` réunit la scène, la session et la vue. Touches, automatisation et essais passent par les mêmes commandes, qui ont une forme écrite.

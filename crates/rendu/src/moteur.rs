@@ -4,6 +4,7 @@
 //! l'optique, puis courbe de sortie. Chaque genre de corps a son programme : une scène sans planète à air n'en paie rien.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use kerr_contenu::scene::{Apparence, Atmosphere, Scene, faces};
@@ -176,12 +177,19 @@ fn programme(p: &Peripherique, d: &Dessin<'_>) -> wgpu::RenderPipeline {
     })
 }
 
-/// Programmes et réglages, communs à toutes les scènes.
-pub struct Moteur {
+/// De quoi copier une scène sur le GPU, y compris depuis un autre fil que celui qui dessine.
+pub struct Atelier {
     d_etoile: wgpu::BindGroupLayout,
     d_roche: wgpu::BindGroupLayout,
     d_terre: wgpu::BindGroupLayout,
     d_ciel: wgpu::BindGroupLayout,
+    lisse: wgpu::Sampler,
+    carte: wgpu::Sampler,
+}
+
+/// Programmes et réglages, communs à toutes les scènes.
+pub struct Moteur {
+    atelier: Arc<Atelier>,
     d_halo: wgpu::BindGroupLayout,
     d_sortie: wgpu::BindGroupLayout,
     etoile: wgpu::RenderPipeline,
@@ -195,8 +203,6 @@ pub struct Moteur {
     sortie: wgpu::RenderPipeline,
     compter: wgpu::ComputePipeline,
     adapter: wgpu::ComputePipeline,
-    lisse: wgpu::Sampler,
-    carte: wgpu::Sampler,
     casiers: wgpu::Buffer,
     etat: wgpu::Buffer,
     reglage: wgpu::Buffer,
@@ -204,6 +210,109 @@ pub struct Moteur {
     r_sortie: wgpu::Buffer,
     g_image: wgpu::BindGroup,
     cible: Option<Cible>,
+    chrono: Option<Chrono>,
+}
+
+/// Étapes chronométrées sur le GPU, dans l'ordre.
+pub const ETAPES: [&str; 4] = ["corps", "ciel", "halo", "sortie"];
+
+/// Durée GPU de chaque étape d'une image, quelques images après elle.
+pub type Durees = [Duration; ETAPES.len()];
+
+struct Chrono {
+    marques: wgpu::QuerySet,
+    resolu: wgpu::Buffer,
+    /// Un tampon par image encore en route. Tous occupés : l'image n'est pas chronométrée.
+    lus: Vec<(wgpu::Buffer, Arc<AtomicU8>)>,
+    /// Nanosecondes par battement.
+    periode: f64,
+    dernieres: Option<Durees>,
+}
+
+const LIBRE: u8 = 0;
+const EN_ROUTE: u8 = 1;
+const ARRIVE: u8 = 2;
+const MARQUES: u32 = 2 * ETAPES.len() as u32;
+
+impl Chrono {
+    fn new(p: &Peripherique) -> Option<Self> {
+        if !p.fiche().horodatages {
+            return None;
+        }
+        let tampon = |usage| {
+            p.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("chronomètre"),
+                size: u64::from(MARQUES) * 8,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        Some(Self {
+            marques: p.device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("chronomètre"),
+                ty: wgpu::QueryType::Timestamp,
+                count: MARQUES,
+            }),
+            resolu: tampon(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
+            lus: (0..4)
+                .map(|_| {
+                    (
+                        tampon(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST),
+                        Arc::default(),
+                    )
+                })
+                .collect(),
+            periode: p.queue.get_timestamp_period().into(),
+            dernieres: None,
+        })
+    }
+
+    /// Début au premier dessin d'une étape, fin au dernier.
+    fn marques(
+        &self,
+        etape: u32,
+        premier: bool,
+        dernier: bool,
+    ) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        (premier || dernier).then(|| wgpu::RenderPassTimestampWrites {
+            query_set: &self.marques,
+            beginning_of_pass_write_index: premier.then_some(2 * etape),
+            end_of_pass_write_index: dernier.then_some(2 * etape + 1),
+        })
+    }
+
+    fn relever(&mut self) {
+        for (t, etat) in &self.lus {
+            if etat.load(Ordering::Acquire) != ARRIVE {
+                continue;
+            }
+            if let Ok(v) = t.get_mapped_range(..) {
+                let mut m = v
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .map(|c| u64::from_le_bytes(*c))
+                    .collect::<Vec<_>>()
+                    .into_iter();
+                self.dernieres = Some(std::array::from_fn(|_| {
+                    let (a, b) = (m.next().unwrap_or(0), m.next().unwrap_or(0));
+                    Duration::from_nanos((b.saturating_sub(a) as f64 * self.periode) as u64)
+                }));
+            }
+            t.unmap();
+            etat.store(LIBRE, Ordering::Release);
+        }
+    }
+
+    /// Demande la lecture des marques de cette image. À appeler après son envoi.
+    fn demander(&self, rang: usize) {
+        let (t, etat) = &self.lus[rang];
+        etat.store(EN_ROUTE, Ordering::Release);
+        let e = Arc::clone(etat);
+        t.map_async(wgpu::MapMode::Read, .., move |r| {
+            e.store(if r.is_ok() { ARRIVE } else { LIBRE }, Ordering::Release);
+        });
+    }
 }
 
 /// Textures à la taille de l'image.
@@ -420,32 +529,367 @@ impl Moteur {
             sortie: dessin(&m_sortie, "ecran", "afficher", &[&d_sortie], None, format, false),
             compter: calcul("compter"),
             adapter: calcul("adapter"),
-            lisse: lisse(p),
-            carte: p.device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("carte"),
-                address_mode_u: wgpu::AddressMode::Repeat,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                anisotropy_clamp: 8,
-                ..Default::default()
-            }),
             casiers: vide(128 * 4, wgpu::BufferUsages::STORAGE),
             etat,
             reglage: vide(16, wgpu::BufferUsages::UNIFORM),
             r_sortie: vide(16, wgpu::BufferUsages::UNIFORM),
             image,
             g_image,
-            d_etoile,
-            d_roche,
-            d_terre,
-            d_ciel,
+            atelier: Arc::new(Atelier {
+                d_etoile,
+                d_roche,
+                d_terre,
+                d_ciel,
+                lisse: lisse(p),
+                carte: p.device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("carte"),
+                    address_mode_u: wgpu::AddressMode::Repeat,
+                    mag_filter: wgpu::FilterMode::Linear,
+                    min_filter: wgpu::FilterMode::Linear,
+                    mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                    anisotropy_clamp: 8,
+                    ..Default::default()
+                }),
+            }),
             d_halo,
             d_sortie,
             cible: None,
+            chrono: Chrono::new(p),
         }
     }
 
+    pub fn atelier(&self) -> &Arc<Atelier> {
+        &self.atelier
+    }
+
+    fn preparer_cible(&mut self, p: &Peripherique, taille: (u32, u32)) {
+        if self.cible.as_ref().is_some_and(|c| c.taille == taille) {
+            return;
+        }
+        let texture = |l: u32, h: u32| {
+            p.device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("lumière"),
+                    size: wgpu::Extent3d {
+                        width: l.max(1),
+                        height: h.max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: LUMIERE,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let lumiere = texture(taille.0, taille.1);
+        let halo: Vec<_> = (1..=NIVEAUX_HALO)
+            .map(|n| texture(taille.0 >> n, taille.1 >> n))
+            .collect();
+        let filtre = || wgpu::BindingResource::Sampler(&self.atelier.lisse);
+        let lit = |v: &wgpu::TextureView| groupe(p, &self.d_halo, &[image(v), filtre()]);
+        self.cible = Some(Cible {
+            g_compter: groupe(
+                p,
+                &self.compter.get_bind_group_layout(0),
+                &[
+                    image(&lumiere),
+                    self.casiers.as_entire_binding(),
+                    self.etat.as_entire_binding(),
+                ],
+            ),
+            g_reduire: std::iter::once(&lumiere)
+                .chain(&halo)
+                .take(halo.len())
+                .map(lit)
+                .collect(),
+            g_agrandir: halo.iter().skip(1).map(lit).collect(),
+            g_sortie: groupe(
+                p,
+                &self.d_sortie,
+                &[
+                    image(&lumiere),
+                    image(&halo[0]),
+                    filtre(),
+                    self.r_sortie.as_entire_binding(),
+                ],
+            ),
+            appliquee: p.tampon(&[0; 16], wgpu::BufferUsages::COPY_SRC),
+            taille,
+            lumiere,
+            halo,
+        });
+    }
+
+    /// Prépare les commandes d'une image. L'appelant les soumet, seul ou avec d'autres.
+    pub fn dessiner(
+        &mut self,
+        p: &Peripherique,
+        scene: &mut SceneGpu,
+        d: &Demande<'_>,
+    ) -> Result<(), ErreurGpu> {
+        p.surveiller(|| self.encoder(p, scene, d))
+    }
+
+    /// Image noire, en attendant une scène.
+    pub fn vider(&self, p: &Peripherique, vers: &wgpu::TextureView) -> Result<(), ErreurGpu> {
+        p.surveiller(|| {
+            let mut e = p
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            drop(self.passe(
+                &mut e,
+                3,
+                (false, false),
+                vers,
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            ));
+            p.queue.submit([e.finish()]);
+        })
+    }
+
+    fn encoder(&mut self, p: &Peripherique, scene: &mut SceneGpu, d: &Demande<'_>) {
+        let taille = (d.taille.0.max(1), d.taille.1.max(1));
+        self.preparer_cible(p, taille);
+        let proj = Projection::new(d.cliche, taille.0, taille.1);
+        self.ecrire_image(p, d, &proj);
+        let lots = scene.preparer(p, d.cliche, &proj);
+        p.queue
+            .write_buffer(&self.r_sortie, 0, &octets(&[DISPERSION, 0.0, 0.0, 0.0]));
+
+        if d.coupe {
+            for _ in 0..REPRISES {
+                self.regler(p, d, true);
+                let mut e = p
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                self.corps(&mut e, scene, &lots);
+                self.mesurer(p, &mut e);
+                self.accommoder(p, &mut e);
+                p.queue.submit([e.finish()]);
+            }
+        }
+        self.regler(p, d, false);
+        let mut e = p
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        self.corps(&mut e, scene, &lots);
+        self.mesurer(p, &mut e);
+        self.ciel(&mut e, scene, d.cliche.planetes.len());
+        if let Some(c) = &self.cible {
+            e.copy_buffer_to_buffer(&self.etat, 0, &c.appliquee, 0, 16);
+        }
+        self.accommoder(p, &mut e);
+        self.halo(&mut e);
+        self.sortir(&mut e, d.vers);
+        if let Some(c) = &mut self.chrono {
+            c.relever();
+        }
+        let libre = self.chrono.as_ref().and_then(|c| {
+            let rang = c.lus.iter().position(|l| l.1.load(Ordering::Acquire) == LIBRE)?;
+            e.resolve_query_set(&c.marques, 0..MARQUES, &c.resolu, 0);
+            e.copy_buffer_to_buffer(&c.resolu, 0, &c.lus[rang].0, 0, u64::from(MARQUES) * 8);
+            Some((c, rang))
+        });
+        p.queue.submit([e.finish()]);
+        if let Some((c, rang)) = libre {
+            c.demander(rang);
+        }
+    }
+
+    fn ecrire_image(&self, p: &Peripherique, d: &Demande<'_>, proj: &Projection) {
+        let [droite, haut, arriere] = proj.axes.0;
+        let b = d.cliche.beta;
+        let v = [
+            [proj.largeur, proj.hauteur, proj.focale, d.cliche.annees],
+            [droite.x, droite.y, droite.z, 0.0],
+            [haut.x, haut.y, haut.z, 0.0],
+            [arriere.x, arriere.y, arriere.z, 0.0],
+            [b.x, b.y, b.z, DISPERSION],
+        ];
+        p.queue.write_buffer(&self.image, 0, &octets(v.as_flattened()));
+    }
+
+    fn regler(&self, p: &Peripherique, d: &Demande<'_>, immediat: bool) {
+        let v = [
+            d.dt.as_secs_f64().min(1.0),
+            d.cliche.correction,
+            f64::from(u8::from(immediat)),
+            0.0,
+        ];
+        p.queue.write_buffer(&self.reglage, 0, &octets(&v));
+    }
+
+    fn passe<'e>(
+        &self,
+        e: &'e mut wgpu::CommandEncoder,
+        etape: u32,
+        (premier, dernier): (bool, bool),
+        vers: &wgpu::TextureView,
+        load: wgpu::LoadOp<wgpu::Color>,
+    ) -> wgpu::RenderPass<'e> {
+        e.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(ETAPES[etape as usize]),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: vers,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            timestamp_writes: self
+                .chrono
+                .as_ref()
+                .and_then(|c| c.marques(etape, premier, dernier)),
+            ..Default::default()
+        })
+    }
+
+    fn corps(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu, lots: &[Lot]) {
+        let Some(c) = &self.cible else { return };
+        let vide = wgpu::LoadOp::Clear(wgpu::Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 1.0,
+        });
+        let mut r = self.passe(e, 0, (true, true), &c.lumiere, vide);
+        r.set_bind_group(0, &self.g_image, &[]);
+        for l in lots {
+            let c = &scene.corps[l.corps];
+            let (x, y, largeur, hauteur) = l.rectangle;
+            r.set_scissor_rect(x, y, largeur, hauteur);
+            r.set_bind_group(1, &c.groupe, &[]);
+            let programmes: &[_] = match c.genre {
+                Genre::Etoile { .. } => &[&self.etoile],
+                Genre::Roche { .. } => &[&self.roche],
+                Genre::Terre { .. } => &[&self.terre_eteindre, &self.terre_ajouter],
+            };
+            for q in programmes {
+                r.set_pipeline(q);
+                r.draw(0..3, 0..1);
+            }
+        }
+    }
+
+    fn mesurer(&self, _p: &Peripherique, e: &mut wgpu::CommandEncoder) {
+        let Some(c) = &self.cible else { return };
+        let mut q = e.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        q.set_pipeline(&self.compter);
+        q.set_bind_group(0, &c.g_compter, &[]);
+        q.dispatch_workgroups(c.taille.0.div_ceil(16), c.taille.1.div_ceil(16), 1);
+    }
+
+    fn accommoder(&self, p: &Peripherique, e: &mut wgpu::CommandEncoder) {
+        let entree = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let g = p.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.adapter.get_bind_group_layout(0),
+            entries: &[
+                entree(1, self.casiers.as_entire_binding()),
+                entree(2, self.etat.as_entire_binding()),
+                entree(3, self.reglage.as_entire_binding()),
+            ],
+        });
+        let mut q = e.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        q.set_pipeline(&self.adapter);
+        q.set_bind_group(0, &g, &[]);
+        q.dispatch_workgroups(1, 1, 1);
+    }
+
+    fn ciel(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu, planetes: usize) {
+        let Some(c) = &self.cible else { return };
+        let mut r = self.passe(e, 1, (true, true), &c.lumiere, wgpu::LoadOp::Load);
+        r.set_bind_group(0, &self.g_image, &[]);
+        r.set_bind_group(1, &scene.ciel, &[]);
+        r.set_pipeline(&self.voie);
+        r.draw(0..3, 0..1);
+        r.set_pipeline(&self.etoiles);
+        r.draw(0..4, 0..scene.nombre + planetes.min(PLANETES_MAX) as u32);
+    }
+
+    fn halo(&self, e: &mut wgpu::CommandEncoder) {
+        let Some(c) = &self.cible else { return };
+        for (i, (g, v)) in c.g_reduire.iter().zip(&c.halo).enumerate() {
+            let mut r = self.passe(e, 2, (i == 0, false), v, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+            r.set_pipeline(&self.halo_reduire);
+            r.set_bind_group(0, g, &[]);
+            r.draw(0..3, 0..1);
+        }
+        for (i, (g, v)) in c.g_agrandir.iter().zip(&c.halo).enumerate().rev() {
+            let mut r = self.passe(e, 2, (false, i == 0), v, wgpu::LoadOp::Load);
+            r.set_pipeline(&self.halo_agrandir);
+            r.set_blend_constant(wgpu::Color {
+                r: LARGEUR_HALO,
+                g: LARGEUR_HALO,
+                b: LARGEUR_HALO,
+                a: LARGEUR_HALO,
+            });
+            r.set_bind_group(0, g, &[]);
+            r.draw(0..3, 0..1);
+        }
+    }
+
+    fn sortir(&self, e: &mut wgpu::CommandEncoder, vers: &wgpu::TextureView) {
+        let Some(c) = &self.cible else { return };
+        let mut r = self.passe(e, 3, (true, true), vers, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+        r.set_pipeline(&self.sortie);
+        r.set_bind_group(0, &c.g_sortie, &[]);
+        r.draw(0..3, 0..1);
+    }
+
+    /// Durées GPU les plus récentes. `None` : pas encore arrivées, ou adaptateur sans chronomètre.
+    pub fn durees(&self) -> Option<Durees> {
+        self.chrono.as_ref().and_then(|c| c.dernieres)
+    }
+
+    /// Exposition et luminance de référence de la dernière image. Lecture synchrone, pour les essais et les captures.
+    pub fn exposition(&self, p: &Peripherique) -> Result<(f32, f32), ErreurGpu> {
+        let o = self.copier_tampon(p, &self.etat, 16)?;
+        let f = |i: usize| f32::from_le_bytes([o[i], o[i + 1], o[i + 2], o[i + 3]]);
+        Ok((f(0), f(4)))
+    }
+
+    /// Sortie de contrôle : luminance de chaque point de la dernière image [cd/m²], avant halo, exposition et courbe.
+    pub fn luminances(&self, p: &Peripherique) -> Result<Vec<[f32; 3]>, ErreurGpu> {
+        let Some(c) = &self.cible else {
+            return Ok(Vec::new());
+        };
+        let o = self.copier_tampon(p, &c.appliquee, 16)?;
+        let facteur = f32::from_le_bytes([o[0], o[1], o[2], o[3]]);
+        let points = p.lire_image(c.lumiere.texture())?;
+        Ok(points
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|t| [0, 2, 4].map(|i| depuis_demi(u16::from_le_bytes([t[i], t[i + 1]])) / facteur))
+            .collect())
+    }
+
+    fn copier_tampon(&self, p: &Peripherique, t: &wgpu::Buffer, taille: u64) -> Result<Vec<u8>, ErreurGpu> {
+        let lu = p.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: taille,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut e = p
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        e.copy_buffer_to_buffer(t, 0, &lu, 0, taille);
+        p.queue.submit([e.finish()]);
+        p.lire(&lu)
+    }
+}
+
+impl Atelier {
     /// Copie une scène sur le GPU. `prets` donne le contenu préparé de chaque fichier.
     pub fn charger(
         &self,
@@ -619,292 +1063,6 @@ impl Moteur {
             nombre: liste.len() as u32,
             octets: total + donnees.len() as u64,
         })
-    }
-
-    fn preparer_cible(&mut self, p: &Peripherique, taille: (u32, u32)) {
-        if self.cible.as_ref().is_some_and(|c| c.taille == taille) {
-            return;
-        }
-        let texture = |l: u32, h: u32| {
-            p.device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("lumière"),
-                    size: wgpu::Extent3d {
-                        width: l.max(1),
-                        height: h.max(1),
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: LUMIERE,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                })
-                .create_view(&wgpu::TextureViewDescriptor::default())
-        };
-        let lumiere = texture(taille.0, taille.1);
-        let halo: Vec<_> = (1..=NIVEAUX_HALO)
-            .map(|n| texture(taille.0 >> n, taille.1 >> n))
-            .collect();
-        let filtre = || wgpu::BindingResource::Sampler(&self.lisse);
-        let lit = |v: &wgpu::TextureView| groupe(p, &self.d_halo, &[image(v), filtre()]);
-        self.cible = Some(Cible {
-            g_compter: groupe(
-                p,
-                &self.compter.get_bind_group_layout(0),
-                &[
-                    image(&lumiere),
-                    self.casiers.as_entire_binding(),
-                    self.etat.as_entire_binding(),
-                ],
-            ),
-            g_reduire: std::iter::once(&lumiere)
-                .chain(&halo)
-                .take(halo.len())
-                .map(lit)
-                .collect(),
-            g_agrandir: halo.iter().skip(1).map(lit).collect(),
-            g_sortie: groupe(
-                p,
-                &self.d_sortie,
-                &[
-                    image(&lumiere),
-                    image(&halo[0]),
-                    filtre(),
-                    self.r_sortie.as_entire_binding(),
-                ],
-            ),
-            appliquee: p.tampon(&[0; 16], wgpu::BufferUsages::COPY_SRC),
-            taille,
-            lumiere,
-            halo,
-        });
-    }
-
-    /// Prépare les commandes d'une image. L'appelant les soumet, seul ou avec d'autres.
-    pub fn dessiner(
-        &mut self,
-        p: &Peripherique,
-        scene: &mut SceneGpu,
-        d: &Demande<'_>,
-    ) -> Result<(), ErreurGpu> {
-        p.surveiller(|| self.encoder(p, scene, d))
-    }
-
-    fn encoder(&mut self, p: &Peripherique, scene: &mut SceneGpu, d: &Demande<'_>) {
-        let taille = (d.taille.0.max(1), d.taille.1.max(1));
-        self.preparer_cible(p, taille);
-        let proj = Projection::new(d.cliche, taille.0, taille.1);
-        self.ecrire_image(p, d, &proj);
-        let lots = scene.preparer(p, d.cliche, &proj);
-        p.queue
-            .write_buffer(&self.r_sortie, 0, &octets(&[DISPERSION, 0.0, 0.0, 0.0]));
-
-        if d.coupe {
-            for _ in 0..REPRISES {
-                self.regler(p, d, true);
-                let mut e = p
-                    .device
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-                self.corps(&mut e, scene, &lots);
-                self.mesurer(p, &mut e);
-                self.accommoder(p, &mut e);
-                p.queue.submit([e.finish()]);
-            }
-        }
-        self.regler(p, d, false);
-        let mut e = p
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        self.corps(&mut e, scene, &lots);
-        self.mesurer(p, &mut e);
-        self.ciel(&mut e, scene, d.cliche.planetes.len());
-        if let Some(c) = &self.cible {
-            e.copy_buffer_to_buffer(&self.etat, 0, &c.appliquee, 0, 16);
-        }
-        self.accommoder(p, &mut e);
-        self.halo(&mut e);
-        self.sortir(&mut e, d.vers);
-        p.queue.submit([e.finish()]);
-    }
-
-    fn ecrire_image(&self, p: &Peripherique, d: &Demande<'_>, proj: &Projection) {
-        let [droite, haut, arriere] = proj.axes.0;
-        let b = d.cliche.beta;
-        let v = [
-            [proj.largeur, proj.hauteur, proj.focale, d.cliche.annees],
-            [droite.x, droite.y, droite.z, 0.0],
-            [haut.x, haut.y, haut.z, 0.0],
-            [arriere.x, arriere.y, arriere.z, 0.0],
-            [b.x, b.y, b.z, DISPERSION],
-        ];
-        p.queue.write_buffer(&self.image, 0, &octets(v.as_flattened()));
-    }
-
-    fn regler(&self, p: &Peripherique, d: &Demande<'_>, immediat: bool) {
-        let v = [
-            d.dt.as_secs_f64().min(1.0),
-            d.cliche.correction,
-            f64::from(u8::from(immediat)),
-            0.0,
-        ];
-        p.queue.write_buffer(&self.reglage, 0, &octets(&v));
-    }
-
-    fn passe<'e>(
-        e: &'e mut wgpu::CommandEncoder,
-        nom: &str,
-        vers: &wgpu::TextureView,
-        load: wgpu::LoadOp<wgpu::Color>,
-    ) -> wgpu::RenderPass<'e> {
-        e.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some(nom),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: vers,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        })
-    }
-
-    fn corps(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu, lots: &[Lot]) {
-        let Some(c) = &self.cible else { return };
-        let vide = wgpu::LoadOp::Clear(wgpu::Color {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 1.0,
-        });
-        let mut r = Self::passe(e, "corps", &c.lumiere, vide);
-        r.set_bind_group(0, &self.g_image, &[]);
-        for l in lots {
-            let c = &scene.corps[l.corps];
-            let (x, y, largeur, hauteur) = l.rectangle;
-            r.set_scissor_rect(x, y, largeur, hauteur);
-            r.set_bind_group(1, &c.groupe, &[]);
-            let programmes: &[_] = match c.genre {
-                Genre::Etoile { .. } => &[&self.etoile],
-                Genre::Roche { .. } => &[&self.roche],
-                Genre::Terre { .. } => &[&self.terre_eteindre, &self.terre_ajouter],
-            };
-            for q in programmes {
-                r.set_pipeline(q);
-                r.draw(0..3, 0..1);
-            }
-        }
-    }
-
-    fn mesurer(&self, _p: &Peripherique, e: &mut wgpu::CommandEncoder) {
-        let Some(c) = &self.cible else { return };
-        let mut q = e.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
-        q.set_pipeline(&self.compter);
-        q.set_bind_group(0, &c.g_compter, &[]);
-        q.dispatch_workgroups(c.taille.0.div_ceil(16), c.taille.1.div_ceil(16), 1);
-    }
-
-    fn accommoder(&self, p: &Peripherique, e: &mut wgpu::CommandEncoder) {
-        let entree = |binding, resource| wgpu::BindGroupEntry { binding, resource };
-        let g = p.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.adapter.get_bind_group_layout(0),
-            entries: &[
-                entree(1, self.casiers.as_entire_binding()),
-                entree(2, self.etat.as_entire_binding()),
-                entree(3, self.reglage.as_entire_binding()),
-            ],
-        });
-        let mut q = e.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
-        q.set_pipeline(&self.adapter);
-        q.set_bind_group(0, &g, &[]);
-        q.dispatch_workgroups(1, 1, 1);
-    }
-
-    fn ciel(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu, planetes: usize) {
-        let Some(c) = &self.cible else { return };
-        let mut r = Self::passe(e, "ciel", &c.lumiere, wgpu::LoadOp::Load);
-        r.set_bind_group(0, &self.g_image, &[]);
-        r.set_bind_group(1, &scene.ciel, &[]);
-        r.set_pipeline(&self.voie);
-        r.draw(0..3, 0..1);
-        r.set_pipeline(&self.etoiles);
-        r.draw(0..4, 0..scene.nombre + planetes.min(PLANETES_MAX) as u32);
-    }
-
-    fn halo(&self, e: &mut wgpu::CommandEncoder) {
-        let Some(c) = &self.cible else { return };
-        for (g, v) in c.g_reduire.iter().zip(&c.halo) {
-            let mut r = Self::passe(e, "halo", v, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
-            r.set_pipeline(&self.halo_reduire);
-            r.set_bind_group(0, g, &[]);
-            r.draw(0..3, 0..1);
-        }
-        for (g, v) in c.g_agrandir.iter().zip(&c.halo).rev() {
-            let mut r = Self::passe(e, "halo", v, wgpu::LoadOp::Load);
-            r.set_pipeline(&self.halo_agrandir);
-            r.set_blend_constant(wgpu::Color {
-                r: LARGEUR_HALO,
-                g: LARGEUR_HALO,
-                b: LARGEUR_HALO,
-                a: LARGEUR_HALO,
-            });
-            r.set_bind_group(0, g, &[]);
-            r.draw(0..3, 0..1);
-        }
-    }
-
-    fn sortir(&self, e: &mut wgpu::CommandEncoder, vers: &wgpu::TextureView) {
-        let Some(c) = &self.cible else { return };
-        let mut r = Self::passe(e, "sortie", vers, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
-        r.set_pipeline(&self.sortie);
-        r.set_bind_group(0, &c.g_sortie, &[]);
-        r.draw(0..3, 0..1);
-    }
-
-    /// Exposition et luminance de référence de la dernière image. Lecture synchrone, pour les essais et les captures.
-    pub fn exposition(&self, p: &Peripherique) -> Result<(f32, f32), ErreurGpu> {
-        let o = self.copier_tampon(p, &self.etat, 16)?;
-        let f = |i: usize| f32::from_le_bytes([o[i], o[i + 1], o[i + 2], o[i + 3]]);
-        Ok((f(0), f(4)))
-    }
-
-    /// Sortie de contrôle : luminance de chaque point de la dernière image [cd/m²], avant halo, exposition et courbe.
-    pub fn luminances(&self, p: &Peripherique) -> Result<Vec<[f32; 3]>, ErreurGpu> {
-        let Some(c) = &self.cible else {
-            return Ok(Vec::new());
-        };
-        let o = self.copier_tampon(p, &c.appliquee, 16)?;
-        let facteur = f32::from_le_bytes([o[0], o[1], o[2], o[3]]);
-        let points = p.lire_image(c.lumiere.texture())?;
-        Ok(points
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|t| [0, 2, 4].map(|i| depuis_demi(u16::from_le_bytes([t[i], t[i + 1]])) / facteur))
-            .collect())
-    }
-
-    fn copier_tampon(&self, p: &Peripherique, t: &wgpu::Buffer, taille: u64) -> Result<Vec<u8>, ErreurGpu> {
-        let lu = p.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: taille,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut e = p
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        e.copy_buffer_to_buffer(t, 0, &lu, 0, taille);
-        p.queue.submit([e.finish()]);
-        p.lire(&lu)
     }
 }
 

@@ -105,7 +105,7 @@ fn depart(s: &Scene) -> Point {
         latitude: v.latitude,
         distance: v.distance,
         champ: v.champ,
-        ecart: (Radians(0.0), Radians(0.0)),
+        ecart: v.regard,
         correction: 0.0,
     }
 }

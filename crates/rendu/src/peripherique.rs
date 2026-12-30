@@ -144,6 +144,18 @@ fn manques(l: &wgpu::Limits, adapter: &wgpu::Adapter) -> Vec<String> {
 
 impl Peripherique {
     pub fn ouvrir(choix: Adaptateur) -> Result<Self, ErreurGpu> {
+        Self::ouvrir_pour(
+            choix,
+            None::<fn(&wgpu::Instance) -> Result<wgpu::Surface<'static>, ErreurGpu>>,
+        )
+        .map(|(p, _)| p)
+    }
+
+    /// `surface` crée la surface de la fenêtre où cet adaptateur devra présenter.
+    pub(crate) fn ouvrir_pour(
+        choix: Adaptateur,
+        surface: Option<impl FnOnce(&wgpu::Instance) -> Result<wgpu::Surface<'static>, ErreurGpu>>,
+    ) -> Result<(Self, Option<(wgpu::Surface<'static>, wgpu::SurfaceCapabilities)>), ErreurGpu> {
         // `Instance::new` panique si aucune API n'est compilée pour ce système.
         if (wgpu::Instance::enabled_backend_features() & api_du_systeme()).is_empty() {
             return Err(ErreurGpu::AucunAdaptateur(
@@ -153,9 +165,11 @@ impl Peripherique {
         let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
         d.backends = api_du_systeme();
         let instance = wgpu::Instance::new(d);
+        let surface = surface.map(|f| f(&instance)).transpose()?;
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: choix == Adaptateur::Logiciel,
+            compatible_surface: surface.as_ref(),
             ..Default::default()
         }))
         .map_err(|e| ErreurGpu::AucunAdaptateur(e.to_string()))?;
@@ -193,12 +207,17 @@ impl Peripherique {
             texture_max: limites.max_texture_dimension_2d,
             tampon_max: limites.max_buffer_size,
         };
-        Ok(Self {
+        let surface = surface.map(|s| {
+            let c = s.get_capabilities(&adapter);
+            (s, c)
+        });
+        let p = Self {
             device,
             queue,
             fiche,
             perte,
-        })
+        };
+        Ok((p, surface))
     }
 
     pub fn fiche(&self) -> &Fiche {

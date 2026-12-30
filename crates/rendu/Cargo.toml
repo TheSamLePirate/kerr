@@ -10,6 +10,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+fontdue.workspace = true
 kerr-contenu.workspace = true
 kerr-mesures.workspace = true
 kerr-vue.workspace = true

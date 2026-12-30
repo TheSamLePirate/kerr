@@ -50,27 +50,6 @@ pub(crate) fn lisse(p: &Peripherique) -> wgpu::Sampler {
     })
 }
 
-/// Transmission d'une colonne d'air jusqu'au sommet, intégrée finement en double précision. Référence des essais.
-#[cfg(test)]
-fn transmission_exacte(a: &Atmosphere, rayon: f64, hauteur: f64, mu: f64) -> [f64; 3] {
-    use kerr_mesures::math::{exp, racine};
-    let r = rayon + hauteur;
-    let s = -r * mu + racine(r * r * (mu * mu - 1.0) + (rayon + a.sommet) * (rayon + a.sommet));
-    const N: usize = 20_000;
-    let mut epaisseur = [0.0; 3];
-    for i in 0..N {
-        let x = s * (i as f64 + 0.5) / N as f64;
-        let h = racine(x * x + 2.0 * r * mu * x + r * r) - rayon;
-        let o = (1.0 - (h - a.altitude_ozone).abs() / a.demi_epaisseur_ozone).max(0.0);
-        for (c, e) in epaisseur.iter_mut().enumerate() {
-            *e += a.molecules[c] * exp(-h / a.hauteur_molecules)
-                + (a.aerosols_diffusion + a.aerosols_absorption) * exp(-h / a.hauteur_aerosols)
-                + a.ozone[c] * o;
-        }
-    }
-    epaisseur.map(|e| exp(-e * s / N as f64))
-}
-
 impl Tables {
     pub fn calculer(p: &Peripherique, a: &Atmosphere, rayon: f64) -> Self {
         let source = [
@@ -180,6 +159,26 @@ mod essais {
     use crate::cartes::depuis_demi;
     use crate::peripherique::Adaptateur;
     use kerr_mesures::math::racine;
+
+    /// Transmission d'une colonne d'air jusqu'au sommet, intégrée finement en double précision. Référence des essais.
+    fn transmission_exacte(a: &Atmosphere, rayon: f64, hauteur: f64, mu: f64) -> [f64; 3] {
+        use kerr_mesures::math::{exp, racine};
+        let r = rayon + hauteur;
+        let s = -r * mu + racine(r * r * (mu * mu - 1.0) + (rayon + a.sommet) * (rayon + a.sommet));
+        const N: usize = 20_000;
+        let mut epaisseur = [0.0; 3];
+        for i in 0..N {
+            let x = s * (i as f64 + 0.5) / N as f64;
+            let h = racine(x * x + 2.0 * r * mu * x + r * r) - rayon;
+            let o = (1.0 - (h - a.altitude_ozone).abs() / a.demi_epaisseur_ozone).max(0.0);
+            for (c, e) in epaisseur.iter_mut().enumerate() {
+                *e += a.molecules[c] * exp(-h / a.hauteur_molecules)
+                    + (a.aerosols_diffusion + a.aerosols_absorption) * exp(-h / a.hauteur_aerosols)
+                    + a.ozone[c] * o;
+            }
+        }
+        epaisseur.map(|e| exp(-e * s / N as f64))
+    }
 
     /// Chaque case de la table contre l'intégrale. L'écart vient de l'intégration sur GPU et du demi-flottant.
     #[test]

@@ -1,0 +1,91 @@
+//! Options de la ligne de commande et lancement.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use kerr_rendu::cartes::Finesse;
+
+use crate::parcours::Etape;
+
+pub struct Options {
+    pub scene: String,
+    pub contenu: PathBuf,
+    pub sauvegardes: PathBuf,
+    pub finesse: Finesse,
+    pub taille: Option<(u32, u32)>,
+    pub parcours: Vec<(f64, Etape)>,
+    pub releve: Option<PathBuf>,
+}
+
+/// À côté du programme pour un paquet, sinon dans le dépôt pendant le développement.
+fn contenu_par_defaut() -> PathBuf {
+    let voisin = std::env::current_exe()
+        .ok()
+        .and_then(|e| Some(e.parent()?.join("contenu")))
+        .filter(|d| d.join("scenes").is_dir());
+    voisin.unwrap_or_else(|| "contenu".into())
+}
+
+fn sauvegardes_par_defaut() -> PathBuf {
+    let variable = |n: &str| std::env::var_os(n).map(PathBuf::from);
+    let base = if cfg!(windows) {
+        variable("APPDATA")
+    } else {
+        variable("HOME").map(|h| h.join("Library/Application Support"))
+    };
+    base.unwrap_or_default().join("Kerr")
+}
+
+fn lire_options(args: &[String]) -> Result<Options, String> {
+    let mut o = Options {
+        scene: "terre-lune".into(),
+        contenu: contenu_par_defaut(),
+        sauvegardes: sauvegardes_par_defaut(),
+        finesse: Finesse::Haute,
+        taille: None,
+        parcours: Vec::new(),
+        releve: None,
+    };
+    for a in args {
+        let Some((k, v)) = a.split_once('=') else {
+            o.scene = a.clone();
+            continue;
+        };
+        match k {
+            "contenu" => o.contenu = v.into(),
+            "sauvegardes" => o.sauvegardes = v.into(),
+            "finesse" => {
+                o.finesse = match v {
+                    "haute" => Finesse::Haute,
+                    "moyenne" => Finesse::Moyenne,
+                    "basse" => Finesse::Basse,
+                    _ => return Err(format!("finesse inconnue : {v}")),
+                }
+            }
+            "taille" => {
+                let lue = v
+                    .split_once('x')
+                    .and_then(|(l, h)| Some((l.parse().ok()?, h.parse().ok()?)));
+                o.taille = Some(lue.ok_or("taille=1920x1080 attendu")?);
+            }
+            "parcours" => {
+                let t = std::fs::read_to_string(Path::new(v)).map_err(|e| format!("{v} : {e}"))?;
+                o.parcours = crate::parcours::lire(&t)?;
+            }
+            "releve" => o.releve = Some(v.into()),
+            _ => return Err(format!("clé inconnue : {k}")),
+        }
+    }
+    Ok(o)
+}
+
+pub fn lancer() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match lire_options(&args).and_then(crate::application::executer) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("✗ {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

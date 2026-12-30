@@ -2,13 +2,14 @@
 format = 1
 base = "terre-lune"
 titre = "Clair de Terre"
-date = 2026-06-15T06:00:00Z
+date = 2026-06-22T06:00:00Z
 
 [vue]
 ancre = "kerr:lune"
 cible = "kerr:terre"
 solidaire = true
-longitude = 62.0
-latitude = -8.0
+longitude = 103.0
+latitude = -12.0
 distance = 1860000.0
-champ = 30.0
+champ = 24.0
+regard-haut = -5.0

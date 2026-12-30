@@ -1,0 +1,24 @@
+[package]
+name = "kerr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# Ni fenêtre ni moteur graphique sur Linux : le programme y dit seulement qu'il n'est pas prévu (D-015).
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+kerr-contenu.workspace = true
+kerr-hote.workspace = true
+kerr-jeu.workspace = true
+kerr-mesures.workspace = true
+kerr-rendu.workspace = true
+kerr-services.workspace = true
+kerr-session.workspace = true
+kerr-vue.workspace = true
+png.workspace = true
+wgpu.workspace = true
+winit.workspace = true

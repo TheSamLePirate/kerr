@@ -6,7 +6,7 @@ date = 2026-08-12T17:46:00Z
 
 [vue]
 solidaire = true
-longitude = -25.0
-latitude = 62.0
-distance = 16000000.0
-champ = 50.0
+longitude = -32.0
+latitude = 50.0
+distance = 15000000.0
+champ = 48.0

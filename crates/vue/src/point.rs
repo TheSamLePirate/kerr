@@ -160,8 +160,10 @@ fn regard(vers: Vec3, haut: Vec3) -> Matrice3 {
         .into_iter()
         .map(|h| h.vectoriel(arriere))
         // Une visée le long de la verticale n'a pas de droite : on en prend une autre, fixe.
-        .find(|d| d.norme() > 1e-6)
+        .find(|d| d.norme() > 1e-4)
         .and_then(Vec3::unitaire)
         .unwrap_or(Vec3::new(1.0, 0.0, 0.0));
-    Matrice3([droite, arriere.vectoriel(droite), arriere])
+    // Presque le long de la verticale, `droite` garde l'arrondi d'une petite différence : on redresse par le haut.
+    let haut = arriere.vectoriel(droite).unitaire().unwrap_or(haut);
+    Matrice3([haut.vectoriel(arriere), haut, arriere])
 }

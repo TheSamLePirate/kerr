@@ -1,0 +1,30 @@
+//! Kerr, l'application.
+//!
+//!     kerr [scène] [clé=valeur…]
+//!
+//! Clés : contenu=<dossier>, sauvegardes=<dossier>, finesse=haute|moyenne|basse, taille=1920x1080,
+//! parcours=<fichier> (une ligne « seconde commande » par geste), releve=<fichier.tsv> (une ligne par image).
+
+#[cfg(any(target_os = "macos", windows))]
+mod application;
+#[cfg(any(target_os = "macos", windows))]
+mod chargement;
+#[cfg(any(target_os = "macos", windows))]
+mod interface;
+#[cfg(any(target_os = "macos", windows))]
+mod lancement;
+#[cfg(any(target_os = "macos", windows))]
+mod mesures;
+#[cfg(any(target_os = "macos", windows))]
+mod parcours;
+
+#[cfg(any(target_os = "macos", windows))]
+fn main() -> std::process::ExitCode {
+    lancement::lancer()
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn main() -> std::process::ExitCode {
+    eprintln!("Kerr tourne sur Mac et sur Windows.");
+    std::process::ExitCode::from(3)
+}

@@ -15,6 +15,10 @@ lancer() {
 lancer format cargo fmt --all --check
 lancer essais cargo test -q --locked --workspace
 lancer clippy cargo clippy -q --locked --workspace --all-targets --target-dir target/clippy -- -D warnings
+# Ce que la CI Linux compile : du code propre à un système s'y voit autrement.
+if [ -d "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu" ]; then
+  lancer clippy-linux cargo clippy -q --locked --workspace --all-targets --target x86_64-unknown-linux-gnu --target-dir target/linux -- -D warnings
+fi
 # Construit à part : `cargo test` remplace le même exécutable pendant qu'il sert.
 cargo build -q --locked -p kerr-controle --target-dir target/controle || exit 1
 lancer frontieres target/controle/debug/kerr-controle frontieres

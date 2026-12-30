@@ -224,6 +224,8 @@ pub(crate) fn envoyer(p: &Peripherique, faces: &[&Texture]) -> Result<Carte, Err
             );
             octets += donnees.len() as u64;
         }
+        // Rend tout de suite la mémoire de transit : une scène entière en demanderait un demi-gigaoctet.
+        p.queue.submit([]);
     }
     let vue = t.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(if faces.len() == 6 {

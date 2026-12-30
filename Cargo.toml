@@ -21,11 +21,14 @@ kerr-session = { path = "crates/session" }
 kerr-simulation = { path = "crates/simulation" }
 # Fonctions mathématiques en Rust pur : mêmes bits sur Mac et Windows (docs/DECISIONS.md, D-003).
 libm = { version = "=0.2.16", default-features = false }
+# Texte de l'interface.
+fontdue = { version = "=0.9.5", default-features = false, features = ["std"] }
 # Captures d'image.
 png = "=0.18.1"
 pollster = "=1.0.3"
 # Metal et Direct3D 12 seulement (docs/DECISIONS.md, D-015).
 kerr-vue = { path = "crates/vue" }
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
 wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "metal", "dx12"] }
 # Contenus : manifestes, reliefs compressés, photographies. Tous en Rust pur.
 flate2 = { version = "=1.2.0", default-features = false, features = ["rust_backend"] }

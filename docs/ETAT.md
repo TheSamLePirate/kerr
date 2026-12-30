@@ -64,8 +64,9 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Partie sans fenêtre : date, vitesse, visée, sauvegarde, réouverture | Fait, le parcours demandé passe |
 | Rendu : Terre, air, nuages, Lune en relief, Soleil, étoiles, éclipses, exposition | Fait sans fenêtre, vérifié en lux et en cd/m² |
 | Tuiles fines : Terre à 500 m, Lune à 240 m | Sources téléchargées, à fabriquer |
-| Fenêtre, présentation et latence réelles | À faire |
-| Commandes et affichage minimal | À faire |
+| Fenêtre, chargement en arrière-plan, reprise après perte du GPU | Fait sur Mac, compilé pour Windows, jamais ouvert sous Windows |
+| Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
+| Mesure des images et du délai geste-image, parcours rejouables | Fait, relevé calme à prendre |
 | Autonomie : fichiers, requêtes, cent changements de scène, mémoire | À faire |
 | Relevés sur M1 Max, puis revue indépendante | À faire |
 

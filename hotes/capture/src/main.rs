@@ -70,7 +70,7 @@ fn executer(args: &[String]) -> Resultat<()> {
         latitude: v.latitude,
         distance: v.distance,
         champ: v.champ,
-        ecart: (Radians(0.0), Radians(0.0)),
+        ecart: v.regard,
         correction: 0.0,
     };
     let (mut taille, mut finesse, mut adaptateur, mut quand) =
@@ -122,6 +122,7 @@ fn executer(args: &[String]) -> Resultat<()> {
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut moteur = Moteur::new(&gpu, format).map_err(|e| e.to_string())?;
     let mut s = moteur
+        .atelier()
         .charger(&gpu, &scene, &|f| prets.get(f).cloned())
         .map_err(|e| e.to_string())?;
     println!("scène sur le GPU en {:.2} s, {} Mio", depuis(), s.octets() >> 20);

@@ -385,6 +385,28 @@ fn changer_d_axes_ne_bouge_pas_l_image() {
     assert!((c.position.v - plus_tard.position.v).norme() < 1e-2);
 }
 
+/// Trouvé par le tirage au sort de la CI : viser un corps presque au zénith ne déforme pas l'image.
+#[test]
+fn visee_presque_verticale() {
+    let s = systeme();
+    let t = date(2026, 12, 30, 21, 0, 0);
+    let mut p = point("k:lune", "k:terre");
+    let e = |c| s.ephemeride().etat(c, t.vers_tt().vers_tdb()).unwrap().position.v;
+    let vers = p
+        .repere(&s, t)
+        .unwrap()
+        .appliquer(e(Corps::TERRE) - e(Corps::LUNE));
+    let (lon, lat) = kerr_vue::point::angles(vers);
+    for ecart in [0.0, 1e-9, 1e-7, 3e-6, 1e-4, 1e-3] {
+        (p.longitude, p.latitude) = (Radians(lon.0 + ecart), lat);
+        let [x, y, z] = p.camera(&s, t).unwrap().axes.0;
+        assert!(
+            (x.vectoriel(y) - z).norme() < 1e-14 && x.scalaire(y).abs() < 1e-14,
+            "{ecart}"
+        );
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 2000, failure_persistence: None, ..ProptestConfig::default() })]
 

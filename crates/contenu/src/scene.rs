@@ -112,6 +112,8 @@ pub struct VueInitiale {
     pub distance: Metres,
     /// Champ vertical.
     pub champ: Radians,
+    /// Écart du regard par rapport à la cible, vers la droite puis vers le haut.
+    pub regard: (Radians, Radians),
 }
 
 impl Scene {
@@ -415,6 +417,10 @@ fn lire_vue(c: Cles<'_>, corps: &[CorpsScene]) -> Result<VueInitiale, ErreurCont
         latitude: Radians::depuis_degres(c.reel("latitude", -90.0..=90.0)?),
         distance: Metres(c.reel("distance", rayon..=1e13)?),
         champ: Radians::depuis_degres(c.reel("champ", 0.001..=120.0)?),
+        regard: (
+            Radians::depuis_degres(c.reel("regard-droite", -90.0..=90.0)?),
+            Radians::depuis_degres(c.reel("regard-haut", -90.0..=90.0)?),
+        ),
     };
     c.finir()?;
     Ok(v)
