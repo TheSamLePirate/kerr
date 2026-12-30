@@ -2,13 +2,24 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
-## 2026-12-30 · J01 · Sauvegarde versionnée
+## 2026-12-30 · J02 · Archives de relecture
+
+- **Contribution.** Première moitié du laboratoire : une archive contient un départ, ce qui a été accepté et des points de contrôle complets. `kerr-banc enregistrer` et `kerr-banc relire`.
+- **Preuve.** `crates/session/tests/archive.rs`. `hotes/banc/archives/j01-v1.kerr` vient de macOS ARM et doit être conforme sur chaque hôte. Sa jumelle altérée de 1 µm/s doit être refusée, avec l'intervalle et le champ (`v0.x`, entre 152 et 1 152 s). La CI le fait sous Windows et Linux.
+- **Corrigé en chemin.** Le gel du laboratoire comptait comme un état de la partie : une archive prise sous gel aurait divergé pour rien. L'empreinte J01 change pour cette seule raison.
+- **Limites.** L'ajout ou le retrait d'une entité ferme l'archive : il faut en commencer une autre.
+
+## 2026-12-30 · Projet · Licence et dépôt public
+
+- GPL 2.0 ou ultérieure, règles d'entrée des ressources (D-012 à D-014). Aucune ressource de l'ancien jeu n'est dans ce dépôt.
+
+## 2026-12-30 · J01 · Sauvegarde versionnée (`9befcc9`)
 
 - **Contribution.** Contrat S05 du plan, partie format : la lecture construit une session neuve, une entité illisible est gardée intacte et réécrite telle quelle, un ordre déjà exécuté ne repasse pas.
 - **Preuve.** `crates/session/tests/sauvegarde.rs` et `src/document.rs`. Toute troncature et tout bit inversé sont détectés, les contenus hostiles sont refusés sans paniquer. La partie J01 est fermée et rouverte par le banc. `tests/parties/v1.kerr` fige le format 1.
 - **Limites.** Pas encore d'écriture sur disque : publication atomique, disque plein et coupure pendant l'écriture restent à faire en J03. L'import des parties de l'ancien jeu aussi (J04).
 
-## 2026-12-30 · J01 · Opérations externes et files de travail
+## 2026-12-30 · J01 · Opérations externes et files de travail (`8b0ac99`)
 
 - **Contribution.** `kerr-services` : contrat J01.4 §5 (résultat inconnu, réconciliation, coût engagé) et J01.3 (classes, quotas, vieillissement).
 - **Preuve.** `crates/services/tests/`. Les 46 656 suites de six gestes sur une opération suivent un modèle écrit à part. Le travail de fond passe en 1,1 s au plus sous un flot continu d'échéances. DG-1092 (réservations simultanées) a son essai.

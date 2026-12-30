@@ -15,13 +15,15 @@ lancer() {
 lancer format cargo fmt --all --check
 lancer essais cargo test -q --locked --workspace
 lancer clippy cargo clippy -q --locked --workspace --all-targets --target-dir target/clippy -- -D warnings
-lancer frontieres cargo run -q --locked -p kerr-controle -- frontieres
+# Construit à part : `cargo test` remplace le même exécutable pendant qu'il sert.
+cargo build -q --locked -p kerr-controle --target-dir target/controle || exit 1
+lancer frontieres target/controle/debug/kerr-controle frontieres
 if [ "${1:-}" = tout ]; then
   lancer essais-x86_64 cargo test -q --locked --workspace --target x86_64-apple-darwin --target-dir target/x86
   lancer construction-windows cargo build -q --locked --workspace --target x86_64-pc-windows-gnu --target-dir target/win
 fi
 if [ -d ../black-hole-gpu ]; then
-  lancer registre cargo run -q --locked -p kerr-controle -- verifier --jeu ../black-hole-gpu
+  lancer registre target/controle/debug/kerr-controle verifier --jeu ../black-hole-gpu
 else
   echo "– registre contre le jeu gelé : non fait, ../black-hole-gpu absent"
 fi

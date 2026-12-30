@@ -55,6 +55,10 @@ pub struct Ouverture {
 
 impl Session {
     pub fn sauvegarder(&self) -> Vec<u8> {
+        self.document().encoder()
+    }
+
+    pub(crate) fn document(&self) -> Champ {
         let h = &self.horloge;
         let mut entites = self.absentes.clone();
         for (nom, c) in &self.entites {
@@ -91,7 +95,6 @@ impl Session {
             ("differes", Champ::Liste(differes.collect())),
             ("numeros", Champ::Liste(numeros.collect())),
         ])
-        .encoder()
     }
 
     pub fn ouvrir(
@@ -114,7 +117,7 @@ impl Session {
     }
 }
 
-fn lire_session(d: &Champ, id: IdSession, fabriques: &Fabriques) -> Option<Ouverture> {
+pub(crate) fn lire_session(d: &Champ, id: IdSession, fabriques: &Fabriques) -> Option<Ouverture> {
     if d.texte("contenu")? != "session" {
         return None;
     }
@@ -174,10 +177,10 @@ fn lire_session(d: &Champ, id: IdSession, fabriques: &Fabriques) -> Option<Ouver
     Some(Ouverture { session: s, absentes })
 }
 
-fn instant(t: Instant<Simulation>) -> Champ {
+pub(crate) fn instant(t: Instant<Simulation>) -> Champ {
     Champ::Entier(t.depuis_origine().en_flicks())
 }
-fn lire_instant(c: &Champ, nom: &str) -> Option<Instant<Simulation>> {
+pub(crate) fn lire_instant(c: &Champ, nom: &str) -> Option<Instant<Simulation>> {
     c.entier(nom).map(|n| Instant::new(Duree::flicks(n)))
 }
 
@@ -189,14 +192,14 @@ const CANAUX: [(Canal, &str); 4] = [
     (Canal::Automatisation, "automatisation"),
 ];
 
-fn ecrire_auteur(a: &Auteur) -> Champ {
+pub(crate) fn ecrire_auteur(a: &Auteur) -> Champ {
     let canal = CANAUX.iter().find(|c| c.0 == a.canal).map_or("", |c| c.1);
     Champ::objet([
         ("canal", Champ::Texte(canal.into())),
         ("nom", Champ::Texte(a.nom.to_string())),
     ])
 }
-fn lire_auteur(c: &Champ) -> Option<Auteur> {
+pub(crate) fn lire_auteur(c: &Champ) -> Option<Auteur> {
     let canal = c.texte("canal")?;
     let canal = CANAUX.iter().find(|x| x.1 == canal)?.0;
     Some(Auteur {
@@ -205,7 +208,7 @@ fn lire_auteur(c: &Champ) -> Option<Auteur> {
     })
 }
 
-fn ecrire_ordre(o: &Ordre) -> Champ {
+pub(crate) fn ecrire_ordre(o: &Ordre) -> Champ {
     let generation = |g: Option<Generation>| g.map_or(Champ::Booleen(false), |g| Champ::Entier(g.0.into()));
     let actions = o.actions.iter().map(|a| {
         let arguments = a
@@ -246,7 +249,7 @@ fn option<T: TryFrom<i128>>(c: &Champ, nom: &str) -> Option<Option<T>> {
     }
 }
 
-fn lire_ordre(c: &Champ, session: IdSession) -> Option<Ordre> {
+pub(crate) fn lire_ordre(c: &Champ, session: IdSession) -> Option<Ordre> {
     let Champ::Liste(actions) = c.lire("actions")? else {
         return None;
     };

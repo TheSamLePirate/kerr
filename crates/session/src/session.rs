@@ -127,8 +127,8 @@ pub struct Session {
     pub(crate) entites: BTreeMap<Nom, Box<dyn Contribution>>,
     /// Entités d'une sauvegarde que cet hôte ne sait pas lire, gardées telles quelles.
     pub(crate) absentes: BTreeMap<Nom, Champ>,
-    axes: Axes,
-    droits: BTreeMap<Auteur, Arc<BTreeSet<Permission>>>,
+    pub(crate) axes: Axes,
+    pub(crate) droits: BTreeMap<Auteur, Arc<BTreeSet<Permission>>>,
     pub(crate) differes: BTreeMap<(Instant<Simulation>, u64), Arc<Ordre>>,
     pub(crate) sequence: u64,
     pub(crate) sorts: BTreeMap<Auteur, Sorts>,
@@ -277,6 +277,8 @@ impl Session {
     pub fn releve_complet(&self) -> Releve {
         let mut r = Releve::default();
         self.decrire(&mut r);
+        // Un outil de laboratoire, pas un état de la partie.
+        r.booleen("gel", self.horloge.gel);
         r.entier("reserve", self.reserve.en_flicks());
         r.entier("reste", self.reste);
         self.axes.decrire_echeances(&mut r);
@@ -881,52 +883,54 @@ impl Session {
         evenements: impl IntoIterator<Item = &'a Evenement>,
         fin: Instant<Simulation>,
     ) -> Result<(), Box<EcartRelecture>> {
-        self.differes.clear();
-        self.axes.sans_echeance();
-        let mut ecart = None;
+        self.preparer_relecture();
         for e in evenements {
-            self.relire_jusqu_a(e.instant);
-            let refus = match &e.nature {
-                Nature::OrdreAccepte(ordre) => self.engager(ordre).err(),
-                Nature::DroitsAccordes { auteur, permissions } => {
-                    self.accorder(auteur.clone(), permissions.iter().copied());
-                    None
-                }
-                Nature::AxeTenu {
-                    auteur,
-                    cible,
-                    axe,
-                    valeur,
-                } => {
-                    self.axes.tenir(cible, axe, auteur, *valeur, None);
-                    None
-                }
-                Nature::AxeLache { auteur, cible, axe } => {
-                    self.lacher_axes(|c, x, a| c == cible && x == *axe && a == auteur);
-                    None
-                }
-                Nature::EntiteInscrite(_) | Nature::EntiteRetiree(_) => {
-                    Some(Refus::impossible("relecture.entites_modifiees"))
-                }
-                _ => None,
-            };
-            if let Some(refus) = refus {
-                ecart = Some(Box::new(EcartRelecture {
+            self.relire(e.instant, &e.nature).map_err(|refus| {
+                Box::new(EcartRelecture {
                     evenement: e.numero,
                     refus,
-                }));
-                break;
-            }
-        }
-        if let Some(ecart) = ecart {
-            return Err(ecart);
+                })
+            })?;
         }
         self.relire_jusqu_a(fin);
         Ok(())
     }
 
+    /// Les ordres différés et les expirations viendront du journal, à leur instant.
+    pub(crate) fn preparer_relecture(&mut self) {
+        self.differes.clear();
+        self.axes.sans_echeance();
+    }
+
+    /// Avance jusqu'à `instant` et y refait un événement du journal.
+    pub(crate) fn relire(&mut self, instant: Instant<Simulation>, nature: &Nature) -> Result<(), Refus> {
+        self.relire_jusqu_a(instant);
+        match nature {
+            Nature::OrdreAccepte(ordre) => self.engager(ordre)?,
+            Nature::DroitsAccordes { auteur, permissions } => {
+                self.accorder(auteur.clone(), permissions.iter().copied());
+            }
+            Nature::AxeTenu {
+                auteur,
+                cible,
+                axe,
+                valeur,
+            } => {
+                self.axes.tenir(cible, axe, auteur, *valeur, None);
+            }
+            Nature::AxeLache { auteur, cible, axe } => {
+                self.lacher_axes(|c, x, a| c == cible && x == *axe && a == auteur);
+            }
+            Nature::EntiteInscrite(_) | Nature::EntiteRetiree(_) => {
+                return Err(Refus::impossible("relecture.entites_modifiees"));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// Comme l'avance d'origine, mais la pause ne compte pas : elle n'a duré que du temps réel.
-    fn relire_jusqu_a(&mut self, t: Instant<Simulation>) {
+    pub(crate) fn relire_jusqu_a(&mut self, t: Instant<Simulation>) {
         while let Some(borne) = self.prochaine_borne(t, false) {
             self.integrer(borne);
         }

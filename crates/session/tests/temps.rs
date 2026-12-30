@@ -299,7 +299,8 @@ fn le_releve_couvre_l_horloge_et_les_generations() {
         "horloge.accepte"
     );
     assert_eq!(champ(&donner(pause(true))).unwrap(), "horloge.pause");
-    assert_eq!(champ(&|s| s.geler(true)).unwrap(), "horloge.gel");
+    // Le gel appartient au laboratoire, pas à la partie.
+    assert_eq!(champ(&|s| s.geler(true)), None);
     assert_eq!(champ(&donner(regime(2.0))).unwrap(), "horloge.regime");
     assert_eq!(champ(&donner(couper())).unwrap(), "autorite");
     assert_eq!(

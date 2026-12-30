@@ -160,15 +160,25 @@ impl Axes {
             )
     }
 
-    pub fn decrire(&self, p: &mut dyn Puits) {
+    /// Toutes les prises, de la plus ancienne à la plus récente.
+    pub fn par_rang(&self) -> Vec<(Nom, &'static str, Auteur, f64)> {
+        let mut prises = Vec::new();
         for (cible, axes) in &self.prises {
-            for (axe, prises) in axes {
-                for (auteur, prise) in prises {
-                    p.texte("axe", &format!("{cible} {axe} {auteur:?}"));
-                    p.reel("axe.valeur", prise.valeur);
-                    p.entier("axe.rang", prise.rang.into());
+            for (axe, auteurs) in axes {
+                for (auteur, p) in auteurs {
+                    prises.push((p.rang, (cible.clone(), *axe, auteur.clone(), p.valeur)));
                 }
             }
+        }
+        prises.sort_by_key(|p| p.0);
+        prises.into_iter().map(|p| p.1).collect()
+    }
+
+    /// Dans l'ordre d'arrivée : c'est lui qui départage deux auteurs, pas le numéro interne.
+    pub fn decrire(&self, p: &mut dyn Puits) {
+        for (cible, axe, auteur, valeur) in self.par_rang() {
+            p.texte("axe", &format!("{cible} {axe} {auteur:?}"));
+            p.reel("axe.valeur", valeur);
         }
     }
 

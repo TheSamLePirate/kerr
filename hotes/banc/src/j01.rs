@@ -11,7 +11,7 @@ use kerr_simulation::corps_libre::CorpsLibre;
 use kerr_simulation::deux_corps::MU_TERRE;
 
 /// État final attendu, au bit près, sur toute cible. Le changer invalide les relectures existantes.
-const EMPREINTE: &str = "1e5d693552b382f0d5468e8b37d24816";
+const EMPREINTE: &str = "3ff5f8f18bd0c50fa76857f71ec10974";
 /// Empreinte du fichier de sauvegarde de cette partie : le même octet pour octet sur toute cible.
 const SAUVEGARDE: &str = "4a9eb3850ef6af58cb0f1a89139d8711";
 
@@ -208,6 +208,45 @@ fn comparer(a: &Session, b: &Session) -> Result<(), String> {
     }
 }
 
+/// Contenus que cet hôte sait relire.
+pub fn fabriques() -> Fabriques {
+    Fabriques::from([(CorpsLibre::GENRE, CorpsLibre::relire as Fabrique)])
+}
+
+/// La partie J01 à 60 Hz, avec un point de contrôle par étape. `fautif` altère un ordre d'un micromètre par
+/// seconde après l'enregistrement : un relecteur doit le voir.
+pub fn enregistrer(fautif: bool) -> Result<Vec<u8>, String> {
+    let mut hote = Hote::new(1, 60);
+    let mut e = Enregistreur::new(&hote.session);
+    for etape in partie(false) {
+        hote.jouer(&etape)?;
+        e.controler(&hote.session).map_err(|e| format!("{e:?}"))?;
+    }
+    let octets = e.clore(&hote.session).map_err(|e| format!("{e:?}"))?;
+    if !fautif {
+        return Ok(octets);
+    }
+    let mut d = Champ::decoder(&octets).map_err(|e| format!("{e:?}"))?;
+    if remplacer(&mut d, 35.0, 35.000_001) {
+        Ok(d.encoder())
+    } else {
+        Err("ordre à altérer introuvable".into())
+    }
+}
+
+/// Remplace la première valeur réelle égale à `de`.
+fn remplacer(c: &mut Champ, de: f64, par: f64) -> bool {
+    match c {
+        Champ::Reel(x) if *x == de => {
+            *x = par;
+            true
+        }
+        Champ::Liste(l) => l.iter_mut().any(|c| remplacer(c, de, par)),
+        Champ::Objet(o) => o.values_mut().any(|c| remplacer(c, de, par)),
+        _ => false,
+    }
+}
+
 pub fn controler(fautif: bool) -> Result<String, String> {
     // Deux hôtes dans le même processus, à 60 et 144 images par seconde, une étape chacun.
     let (mut a, mut b) = (Hote::new(1, 60), Hote::new(2, 144));
@@ -233,8 +272,7 @@ pub fn controler(fautif: bool) -> Result<String, String> {
 
     // Fermée puis rouverte, elle reprend au même point. Le fichier est le même sur chaque hôte.
     let octets = a.session.sauvegarder();
-    let fabriques = Fabriques::from([(CorpsLibre::GENRE, CorpsLibre::relire as Fabrique)]);
-    let ouverture = Session::ouvrir(&octets, IdSession(4), &fabriques).map_err(|e| format!("{e:?}"))?;
+    let ouverture = Session::ouvrir(&octets, IdSession(4), &fabriques()).map_err(|e| format!("{e:?}"))?;
     if !ouverture.absentes.is_empty() {
         return Err(format!("entités illisibles : {:?}", ouverture.absentes));
     }

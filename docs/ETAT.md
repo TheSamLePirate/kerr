@@ -40,6 +40,17 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 
 **Critère de sortie, partie sans écran.** Deux sessions entrelacées à 60 et 144 Hz jouent la même partie, avec refus, annulation, pause, coupure et changement de date. Leur état final et celui de la relecture sont identiques au bit près sur macOS ARM, macOS x86-64, Linux x64 et **Windows x64 MSVC**. La partie fermée puis rouverte reprend au même point. Un ordre altéré de 1 µm/s est détecté.
 
+## J02 · Preuves et plateformes — en cours
+
+| Travail du plan | État |
+|---|---|
+| Archives de relecture, divergence volontaire située | Fait, vérifié sur macOS, Linux et Windows par la CI |
+| Compilation et essais Windows x64 MSVC | Fait, à chaque envoi |
+| Hôte avec fils d'exécution, pannes injectées | À faire |
+| Traçage d'un ordre jusqu'à la sortie visible | À faire |
+| Écriture atomique sur disque, coupures simulées | À faire |
+| Adaptateurs graphiques minimaux, Metal et D3D12 | À faire |
+
 ## Limites connues
 
 - Windows : exécuté sur une machine hébergée, sans écran. Aucun GPU ni poste Windows réel n'a été essayé.

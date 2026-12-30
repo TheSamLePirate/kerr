@@ -3,6 +3,7 @@
 //! Le noyau ne connaît aucun appareil et ne lit aucune horloge : l'hôte lui donne la durée réelle écoulée.
 //! Une session appartient à un seul propriétaire modifiable, les lecteurs reçoivent des [`Instantane`].
 
+mod archive;
 mod axes;
 mod catalogue;
 mod contribution;
@@ -14,6 +15,7 @@ mod refus;
 mod sauvegarde;
 mod session;
 
+pub use archive::{Conformite, Divergence, EchecRelecture, Enregistreur, ErreurEnregistrement, relire};
 pub use axes::{Commande, DescripteurAxe, Tenue};
 pub use catalogue::{Arguments, DescripteurAction, Genre, Parametre, Permission};
 pub use contribution::{ActionValidee, Contexte, Contribution, EtatMobile, Pas, Preparation};

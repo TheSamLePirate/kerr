@@ -45,7 +45,6 @@ impl Horloge {
         p.entier("horloge.epoque", self.epoque.depuis_origine().en_flicks());
         p.entier("horloge.accepte", self.accepte.depuis_origine().en_flicks());
         p.booleen("horloge.pause", self.pause);
-        p.booleen("horloge.gel", self.gel);
         p.entier("horloge.regime", self.regime.0.into());
     }
 }
