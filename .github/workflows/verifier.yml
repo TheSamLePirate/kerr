@@ -1,0 +1,46 @@
+# Contrôles courts, à chaque envoi. macOS ARM est vérifié sur les Mac de Sam (verifier.sh).
+name: Vérifier
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: verifier-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  controles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # Le jeu gelé, sans ses gros fichiers : le registre y est confronté ligne à ligne.
+      - uses: actions/checkout@v4
+        with:
+          repository: TheSamLePirate/black-hole-gpu
+          ref: f38338a4e5891f6877e8a7b2fa0b1c4dde2173bf
+          path: jeu
+          filter: blob:none
+          sparse-checkout: deploy
+          lfs: false
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo run -q --locked -p kerr-controle -- frontieres
+      - run: cargo run -q --locked -p kerr-controle -- verifier --jeu jeu
+
+  essais:
+    strategy:
+      fail-fast: false
+      matrix:
+        hote: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.hote }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustc -vV
+      - run: cargo test --locked --workspace
+      - run: cargo run --locked --release -p kerr-banc -- j01

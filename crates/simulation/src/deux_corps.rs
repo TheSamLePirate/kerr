@@ -1,0 +1,165 @@
+//! Problème à deux corps en variables universelles : ellipse, parabole et hyperbole par la même équation.
+
+use kerr_mesures::math::{TAU, atan2, cbrt, hypot, ln, racine, sin, sinh};
+use kerr_mesures::repere::Vec3;
+
+/// Constante gravitationnelle de la Terre de WGS 84, atmosphère comprise [m³/s²].
+pub const MU_TERRE: f64 = 3.986_004_418e14;
+
+/// Newton converge en 14 itérations au plus sur les essais. La bissection seule en demanderait plus de cinquante.
+const ITERATIONS_MAX: usize = 40;
+
+/// Fonctions de Stumpff C(z) et S(z).
+fn stumpff(z: f64) -> (f64, f64) {
+    if z.abs() < 0.1 {
+        // Séries : les formules fermées perdent leurs chiffres quand z tend vers 0.
+        let (mut c, mut s, mut tc, mut ts) = (0.0, 0.0, 0.5, 1.0 / 6.0);
+        let mut k = 0.0;
+        for _ in 0..12 {
+            c += tc;
+            s += ts;
+            k += 2.0;
+            tc *= -z / ((k + 1.0) * (k + 2.0));
+            ts *= -z / ((k + 2.0) * (k + 3.0));
+        }
+        (c, s)
+    } else if z > 0.0 {
+        let r = racine(z);
+        let d = sin(r / 2.0);
+        (2.0 * d * d / z, (r - sin(r)) / (z * r))
+    } else {
+        let r = racine(-z);
+        let d = sinh(r / 2.0);
+        (2.0 * d * d / -z, (sinh(r) - r) / (-z * r))
+    }
+}
+
+/// Position et vitesse après `t` secondes (négatif admis). `None` si l'état est dégénéré (centre, non fini)
+/// ou si l'équation n'a pas convergé : l'appelant ne reçoit jamais une trajectoire douteuse.
+pub fn propager(mu: f64, r0: Vec3, v0: Vec3, t: f64) -> Option<(Vec3, Vec3)> {
+    let rn = r0.norme();
+    if !(mu > 0.0 && rn > 0.0 && r0.est_fini() && v0.est_fini() && t.is_finite()) {
+        return None;
+    }
+    if t == 0.0 {
+        return Some((r0, v0));
+    }
+    let rmu = racine(mu);
+    let sigma = r0.scalaire(v0) / rmu;
+    let alpha = 2.0 / rn - v0.scalaire(v0) / mu;
+    // Temps écoulé, taille de ses termes et rayon en fonction de l'anomalie universelle. Le temps croît
+    // strictement avec chi.
+    let evaluer = |chi: f64| {
+        let x2 = chi * chi;
+        let (c, s) = stumpff(alpha * x2);
+        let (t1, t2, t3) = (sigma * x2 * c, (1.0 - alpha * rn) * x2 * chi * s, rn * chi);
+        let rayon = x2 * c + sigma * chi * (1.0 - alpha * x2 * s) + rn * (1.0 - alpha * x2 * c);
+        (t1 + t2 + t3, t1.abs() + t2.abs() + t3.abs(), rayon, c, s)
+    };
+    let but = rmu * t;
+    let sens = if t > 0.0 { 1.0 } else { -1.0 };
+    // Encadrement, puis Newton ramené par bissection quand il sort de l'intervalle.
+    let mut bas = 0.0;
+    let mut haut = if alpha * rn > 1e-6 {
+        // Ellipse : l'avance moyenne, plus un tour.
+        sens * (but.abs() * alpha + TAU / racine(alpha))
+    } else {
+        // Parabole (équation de Barker) ou hyperbole.
+        sens * cbrt(6.0 * but.abs())
+    };
+    while (evaluer(haut).0 - but) * sens < 0.0 {
+        bas = haut;
+        haut *= 2.0;
+    }
+    // Premier ordre pour un temps court, milieu de l'intervalle sinon.
+    let mut chi = if (but / rn - haut) * sens < 0.0 {
+        but / rn
+    } else {
+        (bas + haut) / 2.0
+    };
+    let mut converge = None;
+    for _ in 0..ITERATIONS_MAX {
+        let (temps, taille, rayon, c, s) = evaluer(chi);
+        let ecart = temps - but;
+        // Au-dessous de l'arrondi des termes et du dernier bit de chi, une correction de plus n'apprend rien.
+        if ecart.abs() <= 4.0 * f64::EPSILON * (taille + rayon * chi.abs()) {
+            converge = Some((rayon, c, s));
+            break;
+        }
+        if ecart * sens < 0.0 {
+            bas = chi;
+        } else {
+            haut = chi;
+        }
+        let newton = chi - ecart / rayon;
+        chi = if (newton - bas) * (newton - haut) < 0.0 {
+            newton
+        } else {
+            (bas + haut) / 2.0
+        };
+    }
+    let (rayon, c, s) = converge?;
+    let x2 = chi * chi;
+    let f = 1.0 - x2 * c / rn;
+    let g = t - x2 * chi * s / rmu;
+    let fp = rmu / (rayon * rn) * chi * (alpha * x2 * s - 1.0);
+    let gp = 1.0 - x2 * c / rayon;
+    let (r, v) = (r0 * f + v0 * g, r0 * fp + v0 * gp);
+    (r.est_fini() && v.est_fini()).then_some((r, v))
+}
+
+/// Énergie massique [J/kg] et moment cinétique massique [m²/s] : constants sans poussée.
+pub fn invariants(mu: f64, r: Vec3, v: Vec3) -> (f64, Vec3) {
+    (v.scalaire(v) / 2.0 - mu / r.norme(), r.vectoriel(v))
+}
+
+/// Distance du point le plus proche du centre [m].
+pub fn periapside(mu: f64, r: Vec3, v: Vec3) -> f64 {
+    let (energie, h) = invariants(mu, r, v);
+    let h2 = h.scalaire(h);
+    let e2 = (1.0 + 2.0 * energie * h2 / (mu * mu)).max(0.0);
+    h2 / mu / (1.0 + racine(e2))
+}
+
+/// Au-dessous, l'orbite est trop ronde pour que son point bas ait un sens à la précision de l'état.
+const EXCENTRICITE_MIN: f64 = 1e-6;
+
+/// Délai jusqu'à un passage au périapside [s] (négatif : déjà passé), et période s'il y en a une. `None` pour une
+/// orbite presque ronde ou presque parabolique.
+pub fn passage_periapside(mu: f64, r: Vec3, v: Vec3) -> Option<(f64, Option<f64>)> {
+    let rn = r.norme();
+    let alpha = 2.0 / rn - v.scalaire(v) / mu;
+    if (alpha * rn).abs() < 1e-6 {
+        return None;
+    }
+    let a = 1.0 / alpha.abs();
+    let n = racine(mu / a) / a;
+    // e·cos E et e·sin E (ellipse), ou e·cosh H et e·sinh H (hyperbole).
+    let (c, s) = (1.0 - alpha * rn, r.scalaire(v) / racine(mu * a));
+    if alpha > 0.0 {
+        (hypot(c, s) >= EXCENTRICITE_MIN).then(|| ((s - atan2(s, c)) / n, Some(TAU / n)))
+    } else {
+        // th H = s / c.
+        let h = 0.5 * ln((c + s) / (c - s));
+        Some(((h - s) / n, None))
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use kerr_mesures::math::{cos, cosh};
+
+    #[test]
+    fn stumpff_continue_au_raccord() {
+        for z in [0.1f64, -0.1] {
+            let (a, b) = (stumpff(z * 0.999_999_9), stumpff(z * 1.000_000_1));
+            assert!((a.0 - b.0).abs() < 1e-8 && (a.1 - b.1).abs() < 1e-9);
+        }
+        assert_eq!(stumpff(0.0), (0.5, 1.0 / 6.0));
+        let z: f64 = -4.0;
+        assert!((stumpff(z).0 - (cosh(2.0) - 1.0) / 4.0).abs() < 1e-15);
+        let z: f64 = 4.0;
+        assert!((stumpff(z).0 - (1.0 - cos(2.0)) / 4.0).abs() < 1e-15);
+    }
+}

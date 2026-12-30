@@ -1,0 +1,98 @@
+//! Propagation comparée à une solution à 50 chiffres obtenue par une autre méthode (éléments orbitaux).
+
+use kerr_mesures::repere::Vec3;
+use kerr_simulation::deux_corps::{MU_TERRE, invariants, periapside, propager};
+use proptest::prelude::*;
+
+const TABLE: &str = include_str!("../../../oracles/orbite.tsv");
+
+/// Pire écart relatif, corrigé de la sensibilité au dernier bit des données d'entrée.
+fn pire(mu: f64) -> (f64, usize) {
+    let (mut pire, mut n) = (0f64, 0);
+    for l in TABLE.lines().filter(|l| !l.starts_with('#')) {
+        let c: Vec<f64> = l.split('\t').map(|x| x.parse().unwrap()).collect();
+        let v = |i: usize| Vec3::new(c[i], c[i + 1], c[i + 2]);
+        let (r, w) = propager(mu, v(0), v(3), c[6]).unwrap_or_else(|| panic!("non convergé : {l}"));
+        // Une erreur relative u sur l'énergie décale la phase de l'ordre de u × (chemin parcouru).
+        let chemin = v(3).norme() * c[6].abs() + v(0).norme();
+        pire = pire.max((r - v(7)).norme() / (chemin + v(7).norme()));
+        pire = pire.max((w - v(10)).norme() / v(10).norme() / (1.0 + chemin / v(7).norme()));
+        n += 1;
+    }
+    (pire, n)
+}
+
+#[test]
+fn conforme_a_la_solution_de_reference() {
+    let (ecart, n) = pire(MU_TERRE);
+    assert!(n > 70);
+    assert!(ecart < 1e-13, "{ecart:e}");
+}
+
+/// Défaut injecté : µ faux de 2 milliardièmes.
+#[test]
+fn un_mu_voisin_est_detecte() {
+    assert!(pire(3.986_004_41e14).0 > 1e-12);
+}
+
+#[test]
+fn etats_degeneres_refuses() {
+    let (r, v) = (Vec3::new(7e6, 0.0, 0.0), Vec3::new(0.0, 7500.0, 0.0));
+    assert_eq!(propager(MU_TERRE, Vec3::NUL, v, 10.0), None);
+    assert_eq!(propager(MU_TERRE, r, Vec3::new(f64::NAN, 0.0, 0.0), 10.0), None);
+    assert_eq!(propager(MU_TERRE, r, v, f64::INFINITY), None);
+    assert_eq!(propager(0.0, r, v, 10.0), None);
+    assert_eq!(propager(-1.0, r, v, 10.0), None);
+    assert_eq!(propager(MU_TERRE, r, v, 0.0), Some((r, v)));
+}
+
+#[test]
+fn periapside_connu() {
+    // Vitesse perpendiculaire au rayon : ce point est un apside.
+    let r = Vec3::new(7e6, 0.0, 0.0);
+    assert!((periapside(MU_TERRE, r, Vec3::new(0.0, 8000.0, 0.0)) - 7e6).abs() < 1e-3);
+    let bas = periapside(MU_TERRE, r, Vec3::new(0.0, 7000.0, 0.0));
+    let demi_grand_axe = 1.0 / (2.0 / 7e6 - 7000.0 * 7000.0 / MU_TERRE);
+    assert!((bas - (2.0 * demi_grand_axe - 7e6)).abs() < 1e-3);
+}
+
+fn etat() -> impl Strategy<Value = (Vec3, Vec3)> {
+    (
+        6.6e6..1e9f64,
+        -1.0..1.0f64,
+        -1.0..1.0f64,
+        0.05..1.6f64,
+        -1.0..1.0f64,
+        0.1..1.0f64,
+    )
+        .prop_map(|(r, a, b, k, c, d)| {
+            let p = Vec3::new(1.0, a, b).unitaire().unwrap() * r;
+            let liberation = (2.0 * MU_TERRE / r).sqrt();
+            (p, Vec3::new(c, d, 0.3).unitaire().unwrap() * (liberation * k))
+        })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 2000, failure_persistence: None, ..Default::default() })]
+
+    #[test]
+    fn energie_et_moment_conserves((r, v) in etat(), t in -1e6..1e6f64) {
+        if let Some((r1, v1)) = propager(MU_TERRE, r, v, t) {
+            let ((e0, h0), (e1, h1)) = (invariants(MU_TERRE, r, v), invariants(MU_TERRE, r1, v1));
+            let taille = v1.scalaire(v1) + MU_TERRE / r1.norme() + v.scalaire(v) + MU_TERRE / r.norme();
+            prop_assert!((e1 - e0).abs() < 1e-10 * taille, "énergie");
+            prop_assert!((h1 - h0).norme() < 1e-10 * (r1.norme() * v1.norme() + h0.norme()), "moment");
+        } else {
+            prop_assert!(false, "non convergé");
+        }
+    }
+
+    #[test]
+    fn aller_puis_retour((r, v) in etat(), t in 1.0..2e4f64) {
+        let (r1, v1) = propager(MU_TERRE, r, v, t).unwrap();
+        // Près du centre, l'aller-retour amplifie l'arrondi : on ne juge que les passages éloignés.
+        prop_assume!(periapside(MU_TERRE, r, v) > 1e6);
+        let (r2, _) = propager(MU_TERRE, r1, v1, -t).unwrap();
+        prop_assert!((r2 - r).norme() < 1e-8 * (r.norme() + v.norme() * t), "{}", (r2 - r).norme());
+    }
+}

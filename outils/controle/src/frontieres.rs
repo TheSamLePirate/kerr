@@ -1,0 +1,84 @@
+//! Dépendances autorisées entre paquets (plan 01, J01.1). Tout ce qui n'est pas écrit ici est refusé.
+
+use std::path::Path;
+use std::process::Command;
+
+use crate::Resultat;
+
+/// Paquets du noyau : leurs dépendances directes, internes et externes.
+const AUTORISEES: &[(&str, &[&str])] = &[
+    ("kerr-mesures", &["libm"]),
+    ("kerr-monde", &["kerr-mesures"]),
+    ("kerr-session", &["kerr-mesures"]),
+    ("kerr-simulation", &["kerr-mesures", "kerr-session"]),
+    (
+        "kerr-banc",
+        &["kerr-mesures", "kerr-monde", "kerr-session", "kerr-simulation"],
+    ),
+    ("kerr-controle", &[]),
+];
+
+pub fn verifier(racine: &Path) -> Resultat {
+    let sortie = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .current_dir(racine)
+        .args([
+            "tree",
+            "--workspace",
+            "--edges",
+            "normal,build",
+            "--depth",
+            "1",
+            "--prefix",
+            "depth",
+        ])
+        .args(["--format", " {p}", "--target", "all", "--locked"])
+        .output()
+        .map_err(|e| vec![e.to_string()])?;
+    if !sortie.status.success() {
+        return Err(vec![String::from_utf8_lossy(&sortie.stderr).into_owned()]);
+    }
+    controler(&String::from_utf8_lossy(&sortie.stdout))
+}
+
+fn controler(arbre: &str) -> Resultat {
+    let (mut courant, mut vus, mut fautes) = ("", 0, Vec::new());
+    for l in arbre.lines() {
+        let mut mots = l.split_whitespace();
+        let (Some(rang), Some(nom)) = (mots.next(), mots.next()) else {
+            continue;
+        };
+        if rang == "0" {
+            courant = nom;
+            vus += 1;
+            if !AUTORISEES.iter().any(|a| a.0 == nom) {
+                fautes.push(format!("{nom} : paquet sans frontière déclarée"));
+            }
+        } else if AUTORISEES.iter().any(|a| a.0 == courant && !a.1.contains(&nom)) {
+            fautes.push(format!("{courant} dépend de {nom}, ce n'est pas autorisé"));
+        }
+    }
+    if vus != AUTORISEES.len() {
+        fautes.push(format!("{} paquets déclarés, {vus} trouvés", AUTORISEES.len()));
+    }
+    if fautes.is_empty() {
+        Ok(format!("{vus} paquets, frontières respectées"))
+    } else {
+        Err(fautes)
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    const SAIN: &str = "0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-controle v0\n";
+
+    #[test]
+    fn un_import_interdit_est_vu() {
+        assert!(controler(SAIN).is_ok());
+        let fautif = SAIN.replace("0 kerr-session v0\n", "0 kerr-session v0\n1 kerr-simulation v0\n");
+        assert_eq!(controler(&fautif).unwrap_err().len(), 1);
+        assert!(controler(&SAIN.replace("0 kerr-banc v0", "0 kerr-moteur v0")).is_err());
+        assert!(controler("").is_err());
+    }
+}

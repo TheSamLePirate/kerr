@@ -1,0 +1,2 @@
+# Preuves dans le code neuf. id, fichier::fonction, portée exacte de ce qui est prouvé.
+DL-8	crates/session/tests/ordres.rs::sec_ec130_01_un_secours_refuse_ne_change_rien	Contrat du noyau avec une contribution d'essai. Le secours réel (J09) et l'outil TARS (J13) restent à faire

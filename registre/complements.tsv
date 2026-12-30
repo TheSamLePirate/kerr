@@ -1,0 +1,4 @@
+# Entrées ajoutées après l'import des annexes. Même format : id, libellé, source, repère.
+# « git:<révision> » : correctif postérieur au gel, à garder comme cas de non-régression.
+DN-1	Carte et mini-carte : le zoom change sans cesse à l'arrêt quand le sol est brièvement indisponible (corrigé, parcours P18)	git:0e3b57d74#tests/e2e/cartes-zoom.e2e.test.ts	
+DN-2	Envoi au mini : un autre répertoire de travail réécrit des fichiers identiques (corrigé, plan 09 Q05)	git:0640efa65#tests/remote-send.test.ts	

@@ -1,0 +1,32 @@
+# Kerr
+
+Simulation native en Rust, de l'orbite au sol. Mac Apple Silicon et Windows x64. Le plan et les cahiers sont dans
+[`../analyse-refonte-kerr`](../analyse-refonte-kerr/plan-rust/README.md), le jeu actuel dans `../black-hole-gpu` (référence, jamais modifiée d'ici).
+
+**État au 30 décembre 2026.** J00 ouvert, J01 en cours. Aucun jalon clos. Rien à voir à l'écran : le noyau tourne sans fenêtre.
+Détail et suite : [docs/ETAT.md](docs/ETAT.md).
+
+| Paquet | Rôle |
+|---|---|
+| `crates/mesures` | Unités, temps exact, repères, identités, relevé d'état, fonctions mathématiques identiques partout |
+| `crates/monde` | WGS 84, géodésie, repère tangent |
+| `crates/session` | Autorité du temps et des ordres, transactions, journal, relecture |
+| `crates/simulation` | Familles de simulation. Aujourd'hui : corps libre képlérien |
+| `hotes/banc` | Hôte sans écran, partie de sortie J01 |
+| `outils/controle` | Registre J00 et frontières entre paquets |
+| `registre/` | Inventaire, décisions, preuves |
+| `oracles/` | Tables de référence PROJ, SPICE et mpmath |
+
+```sh
+sh verifier.sh                          # tout, y compris x86-64 et le jeu gelé
+cargo run -p kerr-banc -- j01           # deux sessions, 60 et 144 Hz, puis relecture
+cargo run -p kerr-controle -- verifier  # état du registre
+```
+
+## Reproduire les oracles
+
+```sh
+uv run --with spiceypy==6.0.0 --with mpmath==1.3.0 oracles/generer.py ../black-hole-gpu/assets/kernels/naif0012.tls
+```
+
+Le noyau NAIF attendu a pour SHA-256 `678e32bd…a039b`. PROJ 9.7.1.

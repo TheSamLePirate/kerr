@@ -1,0 +1,49 @@
+# Décisions. selecteur, classement, jalons, statut, date, motif. La règle la plus précise l'emporte.
+# « approuve » : décision explicite de Sam. « propose » : lecture du plan, à confirmer.
+REG-*	conservation	J01,J04	propose	2026-12-30	Annexe A : chaque clé reçoit nom, unité, bornes et surface, ou devient un état interne justifié
+SC-*	conservation	J03,J16	propose	2026-12-30	Annexe A : nom conservé en alias, pose, heure et optique reprises
+EPR-*	conservation	J06,J16	propose	2026-12-30	Annexe I : épreuve visuelle de la scène de même numéro
+TARS-*	conservation	J04,J13	propose	2026-12-30	Plan 07 S04 : chaque outil engendré depuis le catalogue d'actions
+ARG-*	conservation	J04,J13	propose	2026-12-30	Annexe G : paramètre repris avec unité et bornes vérifiées
+CREW-*	conservation	J12	propose	2026-12-30	Plan 07 S03 : toutes les capacités sauf le manche
+CLA-*	conservation	J04	propose	2026-12-30	Annexe B : commande découvrable, disposition libre
+AXE-*	conservation	J04	propose	2026-12-30	Annexe B : axe avec bornes, source, expiration et retour au neutre
+UI-*	conservation	J04,J16	propose	2026-12-30	Annexe B : parcours conservé, organisation libre
+BH-*	conservation	J01,J04,J13,J16	propose	2026-12-30	Annexe C : opération métier conservée, sonde de navigateur remplacée par son équivalent natif
+DG-*	correction	J16	propose	2026-12-30	Annexe E : cas rejoué ou non-applicabilité prouvée
+DL-*	correction	J16	propose	2026-12-30	Annexe E : titres locaux
+DN-*	correction	J16	propose	2026-12-30	Correctifs postérieurs au gel
+EXP-*	conservation	J01,J16	propose	2026-12-30	Annexe F : propriété reliée à la transition Rust, au défaut injecté et au témoin sain
+TST-*	remplacement	J16	propose	2026-12-30	Annexe F : comportement utile repris, essai de syntaxe TypeScript retiré avec motif
+RES-*	conservation	J00,J17	propose	2026-12-30	Annexe J : source, droits et recette à établir (docs/J00-RESSOURCES.md)
+DG-1066	suppression	J00	approuve	2026-12-30	Linux OBC retiré du périmètre par Sam
+DG-1074	suppression	J00	approuve	2026-12-30	Linux OBC retiré du périmètre par Sam
+DG-1079	suppression	J00	approuve	2026-12-30	Linux OBC retiré du périmètre par Sam
+DG-1085	suppression	J00	approuve	2026-12-30	Linux OBC retiré du périmètre par Sam
+DG-3144	suppression	J00	approuve	2026-12-30	Linux OBC retiré du périmètre par Sam
+DL-8	correction	J01,J09,J13	propose	2026-12-30	Plan 10 §2 : SEC-EC130-01 : refus sans mutation
+DG-18	correction	J05,J06	propose	2026-12-30	Plan 10 §2 : Littoral et relief pendant le chargement
+DG-424	correction	J05,J06	propose	2026-12-30	Plan 10 §2 : Littoral et relief pendant le chargement
+DG-432	correction	J05,J06	propose	2026-12-30	Plan 10 §2 : Littoral et relief pendant le chargement
+DG-133	correction	J05,J06	propose	2026-12-30	Plan 10 §2 : Littoral et relief pendant le chargement
+DG-23	correction	J05,J12	propose	2026-12-30	Plan 10 §2 : Phase de la mer entre deux clients
+DG-229	correction	J14	propose	2026-12-30	Plan 10 §2 : Carte immobile sans requête cyclique
+DG-529	correction	J10	propose	2026-12-30	Plan 10 §2 : Posé du Lander terminé
+DG-873	correction	J10	propose	2026-12-30	Plan 10 §2 : Posé du Lander terminé
+DG-548	correction	J09	propose	2026-12-30	Plan 10 §2 : Reprise du maintien à la pose courante
+DG-710	correction	J08	propose	2026-12-30	Plan 10 §2 : Modes annoncés et vitesse demandée issus de la même loi
+DG-1263	correction	J08	propose	2026-12-30	Plan 10 §2 : Modes annoncés et vitesse demandée issus de la même loi
+DG-841	correction	J08	propose	2026-12-30	Plan 10 §2 : Modes annoncés et vitesse demandée issus de la même loi
+DG-788	correction	J09,J11	propose	2026-12-30	Plan 10 §2 : Porte identique partout
+DG-800	correction	J04	propose	2026-12-30	Plan 10 §2 : Formats étroits, calibrage et Échap
+DG-913	correction	J04	propose	2026-12-30	Plan 10 §2 : Formats étroits, calibrage et Échap
+DG-852	correction	J09	propose	2026-12-30	Plan 10 §2 : Plein et autonomie de l'EC130
+DG-900	correction	J07,J10	propose	2026-12-30	Plan JWST et Lagrange identique à l'exécution
+DG-1027	correction	J04,J13	propose	2026-12-30	Plan 10 §2 : Service du pupitre
+DG-1060	correction	J04,J08	propose	2026-12-30	Plan 10 §2 : Annonces localisées
+DG-1092	correction	J13	propose	2026-12-30	Plan 10 §2 : Réserve de crédit concurrente
+DG-1279	correction	J05,J12	propose	2026-12-30	Plan 10 §2 : Gel prolongé et suivi du sol
+DG-1285	correction	J05,J12	propose	2026-12-30	Plan 10 §2 : Gel prolongé et suivi du sol
+DG-4573	correction	J05,J16	propose	2026-12-30	Plan 10 §2 : Hors ligne réellement coupé
+DN-1	correction	J14	propose	2026-12-30	Plan 11 : grandeur d'entrée stable avant l'hystérésis
+DN-2	correction	J02,J17	propose	2026-12-30	Plan 10 §2 : Manifeste comparé avant envoi

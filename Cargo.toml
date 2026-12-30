@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "hotes/*", "outils/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+kerr-mesures = { path = "crates/mesures" }
+kerr-monde = { path = "crates/monde" }
+kerr-session = { path = "crates/session" }
+kerr-simulation = { path = "crates/simulation" }
+# Fonctions mathématiques en Rust pur : mêmes bits sur Mac et Windows (docs/DECISIONS.md, D-003).
+libm = { version = "=0.2.16", default-features = false }
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+disallowed_methods = "deny"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.release]
+debug = "line-tables-only"

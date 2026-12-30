@@ -1,0 +1,45 @@
+# Les séries longues tournent ici, jamais sur les Mac de Sam. À lancer à la main : gh workflow run mutations.yml
+name: Mutations
+on:
+  workflow_dispatch:
+    inputs:
+      paquets:
+        description: "Paquets à muter"
+        default: "-p kerr-mesures -p kerr-monde -p kerr-session -p kerr-simulation -p kerr-services"
+permissions:
+  contents: read
+concurrency:
+  group: mutations
+  cancel-in-progress: true
+
+jobs:
+  muter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      # L'exploration complète tourne à chaque envoi. Trois gestes suffisent ici.
+      KERR_PROFONDEUR: 3
+      PAQUETS: ${{ inputs.paquets }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      # Un mutant survivant (code 2) ou trop long (code 3) est un résultat à lire, pas une panne.
+      - shell: bash
+        run: |
+          read -ra p <<< "$PAQUETS"
+          code=0
+          cargo mutants -j 2 --shard ${{ matrix.part }}/8 --timeout 60 "${p[@]}" || code=$?
+          [ "$code" = 0 ] || [ "$code" = 2 ] || [ "$code" = 3 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-${{ matrix.part }}
+          path: |
+            mutants.out/*.txt
+            mutants.out/outcomes.json
