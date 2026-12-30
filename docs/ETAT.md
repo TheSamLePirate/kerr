@@ -40,22 +40,23 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 
 **Critère de sortie, partie sans écran.** Deux sessions entrelacées à 60 et 144 Hz jouent la même partie, avec refus, annulation, pause, coupure et changement de date. Leur état final et celui de la relecture sont identiques au bit près sur macOS ARM, macOS x86-64, Linux x64 et **Windows x64 MSVC**. La partie fermée puis rouverte reprend au même point. Un ordre altéré de 1 µm/s est détecté.
 
-## J02 · Preuves et plateformes — en cours
+## J02 · Preuves et plateformes — écrit, à relire
 
 | Travail du plan | État |
 |---|---|
-| Archives de relecture, divergence volontaire située | Fait, vérifié sur macOS, Linux et Windows par la CI |
+| Archives de relecture | Fait |
+| **Critère de sortie : une divergence volontaire détectée sur les deux cibles** | **Atteint** : la même archive altérée est refusée, avec intervalle et champ, sur macOS et Windows |
 | Compilation et essais Windows x64 MSVC | Fait, à chaque envoi |
 | Hôte avec fils d'exécution, pannes injectées | Fait |
 | Traçage d'un ordre jusqu'à l'image qui le montre | Fait en temps virtuel, à brancher sur une vraie présentation |
 | Écriture atomique sur disque, coupures simulées | Fait |
-| Adaptateur Metal (M1 Max) | Fait, sept épreuves conformes |
-| Adaptateur Direct3D 12 logiciel (WARP) | Vérifié par la CI Windows |
+| Adaptateur Metal, M1 Max | Sept épreuves sur sept |
+| Adaptateur Direct3D 12 logiciel, Microsoft Basic Render Driver | Sept épreuves sur sept, [CI](https://github.com/TheSamLePirate/kerr/actions/runs/52844575789) |
 | Direct3D 12 sur un vrai GPU | Non essayé : aucun PC disponible |
 
 ## Limites connues
 
-- Windows : exécuté sur une machine hébergée, sans écran. Aucun GPU ni poste Windows réel n'a été essayé.
+- Windows : exécuté sur une machine hébergée, sans écran, avec un rendu logiciel. Aucun GPU ni poste Windows réel n'a été essayé.
 - La relecture part d'une copie de session. L'ajout ou le retrait d'une entité en cours de route n'est pas rejoué : elle le refuse avec un motif.
 - L'exploration exhaustive couvre les suites de cinq gestes parmi neuf, avec une machine d'essai. Elle ne dit rien des suites plus longues.
 - Aucune mesure de performance n'a été faite.
@@ -68,5 +69,6 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 
 ## Suite proposée
 
-1. J02 : hôte avec fils d'exécution, traçage d'un ordre jusqu'à la sortie, injection de pannes, puis adaptateur graphique minimal Metal et D3D12.
+1. J03, première scène autonome : Terre, Lune, Soleil, date, sélection, orbite, caméra, sauvegarde et retour. Elle apporte la première fenêtre, donc la première présentation mesurée.
 2. J00 en parallèle : confronter les menus vivants du jeu au registre.
+3. Un accès à un PC Windows réel, que le plan demande dès J03.
