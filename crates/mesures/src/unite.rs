@@ -1,5 +1,8 @@
 //! Unités acceptées aux bornes du système (commandes, contenus). L'intérieur travaille en unités SI.
 
+/// Vitesse de la lumière dans le vide [m/s], exacte par définition du mètre.
+pub const VITESSE_LUMIERE: f64 = 299_792_458.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Dimension {
     SansDimension,

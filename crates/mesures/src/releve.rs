@@ -29,6 +29,12 @@ impl Default for Empreinte {
 }
 
 impl Empreinte {
+    /// Empreinte d'une suite d'octets, sans nom ni longueur de champ : celle d'un fichier entier.
+    pub fn brute(octets: &[u8]) -> Self {
+        let mut e = Self::default();
+        e.avaler(octets);
+        e
+    }
     pub fn valeur(self) -> u128 {
         self.0
     }
@@ -87,11 +93,7 @@ mod essais {
     /// Vecteurs publiés de FNV-1a sur 128 bits.
     #[test]
     fn vecteurs_fnv() {
-        let e = |t: &str| {
-            let mut e = Empreinte::default();
-            e.avaler(t.as_bytes());
-            e.to_string()
-        };
+        let e = |t: &str| Empreinte::brute(t.as_bytes()).to_string();
         assert_eq!(e(""), "6c62272e07bb014262b821756295c58d");
         assert_eq!(e("a"), "d228cb696f1a8caf78912b704e4a8964");
     }

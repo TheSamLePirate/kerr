@@ -26,7 +26,7 @@ const AUTORISEES: &[(&str, &[&str])] = &[
         ],
     ),
     ("kerr-sonde", &["kerr-rendu"]),
-    ("kerr-controle", &[]),
+    ("kerr-controle", &["kerr-mesures"]),
 ];
 
 pub fn verifier(racine: &Path) -> Resultat {

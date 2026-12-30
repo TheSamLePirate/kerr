@@ -18,6 +18,7 @@ lancer clippy cargo clippy -q --locked --workspace --all-targets --target-dir ta
 # Construit à part : `cargo test` remplace le même exécutable pendant qu'il sert.
 cargo build -q --locked -p kerr-controle --target-dir target/controle || exit 1
 lancer frontieres target/controle/debug/kerr-controle frontieres
+lancer origines target/controle/debug/kerr-controle origines
 if [ "${1:-}" = tout ]; then
   lancer essais-x86_64 cargo test -q --locked --workspace --target x86_64-apple-darwin --target-dir target/x86
   lancer construction-windows cargo build -q --locked --workspace --target x86_64-pc-windows-gnu --target-dir target/win

@@ -1,0 +1,2 @@
+chemin	nature	source	licence	recette	empreinte
+ephemerides/de440-1972-2149.keph	éphéméride	NASA/JPL, DE440, https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp	Domaine public (NASA/JPL), citer Park et al. 2021	fabrique/ephemerides.py	db9a87ad38680c4805f0ff96cbd0b3ae

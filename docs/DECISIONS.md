@@ -30,7 +30,7 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-013 · Licence GPL 2.0 ou ultérieure.** Sam m'a laissé le choix. L'A320 et le H145 de FlightGear sont sous GPL v2, et le jeu actuel en a porté des systèmes entiers (`src/a320/systems/nasal`). Reprendre ces systèmes sous une licence plus permissive n'est pas possible. « Ou ultérieure » garde la porte ouverte aux éléments GPL v3. Le code écrit pour Kerr reste celui de Sam, qui peut le proposer aussi sous une autre licence. Ceci est une lecture des licences, pas un avis juridique.
 
-**D-014 · Règle d'entrée d'une ressource.** Rien n'entre au dépôt sans auteur, source, licence et recette écrits dans `ressources/ORIGINES.tsv`. Conséquences :
+**D-014 · Règle d'entrée d'une ressource.** Rien n'entre au dépôt sans auteur, source, licence et recette écrits dans `contenu/ORIGINES.tsv`, contrôlé à chaque vérification. Conséquences :
 
 | Ressource | Décision |
 |---|---|
@@ -43,11 +43,16 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-016 · Une épreuve graphique prouve aussi qu'elle voit.** Chaque épreuve est jouée saine, puis avec un défaut injecté qu'elle doit refuser. Faute d'adaptateur, la sonde rend un code à part, ni succès ni échec.
 
+**D-017 · Pas de PC Windows.** Décision de Sam, 30 décembre 2026 : « Je n'ai pas de PC windows, on s'en passera. » Windows x64 reste une cible, compilée et essayée par la CI avec le rendu logiciel de Microsoft. Le premier relevé D3D12 matériel prévu par J03 est retiré de ses critères. Aucune performance ni compatibilité avec un pilote réel n'est annoncée sous Windows tant que personne ne l'a essayé.
+
+**D-018 · Éphéméride DE440 extraite, de 1972 à 2149.** 4,2 Mo de coefficients entiers : Soleil, planètes, Terre et Lune. Hors de ces dates, le monde refuse. Écart au noyau complet : moins de 30 cm pour le Soleil, la Terre et la Lune.
+
+**D-019 · La Terre tourne selon les mesures de l'IERS.** Précession IAU 2006, nutation 2000B, UT1 et pôle mesurés tous les dix jours jusqu'au 25 novembre 2026. Ensuite la dernière valeur est prolongée et la rotation se déclare `Prolongee`. Prendre UT1 égal à UTC aurait décalé le sol de 420 m au plus, avec un saut de 465 m à chaque seconde intercalaire.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |
 |---|---|---|
-| PC Windows minimal : GPU intégré AMD ou Intel, mémoire, cible | Aucun | J03, premier essai matériel |
 | Jeu complet dans le navigateur, ou seulement Crew ? | Crew web, jeu natif | Hôtes de J04 |
 | Budgets de Q02 et taux d'images manquées toléré | Valeurs proposées par le plan | J03 |
 | Dates avant 1972, Apollo comprise : quel modèle de temps ? | Refusées avec un motif | J03 |

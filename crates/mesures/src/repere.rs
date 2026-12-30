@@ -70,12 +70,76 @@ impl Mul<f64> for Vec3 {
     }
 }
 
+/// Matrice de rotation, par lignes : les axes du repère d'arrivée exprimés dans celui de départ.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Matrice3(pub [Vec3; 3]);
+
+impl Matrice3 {
+    pub const IDENTITE: Self = Self([
+        Vec3::new(1.0, 0.0, 0.0),
+        Vec3::new(0.0, 1.0, 0.0),
+        Vec3::new(0.0, 0.0, 1.0),
+    ]);
+
+    /// Rotation des axes de l'angle `a` [rad] autour de x (convention R1 de l'astronomie).
+    pub fn autour_x(a: f64) -> Self {
+        let (s, c) = (math::sin(a), math::cos(a));
+        Self([
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(0.0, c, s),
+            Vec3::new(0.0, -s, c),
+        ])
+    }
+    /// Rotation des axes autour de y (R2).
+    pub fn autour_y(a: f64) -> Self {
+        let (s, c) = (math::sin(a), math::cos(a));
+        Self([
+            Vec3::new(c, 0.0, -s),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(s, 0.0, c),
+        ])
+    }
+    /// Rotation des axes autour de z (R3).
+    pub fn autour_z(a: f64) -> Self {
+        let (s, c) = (math::sin(a), math::cos(a));
+        Self([
+            Vec3::new(c, s, 0.0),
+            Vec3::new(-s, c, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        ])
+    }
+    pub fn appliquer(&self, v: Vec3) -> Vec3 {
+        Vec3::new(
+            self.0[0].scalaire(v),
+            self.0[1].scalaire(v),
+            self.0[2].scalaire(v),
+        )
+    }
+    /// Pour une rotation, l'inverse.
+    pub fn transposee(&self) -> Self {
+        let [a, b, c] = self.0;
+        Self([
+            Vec3::new(a.x, b.x, c.x),
+            Vec3::new(a.y, b.y, c.y),
+            Vec3::new(a.z, b.z, c.z),
+        ])
+    }
+    /// `self` après `premiere`.
+    pub fn apres(&self, premiere: &Self) -> Self {
+        let t = premiere.transposee();
+        Self(self.0.map(|l| t.appliquer(l)))
+    }
+}
+
 /// Centré sur un corps et tournant avec lui : x vers le méridien origine, z vers le pôle nord.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CorpsFixe;
 /// Centré sur un corps, axes inertiels J2000.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Inertiel;
+/// Centré sur le barycentre du système solaire, axes inertiels J2000 (ICRF).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Barycentrique;
 /// Tangent à un lieu : x vers l'est, y vers le nord, z vers le haut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EstNordHaut;

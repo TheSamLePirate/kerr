@@ -292,6 +292,9 @@ dependencies = [
 [[package]]
 name = "kerr-controle"
 version = "0.0.1"
+dependencies = [
+ "kerr-mesures",
+]
 
 [[package]]
 name = "kerr-hote"

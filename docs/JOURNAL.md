@@ -2,6 +2,17 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-30 · J03 · Positions et orientations des astres
+
+- **Contribution.** `kerr-monde` lit un extrait de DE440 et oriente Terre, Lune et Soleil. Une vue tient compte du trajet de la lumière et de l'aberration. Provenance de chaque contenu contrôlée par `kerr-controle origines`.
+- **Preuve.** `crates/monde/tests/astres.rs`, contre des tables écrites par SPICE et ERFA : 907 états, 816 vues, 608 orientations. Témoins vus : Terre au barycentre, trajet oublié, UT1 confondu avec TT, pôle oublié, fichier altéré.
+- **Écarts.** Position sous 30 cm. Terre à 2 ms d'arc du modèle complet, plus 3,3 ms d'horloge au pire entre deux mesures, soit 1,6 m à l'équateur.
+- **Limites.** Lune selon le modèle de l'IAU, à environ 150 m des axes exacts. Après novembre 2026, l'heure de rotation de la Terre est prolongée.
+
+## 2026-12-30 · Projet · Campagne de mutations
+
+- [Deuxième campagne](https://github.com/TheSamLePirate/kerr/actions/runs/52844575572) sur mesures, monde, session, services, simulation et hôte : 1 347 mutants vus, 14 délais dépassés, 103 survivants, soit 93 %. L'objectif est de 90 %. Les survivants examinés sont surtout équivalents dans le solveur képlérien et la géodésie. Une part de ceux de la session reste à examiner.
+
 ## 2026-12-30 · J02 · Adaptateurs graphiques minimaux
 
 - **Contribution.** `kerr-rendu` ouvre le périphérique et décrit ce qui tourne vraiment. `kerr-sonde` joue cinq scènes au résultat connu (occultation, calcul indirect, texture, profondeur sur dix décades, 4 096 rayons sur la Terre), puis un shader invalide et une perte de périphérique.

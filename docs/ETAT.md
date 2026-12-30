@@ -36,7 +36,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Opération externe : résultat inconnu, réconciliation, coût réservé | Fait |
 | Files de travail par classe, quotas, vieillissement | Fait, sans fils d'exécution |
 | Sauvegarde versionnée et réouverture | Fait, sans écriture sur disque |
-| Campagne de mutations complète | À lire sur la CI |
+| Campagne de mutations | 93 % des mutants vus, [CI](https://github.com/TheSamLePirate/kerr/actions/runs/52844575572) |
 
 **Critère de sortie, partie sans écran.** Deux sessions entrelacées à 60 et 144 Hz jouent la même partie, avec refus, annulation, pause, coupure et changement de date. Leur état final et celui de la relecture sont identiques au bit près sur macOS ARM, macOS x86-64, Linux x64 et **Windows x64 MSVC**. La partie fermée puis rouverte reprend au même point. Un ordre altéré de 1 µm/s est détecté.
 
@@ -52,7 +52,20 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Écriture atomique sur disque, coupures simulées | Fait |
 | Adaptateur Metal, M1 Max | Sept épreuves sur sept |
 | Adaptateur Direct3D 12 logiciel, Microsoft Basic Render Driver | Sept épreuves sur sept, [CI](https://github.com/TheSamLePirate/kerr/actions/runs/52844575789) |
-| Direct3D 12 sur un vrai GPU | Non essayé : aucun PC disponible |
+| Direct3D 12 sur un vrai GPU | Retiré des critères, aucun PC disponible (D-017) |
+
+## J03 · Première scène autonome — en cours
+
+| Lot | État |
+|---|---|
+| Éphémérides, orientation de la Terre et de la Lune, trajet de la lumière, aberration | Fait, conforme à SPICE et ERFA |
+| Paquet de scène, seconde scène par les données seules | À faire |
+| Vue : cible, orbite, transitions, sauvegarde | À faire |
+| Rendu : Terre, air, nuages, Lune, Soleil, étoiles, éclipses, exposition | À faire |
+| Fenêtre, présentation et latence réelles | À faire |
+| Commandes et affichage minimal | À faire |
+| Autonomie : fichiers, requêtes, cent changements de scène, mémoire | À faire |
+| Relevés sur M1 Max, puis revue indépendante | À faire |
 
 ## Limites connues
 
@@ -64,11 +77,9 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 
 ## Ce qui manque pour clore J01
 
-1. Lire la campagne de mutations et combler les trous, objectif 90 % des mutants pertinents.
-2. La clôture de J00, dont J01 dépend selon le plan : parcours du jeu lancé et décisions de Sam.
+1. La clôture de J00, dont J01 dépend selon le plan : parcours du jeu lancé et décisions de Sam.
 
 ## Suite proposée
 
-1. J03, première scène autonome : Terre, Lune, Soleil, date, sélection, orbite, caméra, sauvegarde et retour. Elle apporte la première fenêtre, donc la première présentation mesurée.
+1. Finir J03.
 2. J00 en parallèle : confronter les menus vivants du jeu au registre.
-3. Un accès à un PC Windows réel, que le plan demande dès J03.

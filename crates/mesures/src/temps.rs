@@ -105,6 +105,11 @@ echelle!(
     "TDB"
 );
 echelle!(
+    /// Temps universel : l'angle de rotation de la Terre. Irrégulier, connu par la mesure seulement.
+    Ut1,
+    "UT1"
+);
+echelle!(
     /// Temps accepté d'une session, compté depuis son ouverture.
     Simulation,
     "SIM"

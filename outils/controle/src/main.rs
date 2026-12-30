@@ -4,10 +4,12 @@
 //!     kerr-controle verifier [--jeu <dépôt>]      registre cohérent, et conforme au jeu gelé
 //!     kerr-controle sortie-j00                    échoue tant qu'une entrée n'a pas de décision approuvée
 //!     kerr-controle frontieres                    dépendances entre paquets autorisées
+//!     kerr-controle origines                      provenance de chaque fichier de contenu/
 
 mod frontieres;
 mod importer;
 mod jeu;
+mod origines;
 mod registre;
 
 use std::path::Path;
@@ -26,8 +28,9 @@ fn main() -> ExitCode {
         ["verifier", "--jeu", depot] => registre::verifier(racine, Some(Path::new(depot))),
         ["sortie-j00"] => registre::sortie_j00(racine),
         ["frontieres"] => frontieres::verifier(racine),
+        ["origines"] => origines::verifier(racine),
         _ => Err(vec![
-            "usage : importer <plan> | verifier [--jeu <dépôt>] | sortie-j00 | frontieres".into(),
+            "usage : importer <plan> | verifier [--jeu <dépôt>] | sortie-j00 | frontieres | origines".into(),
         ]),
     };
     match resultat {
