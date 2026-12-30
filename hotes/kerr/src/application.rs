@@ -551,6 +551,12 @@ impl Application {
                     return;
                 }
                 Etape::Note(n) => println!("{n}"),
+                Etape::Bilan(n) => {
+                    if let Some(m) = &mut self.mesures {
+                        println!("[{n}]\n{}", m.rapport());
+                        m.oublier();
+                    }
+                }
                 Etape::Mesurer => {
                     if let Some(m) = &mut self.mesures {
                         m.oublier();

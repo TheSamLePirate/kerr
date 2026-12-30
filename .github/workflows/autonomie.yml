@@ -31,8 +31,8 @@ jobs:
       - run: cargo run -q --locked -p kerr-controle -- paquet terre-lune target/release/kerr.exe ../paquet
       - name: Parcours et changements de scène, dépôt mis à l'écart
         run: |
-          mkdir -p ../essai/parties
-          cat > ../essai/parcours.txt <<FIN
+          mkdir -p essai/parties
+          cat > essai/parcours.txt <<FIN
           0.5 date 2026-08-12T17:46:00Z
           1 aller kerr:lune
           6 viser kerr:terre
@@ -44,12 +44,12 @@ jobs:
           22 quitter
           FIN
           mv contenu contenu-ecarte
-          cd ../essai
-          ../paquet/kerr.exe terre-lune finesse=basse taille=640x360 sauvegardes=parties parcours=parcours.txt
+          cd essai
+          ../../paquet/kerr.exe terre-lune finesse=basse taille=640x360 sauvegardes=parties parcours=parcours.txt
           test -s retour.png && test -s parties/partie.kerr
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: autonomie-windows
-          path: ../essai
+          path: essai
           if-no-files-found: ignore

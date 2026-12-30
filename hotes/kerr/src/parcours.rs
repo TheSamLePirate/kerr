@@ -12,6 +12,8 @@ pub enum Etape {
     Ouvrir,
     /// Charge une scène par son nom, même si elle partage tout avec la précédente.
     Scene(String),
+    /// Écrit les mesures depuis le dernier bilan, sous ce nom, puis les oublie.
+    Bilan(String),
     /// Oublie les mesures faites jusque-là.
     Mesurer,
     Note(String),
@@ -43,6 +45,7 @@ pub fn lire(texte: &str) -> Result<Vec<(f64, Etape)>, String> {
             ("ecran", f) if !f.is_empty() => Etape::Ecran(f.into()),
             ("scene", s) if !s.is_empty() => Etape::Scene(s.into()),
             ("endurance", n) => Etape::Endurance(n.parse().map_err(|_| faute())?),
+            ("bilan", n) if !n.is_empty() => Etape::Bilan(n.into()),
             ("note", n) => Etape::Note(n.into()),
             ("sauver", "") => Etape::Sauver,
             ("ouvrir", "") => Etape::Ouvrir,

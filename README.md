@@ -3,8 +3,15 @@
 Simulation native en Rust, de l'orbite au sol. Mac Apple Silicon et Windows x64. Refonte de
 [Black Hole GPU](https://github.com/TheSamLePirate/black-hole-gpu), qui sert de référence et n'est jamais modifié d'ici. Le plan vit à côté, dans `../analyse-refonte-kerr`.
 
-**État au 30 décembre 2026.** J00 ouvert, J01 et J02 écrits, J03 en cours. Aucun jalon clos. Première scène jouable : Terre, Lune et Soleil.
+**État au 31 décembre 2026.** J00 ouvert, J01 et J02 écrits, J03 en cours. Aucun jalon clos. Première scène jouable : Terre, Lune et Soleil.
 Détail et suite : [docs/ETAT.md](docs/ETAT.md).
+
+| | |
+|---|---|
+| ![Lune, région de Tycho](docs/images/tycho.jpg) | ![Vallée de Schröter](docs/images/schroter.jpg) |
+| ![Europe de nuit](docs/images/europe-nuit.jpg) | ![Terre](docs/images/terre.jpg) |
+
+Images du moteur. Données NASA : LRO, Blue Marble, Black Marble.
 
 | Paquet | Rôle |
 |---|---|
