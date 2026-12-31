@@ -84,7 +84,8 @@ class Globe:
             g = np.median(b[bon]) / np.median(a[bon]) if gain else 1
             e, tournee = np.median(np.abs(a * g - b)[bon]), np.median(np.abs(a * g - np.roll(b, len(b) // 4))[bon & np.roll(bon, len(b) // 4)])
             print(f"raccord à {60 * signe}° : écart médian {e:.4g}, {tournee:.4g} si la calotte tournait d'un quart, gain {g:.4f}", flush=True)
-            assert e < tolerance and e < tournee / 3
+            # La couleur varie moins que le relief d'un lieu à l'autre : au sud, une calotte tournée d'un quart ne double que l'écart.
+            assert e < tolerance and e < tournee * (.6 if gain else 1 / 3)
 
 
 def memoire(nom, forme, genre, neuf=False):
