@@ -54,7 +54,7 @@ pub struct Tache {
     genre: Genre,
 }
 
-/// Hauteur que rien ne dépasse sur Terre [m]. `EVEREST` dans `terre.wgsl`.
+/// Hauteur que rien ne dépasse sur Terre [m]. `EVEREST` dans `sol.wgsl`.
 const SOMMET_TERRE: f64 = 8900.0;
 
 #[derive(Clone, Debug)]

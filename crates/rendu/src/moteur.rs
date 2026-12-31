@@ -684,6 +684,7 @@ impl Moteur {
             AIR,
             include_str!("shaders/terre_liens.wgsl"),
             include_str!("shaders/terre.wgsl"),
+            include_str!("shaders/sol.wgsl"),
             include_str!("shaders/nuages.wgsl"),
         ];
         let m_terre = module(p, "terre", &sources_terre);
