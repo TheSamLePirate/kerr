@@ -78,7 +78,7 @@ fn cuire_air(@builtin(global_invocation_id) id: vec3u) {
     }
 }
 // Moyenne le long d'une tranche.
-const PRISES_AIR = 8;
+const PRISES_AIR = 4;
 fn nuages_sur_la_tranche(a: vec3f, d: vec3f, u: vec3f, ds: f32) -> vec2f {
     // `cote.w - 1` : part de cette ombre, nulle si elle est éteinte ou si la caméra est trop haute pour la voir.
     let part = vue_air.cote.w - 1.0;
@@ -87,7 +87,9 @@ fn nuages_sur_la_tranche(a: vec3f, d: vec3f, u: vec3f, ds: f32) -> vec2f {
     }
     // Ce qui compte est le chemin fait en travers des rayons : le long d'eux, l'ombre ne change pas.
     let travers = ds * sqrt(max(1.0 - dot(d, u) * dot(d, u), 0.0));
-    let n = clamp(i32(ceil(max(travers / (250.0 * corps.a.x), ds / (3000.0 * corps.a.x)))), 1, PRISES_AIR);
+    // Toujours autant de prises : d'une rangée du volume à l'autre, un nombre qui change dessinait des bandes dans les rayons.
+    // Une seule suffit dans une tranche mince, ou plus haut que tout ce qui fait de l'ombre.
+    let n = select(PRISES_AIR, 1, ds < 60.0 * corps.a.x || altitude(a + d * (0.5 * ds)) > max(ombrage.calcul.x, 5000.0));
     var somme = vec2f(0.0);
     for (var i = 0; i < n; i++) {
         somme += nuages_dans_l_air(a + d * (ds * (f32(i) + 0.5) / f32(n)), u, travers / f32(n), ds);

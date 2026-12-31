@@ -14,7 +14,7 @@ use crate::tables::octets;
 /// Mêmes nombres que dans `aerien_lire.wgsl`.
 const AZIMUTS: u32 = 128;
 const HAUTEURS: u32 = 96;
-const PROFONDEURS: u32 = 48;
+const PROFONDEURS: u32 = 96;
 /// Au-delà, en rayons, la planète est assez petite pour que chaque point fasse son propre trajet.
 const PLUS_LOIN: f64 = 3.0;
 /// Altitudes entre lesquelles l'ombre des nuages dans l'air s'efface, en rayons : 300 et 800 km pour la Terre.
