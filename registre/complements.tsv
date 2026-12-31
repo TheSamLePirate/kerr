@@ -16,3 +16,4 @@ KR-10	Debout sur la Lune, on traverse le sol ou on y voit un trou (corrigé)	ker
 KR-11	La caméra se pose à côté du sol inventé que dessine le GPU (corrigé)	kerr:docs/JOURNAL.md	
 KR-12	Une crête se découpe en marches d'escalier devant un autre sol ou devant les nuages (corrigé)	kerr:docs/JOURNAL.md	
 KR-13	Un rayon sur douze enjambe une nappe mince : le sol se voit au travers en une trame de points (corrigé)	kerr:docs/JOURNAL.md	
+KR-14	La Lune, à côté de la caméra, se calcule sur l'image entière : 100 ms perdues en tournant la tête (corrigé)	kerr:docs/JOURNAL.md	
