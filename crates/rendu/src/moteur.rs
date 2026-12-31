@@ -1960,7 +1960,8 @@ impl Moteur {
         let mut q = e.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
         q.set_pipeline(&self.compter);
         q.set_bind_group(0, &c.g_compter, &[]);
-        q.dispatch_workgroups(c.taille.0.div_ceil(16), c.taille.1.div_ceil(16), 1);
+        // Un point sur deux de chaque côté, par carrés de trente-deux : `mesure.wgsl`.
+        q.dispatch_workgroups(c.taille.0.div_ceil(64), c.taille.1.div_ceil(64), 1);
     }
 
     fn accommoder(&self, p: &Peripherique, e: &mut wgpu::CommandEncoder) {

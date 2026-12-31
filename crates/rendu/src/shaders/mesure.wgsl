@@ -37,21 +37,35 @@ const UNI = vec2f(0.35, 0.65);
 // Quelques points restés clairs dans un ciel noir ne font pas un paysage. Parts de l'image.
 const PAYSAGE = vec2f(0.02, 0.2);
 
+// Un groupe compte chez lui un carré de 64 points, puis ajoute son compte à celui de l'image : toute la carte écrivant dans les mêmes
+// casiers, cette mesure prenait une milliseconde.
+const COTE = 4u;
+var<workgroup> siens: array<atomic<u32>, 176>;
+
 @compute @workgroup_size(8, 8)
-fn compter(@builtin(global_invocation_id) id: vec3u) {
+fn compter(@builtin(workgroup_id) groupe: vec3u, @builtin(local_invocation_id) id: vec3u, @builtin(local_invocation_index) rang: u32) {
     let t = textureDimensions(scene);
-    let p = id.xy * 2u;
-    if any(p >= t) {
-        return;
+    for (var i = 0u; i < COTE * COTE; i++) {
+        let p = ((groupe.xy * 8u + id.xy) * COTE + vec2u(i % COTE, i / COTE)) * 2u;
+        if any(p >= t) {
+            continue;
+        }
+        let c = textureLoad(scene, p, 0).rgb;
+        let l = dot(c, vec3f(0.2126, 0.7152, 0.0722)) / etat.facteur;
+        if l > exp2(BAS) {
+            // Partagé entre les deux casiers voisins : un ciel presque uni qui passe de l'un à l'autre ne fait pas sauter l'exposition.
+            let x = clamp((log2(l) - BAS) * FIN - 0.5, 0.0, 174.0);
+            let part = u32(fract(x) * PARTS + 0.5);
+            atomicAdd(&siens[u32(x)], u32(PARTS) - part);
+            atomicAdd(&siens[u32(x) + 1u], part);
+        }
     }
-    let c = textureLoad(scene, p, 0).rgb;
-    let l = dot(c, vec3f(0.2126, 0.7152, 0.0722)) / etat.facteur;
-    if l > exp2(BAS) {
-        // Partagé entre les deux casiers voisins : un ciel presque uni qui passe de l'un à l'autre ne fait pas sauter l'exposition.
-        let x = clamp((log2(l) - BAS) * FIN - 0.5, 0.0, 174.0);
-        let part = u32(fract(x) * PARTS + 0.5);
-        atomicAdd(&casiers[u32(x)], u32(PARTS) - part);
-        atomicAdd(&casiers[u32(x) + 1u], part);
+    workgroupBarrier();
+    for (var k = rang; k < 176u; k += 64u) {
+        let n = atomicLoad(&siens[k]);
+        if n > 0u {
+            atomicAdd(&casiers[k], n);
+        }
     }
 }
 
