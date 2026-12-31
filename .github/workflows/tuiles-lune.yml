@@ -10,7 +10,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: tuiles-lune
+  group: tuiles-lune-${{ inputs.cartes }}
 
 jobs:
   fabriquer:
@@ -27,7 +27,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
       - uses: astral-sh/setup-uv@v6
-      - run: uv run --with numpy==2.4.0 --with pillow==12.1.0 --with imagecodecs --with tifffile contenu/fabrique/lune.py travail sortie ${{ matrix.carte }}
+      - run: uv run --with numpy==2.3.5 --with pillow==12.1.0 --with tifffile contenu/fabrique/lune.py travail sortie ${{ matrix.carte }}
       - name: Publier la préversion
         env:
           GH_TOKEN: ${{ github.token }}

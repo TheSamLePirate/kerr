@@ -85,23 +85,22 @@ def memoire(nom, forme, genre, neuf=False):
 
 
 def sources_relief():
-    import imagecodecs
+    # Les JPEG 2000 du même dossier ont une longueur de tuile fautive qu'OpenJPEG refuse.
     bande = memoire("bande.i16", (30720, 92160), np.int16, True)
-    for lat, y in (("0n_60n", 0), ("60s_00s", 15360)):
+    for lat, y in (("0n_60n", 0), ("60s_0s", 15360)):
         for lon, x in (("000_120", 0), ("120_240", 30720), ("240_360", 61440)):
-            f = prendre(f"{LOLA}/sldem2015/tiles/jp2/sldem2015_256_{lat}_{lon}.jp2")
-            im = imagecodecs.jpeg2k_decode(f.read_bytes())
-            assert im.shape == (15360, 30720), im.shape
-            im = im.astype(np.int16)
-            assert -20000 < im.min() < im.max() < 24000, (im.min(), im.max())
-            bande[y:y + 15360, x:x + 30720] = im
+            f = prendre(f"{LOLA}/sldem2015/tiles/float_img/sldem2015_256_{lat}_{lon}_float.img", 15360 * 30720 * 4)
+            v = np.memmap(f, "<f4", "r", shape=(15360, 30720))
+            # Kilomètres, rangés au demi-mètre comme les calottes.
+            for k in range(0, 15360, 1024):
+                b = np.asarray(v[k:k + 1024])
+                assert -10 < b.min() < b.max() < 12, (b.min(), b.max())
+                bande[y + k:y + k + 1024, x:x + 30720] = np.rint(b * 2000)
+            del v
             f.unlink()
     for p in "ns":
-        f = prendre(f"{LOLA}/lola_gdr/polar/jp2/ldem_60{p}_60m.jp2")
-        im = imagecodecs.jpeg2k_decode(f.read_bytes()).astype(np.int16)
-        assert im.shape == (31040, 31040), im.shape
-        memoire(f"calotte-{p}.i16", im.shape, np.int16, True)[:] = im
-        f.unlink()
+        f = prendre(f"{LOLA}/lola_gdr/polar/img/ldem_60{p}_60m.img", 31040 * 31040 * 2)
+        f.rename(TRAVAIL / f"calotte-{p}.i16")
 
 
 def ouvrir_relief():
