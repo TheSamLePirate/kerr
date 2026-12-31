@@ -1360,3 +1360,164 @@ fn une_pile_trop_petite_ne_relit_pas_sans_fin() {
         assert!((1..=6).contains(&lues), "{lues}");
     }
 }
+
+/// Période du motif au sol [m].
+const PERIODE: f64 = 48.0;
+
+/// Couleur d'un lieu de l'équateur, d'après ses mètres vers l'est et le nord. `None` : sol uni.
+fn motif(d: Vec3, origine: Option<f64>) -> [f64; 3] {
+    let Some(longitude) = origine else {
+        return [0.3; 3];
+    };
+    let r = 6_378_137.0;
+    // Loin de l'origine, le compte de périodes garde sa précision : en double, un nanomètre.
+    let (est, nord) = ((atan2(d.y, d.x) - longitude) * r, asin(d.z) * 6_335_439.0);
+    let onde = |x: f64| 0.3 + 0.15 * sin(x / PERIODE * core::f64::consts::TAU);
+    [onde(est), onde(nord), 0.3]
+}
+
+/// Lieu fin : trois tuiles sur trois autour d'un point, du niveau 4 à celui d'un mètre.
+fn table_de_lieu(d: Vec3) -> Arc<Table> {
+    let mut cles = Vec::new();
+    for niveau in 4..=14u8 {
+        let n = f64::from(1u32 << niveau);
+        // Face +x ou +y ou −x ou −y : la même convention que `direction_de_tuile`.
+        let (face, s, t) = if d.x.abs() > d.y.abs() {
+            let k = d.x.signum();
+            // Face +x : (1, −t, −s). Face −x : (−1, −t, s).
+            (u64::from(k < 0.0), -k * d.z / d.x.abs(), -d.y / d.x.abs())
+        } else {
+            let k = d.y.signum();
+            // Face +y : (s, 1, t). Face −y : (s, −1, −t).
+            (2 + u64::from(k < 0.0), d.x / d.y.abs(), k * d.z / d.y.abs())
+        };
+        let place = |v: f64| ((v + 1.0) * 0.5 * n) as i64;
+        for (l, c) in (-1..=1).flat_map(|l| (-1..=1).map(move |c| (l, c))) {
+            let (l, c) = (place(t) + l, place(s) + c);
+            if (0..n as i64).contains(&l) && (0..n as i64).contains(&c) {
+                cles.push(u64::from(niveau) << 40 | face << 36 | (l as u64) << 18 | c as u64);
+            }
+        }
+    }
+    cles.sort_unstable();
+    let mut o = b"KTUI".to_vec();
+    for m in [2, COTE as u32, MARGE as u32, 4, 11, cles.len() as u32, 0] {
+        o.extend(m.to_le_bytes());
+    }
+    let debut = (32 + 24 * cles.len()) as u64;
+    for (i, c) in cles.iter().enumerate() {
+        o.extend(c.to_le_bytes());
+        o.extend((debut + i as u64).to_le_bytes());
+        o.extend([1u32, 0].map(u32::to_le_bytes).as_flattened());
+    }
+    o.resize(o.len() + cles.len(), 0);
+    Arc::new(Table::lire("lieu", &o[..], o.len() as u64).unwrap())
+}
+
+fn tuile_de_motif(cle: Cle, origine: Option<f64>) -> Tuile {
+    let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+    let code = |l: f64| {
+        ((1.055 * kerr_mesures::math::exp(kerr_mesures::math::ln(l) / 2.4) - 0.055) * 255.0).round() as u8
+    };
+    let octets = (0..GRAND * GRAND)
+        .flat_map(|i| {
+            let [r, v, b] = motif(
+                direction_de_tuile(cle, place(i % GRAND), place(i / GRAND)),
+                origine,
+            )
+            .map(code);
+            [r, v, b, 255]
+        })
+        .collect();
+    let image = Image {
+        largeur: GRAND,
+        hauteur: GRAND,
+        canaux: Canaux::Rgba,
+        octets,
+    };
+    Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
+}
+
+/// Une tuile au mètre tombe à sa place, la caméra à mille mètres du sol. Le lieu passe par le maillage, la distance, puis la
+/// place exacte sous la caméra : une simple direction en simple précision tremblerait d'un demi-mètre.
+#[test]
+fn une_tuile_au_metre_est_a_sa_place() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let effets = b.moteur.effets;
+    b.moteur.effets = Effets {
+        nuages: false,
+        air: false,
+        reflets: false,
+        villes: false,
+        halo: false,
+        ..effets
+    };
+    let (mut pire, mut pire_decale) = (0f64, f64::INFINITY);
+    // Congo, Sumatra, Amazonie : de la terre sur l'équateur, où la verticale passe par le centre. Midi au Soleil.
+    for (longitude, heure) in [(20.0, 11), (101.0, 5), (-62.0, 16)] {
+        let lon = f64::to_radians(longitude);
+        let archives = Archives {
+            tables: [(
+                "fin/terre-jour.ktui".to_owned(),
+                table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0)),
+            )]
+            .into(),
+            pile: 128,
+        };
+        let mut lire = |origine: Option<f64>| {
+            let neuve = b
+                .moteur
+                .atelier()
+                .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+                .unwrap();
+            let vraie = std::mem::replace(&mut b.gpu, neuve);
+            let mut vues = Vec::new();
+            for pas in 0..6 {
+                let est = f64::from(pas) * 7.3;
+                let mut p = point("terre", "terre", (longitude, 0.0), 6_378_137.0 + 1000.0, 20.0);
+                p.longitude = Radians(lon + est / 6_378_137.0);
+                p.solidaire = true;
+                let c = b.cliche(&p, date(2026, 3, 21, heure, 0));
+                loop {
+                    let demandes = b.gpu.demander(&c, TAILLE);
+                    if demandes.is_empty() {
+                        break;
+                    }
+                    for d in demandes {
+                        b.gpu
+                            .poser(&b.p, d.carte, d.cle, Some(&tuile_de_motif(d.cle, origine)));
+                    }
+                }
+                let l = b.rendre(&c).0;
+                vues.push((est, l[(TAILLE.1 / 2 * TAILLE.0 + TAILLE.0 / 2) as usize]));
+            }
+            b.gpu = vraie;
+            vues
+        };
+        // Le même sol uni donne la lumière reçue : le rapport des deux ne garde que la couleur du lieu.
+        let uni = lire(None);
+        for (decale, pire) in [(0.0, &mut pire), (3.0, &mut pire_decale)] {
+            let mut ici = 0f64;
+            for ((est, vu), (_, plat)) in lire(Some(lon + decale / 6_378_137.0)).iter().zip(&uni) {
+                // Un point voisin du centre : au plus six dixièmes de mètre, selon la hauteur du sol.
+                let attendu = motif(
+                    Vec3::new(cos(lon + est / 6_378_137.0), sin(lon + est / 6_378_137.0), 0.0),
+                    Some(lon),
+                );
+                let ecart = |k: usize| (f64::from(vu[k] / plat[k]) - attendu[k] / 0.3).abs();
+                ici = ici.max(ecart(0)).max(ecart(1));
+            }
+            *pire = if decale > 0.0 {
+                pire.min(ici)
+            } else {
+                pire.max(ici)
+            };
+        }
+    }
+    b.moteur.effets = effets;
+    println!("écart de couleur {pire:.4}, décalé de trois mètres {pire_decale:.4}");
+    // Six centièmes par mètre : un point et demi au plus.
+    assert!(pire < 0.06, "{pire}");
+    assert!(pire_decale > 0.12, "{pire_decale}");
+}

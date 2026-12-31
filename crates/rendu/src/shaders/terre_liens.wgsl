@@ -10,17 +10,18 @@
 @group(1) @binding(9) var nuit: texture_cube<f32>;
 @group(1) @binding(10) var eau: texture_cube<f32>;
 @group(1) @binding(11) var relief: texture_2d<f32>;
-@group(1) @binding(12) var grille_jour: texture_2d_array<u32>;
+// Tuiles présentes : couleur, eau, relief. `tuiles.wgsl`.
+@group(1) @binding(12) var<storage, read> index_tuiles: array<Index, 3>;
 @group(1) @binding(13) var pile_jour: texture_2d_array<f32>;
-@group(1) @binding(14) var grille_eau: texture_2d_array<u32>;
+// Horizon vers le Soleil, dans les mêmes couches que `pile_relief`. `horizon.wgsl`.
+@group(1) @binding(14) var horizons: texture_2d_array<f32>;
 @group(1) @binding(15) var pile_eau: texture_2d_array<f32>;
 @group(1) @binding(16) var bruit: texture_3d<f32>;
 @group(1) @binding(17) var repete: sampler;
 @group(1) @binding(18) var matiere: texture_cube<f32>;
-@group(1) @binding(19) var grille_relief: texture_2d_array<u32>;
-@group(1) @binding(20) var pile_relief: texture_2d_array<f32>;
+@group(1) @binding(19) var pile_relief: texture_2d_array<f32>;
 // Plus haut sommet et plus basse base par région, voisines comprises.
-@group(1) @binding(21) var bornes: texture_cube<f32>;
-@group(1) @binding(22) var net: sampler;
+@group(1) @binding(20) var bornes: texture_cube<f32>;
+@group(1) @binding(21) var net: sampler;
 // Plus haut sol par région, voisines comprises.
-@group(1) @binding(23) var sommets: texture_cube<f32>;
+@group(1) @binding(22) var sommets: texture_cube<f32>;

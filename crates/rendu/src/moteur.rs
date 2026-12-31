@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use kerr_contenu::scene::{Apparence, Atmosphere, Scene, dossiers_nuages, faces};
 use kerr_contenu::texture::Codage;
-use kerr_contenu::tuiles::{Cle, Nature, Table, Tuile};
+use kerr_contenu::tuiles::{Cle, NIVEAUX, Nature, Table, Tuile};
 use kerr_mesures::math::{asin, exp};
 use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::{Cliche, CorpsVu};
@@ -21,8 +21,10 @@ use crate::geometrie::{Projection, Rayons, Reprojection};
 use crate::lueur::Lueur;
 use crate::peripherique::{ErreurGpu, Peripherique};
 use crate::photometrie::{self, ALBEDO_TERRE};
+use crate::regard::{Altitudes, SousCamera};
 use crate::tables::{AIR, Tables, lisse, octets};
-use crate::tuiles::{DemandeTuile, Fines, absentes};
+use crate::terrain::{self, Cuisson, Terrain};
+use crate::tuiles::{Archive, DemandeTuile, Fines, index_vide, pile_absente, sans_horizons};
 
 const UNITE_ASTRONOMIQUE: f64 = 149_597_870_700.0;
 const LUMIERE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -51,6 +53,8 @@ const DEPART: f32 = 5.0e-5;
 const TAILLE_ETOILE: usize = 48;
 /// Points ajoutés aux étoiles : planètes hors de la scène, puis corps de la scène trop petits pour un disque.
 const PLANETES_MAX: usize = 16;
+/// Niveau du relief quand seule la carte de base est là : elle vaut des tuiles de ce niveau.
+const PREMIER_NIVEAU_FIN: u8 = 4;
 /// Rayon à l'image [points] où un corps cesse d'être un point, et où il n'est plus qu'un disque.
 const DISQUE: (f64, f64) = (2.0, 4.0);
 
@@ -73,11 +77,11 @@ pub(crate) enum Lien {
     Pile,
     /// Image en trois dimensions.
     Volume,
-    /// Grille d'entiers qui désigne les tuiles.
-    Grille,
     Filtre,
     /// Volume écrit par un calcul.
     Ecriture,
+    /// Image à plusieurs prises par point, lue prise par prise.
+    Prises,
 }
 
 pub(crate) fn disposition(
@@ -120,12 +124,12 @@ pub(crate) fn disposition_depuis(
                 Lien::Cube => texture(wgpu::TextureViewDimension::Cube),
                 Lien::Pile => texture(wgpu::TextureViewDimension::D2Array),
                 Lien::Volume => texture(wgpu::TextureViewDimension::D3),
-                Lien::Grille => wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Uint,
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
                 Lien::Filtre => wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                Lien::Prises => wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: true,
+                },
                 Lien::Ecriture => wgpu::BindingType::StorageTexture {
                     access: wgpu::StorageTextureAccess::WriteOnly,
                     format: wgpu::TextureFormat::Rgba8Unorm,
@@ -189,19 +193,19 @@ fn melange((sc, dc): Facteurs, (sa, da): Facteurs) -> wgpu::BlendState {
     }
 }
 
-struct Dessin<'a> {
-    module: &'a wgpu::ShaderModule,
-    sommets: &'a str,
-    points: &'a str,
-    dispositions: &'a [&'a wgpu::BindGroupLayout],
-    format: wgpu::TextureFormat,
-    melange: Option<wgpu::BlendState>,
-    bande: bool,
+pub(crate) struct Dessin<'a> {
+    pub module: &'a wgpu::ShaderModule,
+    pub sommets: &'a str,
+    pub points: &'a str,
+    pub dispositions: &'a [&'a wgpu::BindGroupLayout],
+    pub format: wgpu::TextureFormat,
+    pub melange: Option<wgpu::BlendState>,
+    pub bande: bool,
     /// Images écrites à la fois, toutes du même format.
-    cibles: usize,
+    pub cibles: usize,
 }
 
-fn programme(p: &Peripherique, d: &Dessin<'_>) -> wgpu::RenderPipeline {
+pub(crate) fn programme(p: &Peripherique, d: &Dessin<'_>) -> wgpu::RenderPipeline {
     let dispositions: Vec<_> = d.dispositions.iter().map(|l| Some(*l)).collect();
     let layout = p.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: None,
@@ -293,6 +297,7 @@ pub struct Atelier {
     d_etoile: wgpu::BindGroupLayout,
     d_roche: wgpu::BindGroupLayout,
     d_terre: wgpu::BindGroupLayout,
+    d_terrain: wgpu::BindGroupLayout,
     d_ciel: wgpu::BindGroupLayout,
     lisse: wgpu::Sampler,
     carte: wgpu::Sampler,
@@ -417,7 +422,8 @@ pub struct Moteur {
     reglage: wgpu::Buffer,
     image: wgpu::Buffer,
     r_sortie: wgpu::Buffer,
-    g_image: wgpu::BindGroup,
+    d_image: wgpu::BindGroupLayout,
+    terrain: Terrain,
     cible: Option<Cible>,
     chrono: Option<Chrono>,
 }
@@ -535,6 +541,12 @@ impl Chrono {
 /// Textures à la taille de l'image.
 struct Cible {
     taille: (u32, u32),
+    g_image: wgpu::BindGroup,
+    /// Distance au sol, plusieurs prises par point, et de quoi garder la plus proche.
+    sol: wgpu::TextureView,
+    profondeur: wgpu::TextureView,
+    /// Faux : aucun sol en triangles dans `sol`.
+    sol_present: bool,
     lumiere: wgpu::TextureView,
     /// Exposition appliquée à cette image. Celle du tampon d'état sert déjà à la suivante.
     appliquee: wgpu::Buffer,
@@ -580,6 +592,9 @@ struct CorpsGpu {
     genre: Genre,
     reglages: wgpu::Buffer,
     groupe: wgpu::BindGroup,
+    /// Ce que lit son sol en triangles, s'il en a un.
+    terrain: Option<wgpu::BindGroup>,
+    altitudes: Altitudes,
     /// Rang de ses archives de tuiles dans la scène : couleur, eau, relief.
     fines: [Option<usize>; 3],
     /// Caméra et direction du Soleil dans son espace unité.
@@ -613,7 +628,7 @@ pub struct Demande<'a> {
     pub coupe: bool,
 }
 
-const RELATIF_CORPS: usize = 6 * 16 + 2 * 16 + 4 * 16 + 3 * 16 + 3 * 16;
+const RELATIF_CORPS: usize = 6 * 16 + 2 * 16 + 4 * 16 + 3 * 16 + 3 * 16 + 8 * 16;
 
 impl Moteur {
     pub fn new(p: &Peripherique, format: wgpu::TextureFormat) -> Result<Self, ErreurGpu> {
@@ -621,7 +636,7 @@ impl Moteur {
     }
 
     fn creer(p: &Peripherique, format: wgpu::TextureFormat) -> Self {
-        use Lien::{Cube, Filtre, Grille, Image, Pile, Stockage, Uniforme, Volume};
+        use Lien::{Cube, Filtre, Image, Pile, Prises, Stockage, Uniforme, Volume};
         use wgpu::BlendFactor as F;
         let constantes = include_str!("shaders/constantes.wgsl");
         let commun = include_str!("shaders/commun.wgsl");
@@ -631,15 +646,17 @@ impl Moteur {
         let relief = include_str!("shaders/relief.wgsl");
         let tout = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let points = wgpu::ShaderStages::FRAGMENT;
-        let d_image = disposition(p, "image", tout, &[Uniforme, Stockage]);
+        let d_image = disposition(p, "image", tout, &[Uniforme, Stockage, Prises]);
+        let d_terrain = terrain::disposition_corps(p);
+        let terrain = Terrain::new(p, &d_terrain, &[constantes, corps, cartes, tuiles, relief]);
         let d_etoile = disposition(p, "étoile", points, &[Uniforme]);
         let d_roche = disposition(
             p,
             "roche",
             points,
             &[
-                Uniforme, Filtre, Image, Image, Uniforme, Uniforme, Grille, Pile, Grille, Pile, Volume,
-                Filtre, Cube, Filtre,
+                Uniforme, Filtre, Image, Image, Uniforme, Uniforme, Stockage, Pile, Pile, Volume, Filtre,
+                Cube, Filtre,
             ],
         );
         let d_terre = disposition(
@@ -648,7 +665,7 @@ impl Moteur {
             points | wgpu::ShaderStages::COMPUTE,
             &[
                 Uniforme, Uniforme, Image, Image, Image, Filtre, Filtre, Cube, Cube, Cube, Cube, Image,
-                Grille, Pile, Grille, Pile, Volume, Filtre, Cube, Grille, Pile, Cube, Filtre, Cube,
+                Stockage, Pile, Pile, Pile, Volume, Filtre, Cube, Pile, Cube, Filtre, Cube,
             ],
         );
         let d_volume = disposition(p, "volume", points, &[Image, Image, Image, Volume, Uniforme]);
@@ -696,6 +713,7 @@ impl Moteur {
                 constantes,
                 commun,
                 corps,
+                tuiles,
                 AIR,
                 include_str!("shaders/terre_liens.wgsl"),
                 include_str!("shaders/cumul.wgsl"),
@@ -760,11 +778,6 @@ impl Moteur {
         let etat = p.tampon(
             &[DEPART.to_le_bytes(), [0; 4], [0; 4], [0; 4]].concat(),
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        );
-        let g_image = groupe(
-            p,
-            &d_image,
-            &[image.as_entire_binding(), etat.as_entire_binding()],
         );
         Self {
             etoile: corps(&m_etoile, "dessiner", &d_etoile, couvrir),
@@ -845,11 +858,13 @@ impl Moteur {
             reglage: vide(16, wgpu::BufferUsages::UNIFORM),
             r_sortie: vide(16, wgpu::BufferUsages::UNIFORM),
             image,
-            g_image,
+            d_image,
+            terrain,
             atelier: Arc::new(Atelier {
                 d_etoile,
                 d_roche,
                 d_terre,
+                d_terrain,
                 d_ciel,
                 lisse: lisse(p),
                 carte: p.device.create_sampler(&wgpu::SamplerDescriptor {
@@ -920,6 +935,26 @@ impl Moteur {
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
         let lumiere = texture(taille.0, taille.1);
+        let prises = |format, usage| {
+            p.device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("sol"),
+                    size: wgpu::Extent3d {
+                        width: taille.0,
+                        height: taille.1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: terrain::PRISES,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let sol = prises(terrain::DISTANCE, wgpu::TextureUsages::TEXTURE_BINDING);
         let halo: Vec<_> = (1..=NIVEAUX_HALO)
             .map(|n| texture(taille.0 >> n, taille.1 >> n))
             .collect();
@@ -928,6 +963,18 @@ impl Moteur {
         let filtre = || wgpu::BindingResource::Sampler(&self.atelier.lisse);
         let lit = |v: &wgpu::TextureView| groupe(p, &self.d_halo, &[image(v), filtre()]);
         self.cible = Some(Cible {
+            g_image: groupe(
+                p,
+                &self.d_image,
+                &[
+                    self.image.as_entire_binding(),
+                    self.etat.as_entire_binding(),
+                    image(&sol),
+                ],
+            ),
+            profondeur: prises(wgpu::TextureFormat::Depth32Float, wgpu::TextureUsages::empty()),
+            sol,
+            sol_present: true,
             g_compter: groupe(
                 p,
                 &self.compter.get_bind_group_layout(0),
@@ -1018,10 +1065,34 @@ impl Moteur {
         let taille = (d.taille.0.max(1), d.taille.1.max(1));
         self.preparer_cible(p, taille);
         let proj = Projection::new(d.cliche, taille.0, taille.1);
+        let lots = scene.preparer(p, d.cliche, &proj);
+        // Une tuile entre dans la grille avant sa cuisson, qui la relit, et le tout avant le premier dessin.
+        let mut cuissons = Vec::new();
+        for l in &lots {
+            let c = &scene.corps[l.corps];
+            let (Some(_), Some(f)) = (&c.terrain, c.fines[2].and_then(|f| scene.fines.get_mut(f))) else {
+                continue;
+            };
+            let tuiles: Vec<_> = f
+                .a_cuire(c.vue.1, d.coupe)
+                .into_iter()
+                .map(|(cle, couche)| Cuisson {
+                    cle,
+                    vues: (0..NIVEAUX as u32)
+                        .filter_map(|n| f.vue_horizon(couche, n))
+                        .collect(),
+                })
+                .collect();
+            cuissons.push((l.corps, tuiles));
+        }
         for f in &mut scene.fines {
             f.avancer(p, d.dt.as_secs_f32(), d.coupe);
         }
-        let lots = scene.preparer(p, d.cliche, &proj);
+        for (i, tuiles) in cuissons {
+            if let Some(corps) = &scene.corps[i].terrain {
+                self.terrain.cuire(p, corps, &tuiles);
+            }
+        }
         p.queue.write_buffer(
             &self.r_sortie,
             0,
@@ -1033,6 +1104,7 @@ impl Moteur {
             ]),
         );
 
+        let commence = self.sol(p, scene, &lots, d.cliche, &proj);
         // Le cache de lumière des nuages d'abord : entier après une coupe, sinon une tranche par image.
         let terre = lots
             .iter()
@@ -1077,15 +1149,19 @@ impl Moteur {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let cuit = cuisson.is_some();
         if let (Some(k), Some(c)) = (cuisson, terre) {
-            let marques = self.chrono.as_ref().map(|c| wgpu::ComputePassTimestampWrites {
-                query_set: &c.marques,
-                beginning_of_pass_write_index: Some(0),
-                end_of_pass_write_index: None,
-            });
+            let marques =
+                self.chrono
+                    .as_ref()
+                    .filter(|_| !commence)
+                    .map(|c| wgpu::ComputePassTimestampWrites {
+                        query_set: &c.marques,
+                        beginning_of_pass_write_index: Some(0),
+                        end_of_pass_write_index: None,
+                    });
             self.lueur.cuire(&mut e, &c.groupe, k, marques);
         }
-        let nuages = self.nuages(&mut e, scene, &lots, !cuit);
-        self.corps(&mut e, scene, &lots, !cuit && !nuages);
+        let nuages = self.nuages(&mut e, scene, &lots, !cuit && !commence);
+        self.corps(&mut e, scene, &lots, !cuit && !commence && !nuages);
         self.mesurer(p, &mut e);
         self.ciel(&mut e, scene);
         if let Some(c) = &self.cible {
@@ -1195,6 +1271,69 @@ impl Moteur {
         })
     }
 
+    /// Distance au sol, avant tout ce qui la lit : nuages, air, lumière. Rend vrai si le chronomètre est parti.
+    fn sol(
+        &mut self,
+        p: &Peripherique,
+        scene: &SceneGpu,
+        lots: &[Lot],
+        cliche: &Cliche,
+        proj: &Projection,
+    ) -> bool {
+        let lot = lots
+            .iter()
+            .rfind(|l| scene.corps[l.corps].terrain.is_some())
+            .filter(|_| self.effets.relief);
+        let parcelles = lot.map_or(0, |l| {
+            let c = &scene.corps[l.corps];
+            let dernier = c.fines[2]
+                .and_then(|f| scene.fines[f].present())
+                .unwrap_or(PREMIER_NIVEAU_FIN);
+            self.terrain
+                .preparer(p, &cliche.corps[l.corps], proj, &c.altitudes, dernier)
+        });
+        let Some(c) = &mut self.cible else { return false };
+        if parcelles == 0 && !c.sol_present {
+            return false;
+        }
+        c.sol_present = parcelles > 0;
+        let c = &*c;
+        let mut e = p
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        {
+            let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("sol en triangles"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &c.sol,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &c.profondeur,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: self.chrono.as_ref().and_then(|c| c.marques(0, true, false)),
+                ..Default::default()
+            });
+            if parcelles > 0
+                && let Some(corps) = lot.and_then(|l| scene.corps[l.corps].terrain.as_ref())
+            {
+                self.terrain.dessiner(&mut r, corps);
+            }
+        }
+        p.queue.submit([e.finish()]);
+        true
+    }
+
     /// Air et nuages à demi-définition, puis leur accumulation. Rend faux si rien n'est à faire.
     fn nuages(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu, lots: &[Lot], premier: bool) -> bool {
         let Some(c) = &self.cible else { return false };
@@ -1236,7 +1375,7 @@ impl Moteur {
             let x1 = borne((x + largeur).div_ceil(k) + 1, c.taille.0);
             let y1 = borne((y + hauteur).div_ceil(k) + 1, c.taille.1);
             r.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-            r.set_bind_group(0, &self.g_image, &[]);
+            r.set_bind_group(0, &c.g_image, &[]);
             r.set_bind_group(1, &scene.corps[l.corps].groupe, &[]);
             r.set_bind_group(2, self.lueur.lire(), &[]);
             r.set_pipeline(&self.nuager);
@@ -1248,7 +1387,7 @@ impl Moteur {
             ..Default::default()
         });
         r.set_scissor_rect(x, y, largeur, hauteur);
-        r.set_bind_group(0, &self.g_image, &[]);
+        r.set_bind_group(0, &c.g_image, &[]);
         r.set_bind_group(1, &scene.corps[l.corps].groupe, &[]);
         r.set_bind_group(2, &c.g_cumul[c.neuve], &[]);
         r.set_pipeline(&self.cumuler);
@@ -1266,7 +1405,7 @@ impl Moteur {
             a: 1.0,
         });
         let mut r = self.passe(e, 0, (premier, true), &c.lumiere, vide);
-        r.set_bind_group(0, &self.g_image, &[]);
+        r.set_bind_group(0, &c.g_image, &[]);
         r.set_bind_group(2, &c.g_volume[c.neuve][self.lueur.avant()], &[]);
         for l in lots {
             let c = &scene.corps[l.corps];
@@ -1313,7 +1452,7 @@ impl Moteur {
     fn ciel(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu) {
         let Some(c) = &self.cible else { return };
         let mut r = self.passe(e, 1, (true, true), &c.lumiere, wgpu::LoadOp::Load);
-        r.set_bind_group(0, &self.g_image, &[]);
+        r.set_bind_group(0, &c.g_image, &[]);
         r.set_bind_group(1, &scene.ciel, &[]);
         r.set_pipeline(&self.voie);
         r.draw(0..3, 0..1);
@@ -1455,24 +1594,26 @@ impl Atelier {
                 .collect::<Result<Vec<_>, _>>()
         };
         let mut fines: Vec<Fines> = Vec::new();
-        let mut ouvrir = |nom: &Option<String>, nature: Nature| {
-            let table = nom.as_ref().and_then(|n| Some((n, archives.tables.get(n)?)));
-            match table {
-                Some((n, t)) => {
-                    let f = Fines::new(p, n, nature, Arc::clone(t), archives.pile);
-                    let vues = (f.vue_grille.clone(), f.vue_pile.clone());
-                    fines.push(f);
-                    (vues, Some(fines.len() - 1))
+        let ouvrir =
+            |fines: &mut Vec<Fines>, noms: &[String], nature: Nature, place: (&wgpu::Buffer, usize)| {
+                let liste: Vec<Archive> = noms
+                    .iter()
+                    .filter_map(|n| Some((n.clone(), Arc::clone(archives.tables.get(n)?))))
+                    .collect();
+                if liste.is_empty() {
+                    return (pile_absente(p, nature), None);
                 }
-                None => {
-                    let (pile, grille) = absentes(p, nature);
-                    ((grille, pile), None)
-                }
-            }
-        };
+                let f = Fines::new(p, liste, nature, archives.pile, place);
+                let vue = f.vue_pile.clone();
+                fines.push(f);
+                (vue, Some(fines.len() - 1))
+            };
         let mut corps = Vec::new();
         for c in &scene.corps {
             let mut siennes = [None; 3];
+            let mut terrain = None;
+            let mut hauteurs_partout = terrain::RELIEF;
+            let index = index_vide(p);
             let reglages = p.tampon(&vec![0; RELATIF_CORPS], wgpu::BufferUsages::UNIFORM);
             let filtre = |s| wgpu::BindingResource::Sampler(s);
             let (genre, groupe) = match &c.apparence {
@@ -1493,8 +1634,13 @@ impl Atelier {
                     couleur_fine,
                     relief_fin,
                 } => {
-                    let (vues_couleur, a) = ouvrir(couleur_fine, Nature::Couleur(Codage::Lineaire));
-                    let (vues_relief, b) = ouvrir(relief_fin, Nature::Hauteurs);
+                    let (pile_couleur, a) = ouvrir(
+                        &mut fines,
+                        couleur_fine,
+                        Nature::Couleur(Codage::Lineaire),
+                        (&index, 0),
+                    );
+                    let (pile_relief, b) = ouvrir(&mut fines, relief_fin, Nature::Hauteurs, (&index, 2));
                     siennes = [a, None, b];
                     let Pret::Albedo(t, moyenne) = &*lire(couleur)? else {
                         return Err(absent(couleur));
@@ -1515,16 +1661,16 @@ impl Atelier {
                             image(&carte),
                             phases.as_entire_binding(),
                             penombre.as_entire_binding(),
-                            image(&vues_couleur.0),
-                            image(&vues_couleur.1),
-                            image(&vues_relief.0),
-                            image(&vues_relief.1),
+                            index.as_entire_binding(),
+                            image(&pile_couleur),
+                            image(&pile_relief),
                             image(&self.bruit),
                             filtre(&self.repete),
                             image(&sommets),
                             filtre(&self.net),
                         ],
                     );
+                    hauteurs_partout = (bornes.0.into(), f64::from(bornes.1) + 700.0);
                     let genre = Genre::Roche {
                         albedo: *albedo_geometrique,
                         facteur: albedo_geometrique / moyenne,
@@ -1547,10 +1693,16 @@ impl Atelier {
                     altitude_nuages,
                     atmosphere,
                 } => {
-                    let (vues_jour, a) = ouvrir(jour_fin, Nature::Couleur(Codage::Srgb));
-                    let (vues_eau, b) = ouvrir(eau_fine, Nature::Grandeur);
-                    let (vues_relief, c_relief) = ouvrir(relief_fin, Nature::Hauteurs);
+                    let (pile_jour, a) =
+                        ouvrir(&mut fines, jour_fin, Nature::Couleur(Codage::Srgb), (&index, 0));
+                    let (pile_eau, b) = ouvrir(&mut fines, eau_fine, Nature::Grandeur, (&index, 1));
+                    let (pile_relief, c_relief) =
+                        ouvrir(&mut fines, relief_fin, Nature::Hauteurs, (&index, 2));
                     siennes = [a, b, c_relief];
+                    let horizons = match c_relief.and_then(|i| fines.get_mut(i)) {
+                        Some(f) => f.avec_horizons(p),
+                        None => sans_horizons(p),
+                    };
                     let tables = Tables::calculer(p, atmosphere, c.figure.demi_grand_axe().0);
                     let [forme, matiere] = dossiers_nuages(nuages);
                     let cartes = [jour, &forme, nuit, eau, &matiere]
@@ -1579,20 +1731,32 @@ impl Atelier {
                             image(&cartes[2]),
                             image(&cartes[3]),
                             image(&carte),
-                            image(&vues_jour.0),
-                            image(&vues_jour.1),
-                            image(&vues_eau.0),
-                            image(&vues_eau.1),
+                            index.as_entire_binding(),
+                            image(&pile_jour),
+                            image(&horizons),
+                            image(&pile_eau),
                             image(&self.bruit),
                             filtre(&self.repete),
                             image(&cartes[4]),
-                            image(&vues_relief.0),
-                            image(&vues_relief.1),
+                            image(&pile_relief),
                             image(&bornes),
                             filtre(&self.net),
                             image(&sommets),
                         ],
                     );
+                    terrain = Some(groupe(
+                        p,
+                        &self.d_terrain,
+                        &[
+                            reglages.as_entire_binding(),
+                            filtre(&self.carte),
+                            image(&carte),
+                            index.as_entire_binding(),
+                            image(&pile_relief),
+                            image(&sommets),
+                            filtre(&self.net),
+                        ],
+                    ));
                     let genre = Genre::Terre {
                         atmosphere: **atmosphere,
                         nuages: *altitude_nuages,
@@ -1605,6 +1769,8 @@ impl Atelier {
                 genre,
                 reglages,
                 groupe,
+                terrain,
+                altitudes: Altitudes::new(hauteurs_partout),
                 fines: siennes,
                 vue: (Vec3::NUL, Vec3::NUL),
                 reprojection: Reprojection::default(),
@@ -1683,15 +1849,14 @@ impl SceneGpu {
         let mut demandes = Vec::new();
         for (i, corps) in self.corps.iter().enumerate().take(c.corps.len()) {
             let vu = &c.corps[i];
-            let relief = match corps.genre {
-                Genre::Roche { hauteurs, .. } => hauteurs.1.max(0.0),
-                _ => 9_000.0,
-            };
-            if proj.rectangle(vu.vers, vu.rayons.0 + relief).is_none() {
+            if proj
+                .rectangle(vu.vers, vu.rayons.0 + corps.altitudes.partout.1)
+                .is_none()
+            {
                 continue;
             }
             for f in corps.fines.into_iter().flatten() {
-                demandes.extend(self.fines[f].demander(vu, &proj, relief, self.image, f));
+                demandes.extend(self.fines[f].demander(vu, &proj, &corps.altitudes, self.image, f));
             }
         }
         demandes
@@ -1700,8 +1865,19 @@ impl SceneGpu {
     /// Range une tuile demandée. `None` : illisible.
     pub fn poser(&mut self, p: &Peripherique, carte: usize, cle: Cle, tuile: Option<&Tuile>) {
         let image = self.image;
-        if let Some(f) = self.fines.get_mut(carte) {
-            f.poser(p, cle, tuile, image);
+        let Some(f) = self.fines.get_mut(carte) else {
+            return;
+        };
+        let (posee, partie) = f.poser(p, cle, tuile, image);
+        if let Some(Tuile::Hauteurs(h)) = tuile
+            && let Some(c) = self.corps.iter_mut().find(|c| c.fines[2] == Some(carte))
+        {
+            if let Some(partie) = partie {
+                c.altitudes.oublier(partie);
+            }
+            if posee {
+                c.altitudes.noter(cle, h);
+            }
         }
     }
 
@@ -1939,6 +2115,8 @@ impl SceneGpu {
                 None => n.extend([1.0, 0.0, 0.0, 0.0]),
             }
         }
+        let camera = vu.axes.appliquer(-vu.vers);
+        n.extend(SousCamera::new(camera, vu.rayons).nombres(camera));
         debug_assert_eq!(n.len() * 4, RELATIF_CORPS);
         p.queue.write_buffer(&self.corps[i].reglages, 0, &octets(&n));
     }

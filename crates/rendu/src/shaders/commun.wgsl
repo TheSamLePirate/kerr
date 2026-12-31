@@ -27,6 +27,8 @@ struct Exposition {
 
 @group(0) @binding(0) var<uniform> image: Image;
 @group(0) @binding(1) var<storage, read> exposition: Exposition;
+// Distance de la caméra au sol en triangles, en espace unité. Zéro : pas de sol.
+@group(0) @binding(2) var sol_vu: texture_multisampled_2d<f32>;
 
 // Effets que le joueur allume ou éteint. Mêmes rangs que `Effets::bits`.
 const NUAGES = 1u;

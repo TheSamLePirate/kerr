@@ -11,15 +11,14 @@
 // Lumière réfractée par l'air du corps écran, selon la distance au centre de l'ombre en rayons apparents, de 0 à 1,5.
 @group(1) @binding(5) var<uniform> penombre: array<vec4f, 64>;
 
-@group(1) @binding(6) var grille_couleur: texture_2d_array<u32>;
+@group(1) @binding(6) var<storage, read> index_tuiles: array<Index, 3>;
 @group(1) @binding(7) var pile_couleur: texture_2d_array<f32>;
-@group(1) @binding(8) var grille_relief: texture_2d_array<u32>;
-@group(1) @binding(9) var pile_relief: texture_2d_array<f32>;
-@group(1) @binding(10) var bruit: texture_3d<f32>;
-@group(1) @binding(11) var repete: sampler;
+@group(1) @binding(8) var pile_relief: texture_2d_array<f32>;
+@group(1) @binding(9) var bruit: texture_3d<f32>;
+@group(1) @binding(10) var repete: sampler;
 // Plus haut sol par région, voisines comprises.
-@group(1) @binding(12) var sommets: texture_cube<f32>;
-@group(1) @binding(13) var net: sampler;
+@group(1) @binding(11) var sommets: texture_cube<f32>;
+@group(1) @binding(12) var net: sampler;
 
 // Petits cratères sous la finesse des données. Ils sont inventés, mais accrochés au lieu : le même sol revient au retour.
 //
@@ -231,7 +230,7 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let largeur = sqrt(length(e.x) * length(e.y));
     let uv = place_equirect(n);
     let large = textureSampleGrad(couleur, carte, uv, variation_equirect(n, e.x), variation_equirect(n, e.y)).rgb;
-    let detail = lire_fine(grille_couleur, pile_couleur, carte, n, e.x, e.y, corps.fines[0]);
+    let detail = lire_fine(0u, pile_couleur, carte, lieu_de(n), n, e.x, e.y, corps.fines[0]);
     let albedo = mix(large, detail.rgb, detail.a) * corps.a.w;
 
     let fine = maille_ici(n, largeur);

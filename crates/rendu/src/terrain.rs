@@ -1,0 +1,536 @@
+//! Sol de la Terre en triangles : quelles parcelles dessiner, et avec quelle finesse.
+//!
+//! Chaque face du cube se découpe en quatre, encore et encore, tant que ses mailles sont trop grandes à l'image. Une
+//! parcelle ne dépend que de la distance : elle glisse vers la forme du niveau plus large avant de lui céder la place, donc
+//! rien ne saute (Strugar, « Continuous Distance-Dependent Level of Detail », 2009). Le relief se lit dans les tuiles, sur
+//! le GPU. Ce fichier ne connaît que l'ellipsoïde.
+
+use kerr_contenu::tuiles::{Cle, NIVEAU_MAX};
+use kerr_mesures::repere::Vec3;
+use kerr_vue::cliche::CorpsVu;
+
+use crate::geometrie::Projection;
+use crate::moteur::{Dessin, Lien, disposition, groupe, module, programme};
+use crate::peripherique::Peripherique;
+use crate::regard::{Altitudes, Regard, SousCamera, direction, sur_l_ellipsoide};
+use crate::tables::octets;
+
+/// Mailles par côté de parcelle. Même nombre dans `terrain.wgsl`.
+const MAILLES: u32 = 32;
+/// Taille visée d'une maille à l'image [points].
+const MAILLE_VUE: f64 = 4.0;
+/// Portée d'un niveau, en côtés de parcelle. Plus court, deux voisines pourraient différer de deux niveaux.
+const RAPPORT_MIN: f64 = 6.0;
+/// Niveaux trop larges pour que seize points les décrivent.
+const PREMIER: u8 = 3;
+/// Une parcelle a seize mailles par tuile de relief et par point : ce niveau de plus suffit à montrer chaque point.
+const SOUS_LA_TUILE: u8 = 4;
+/// Relief le plus bas et le plus haut de la Terre [m]. La mer Morte et l'Everest.
+pub(crate) const RELIEF: (f64, f64) = (-450.0, 8_900.0);
+/// Le relief se dessine quand le plus haut sommet dépasse cette taille à l'image [points].
+const RELIEF_VISIBLE: f64 = 0.35;
+const PLAN_PROCHE: f64 = 0.5;
+const OCTETS: usize = 16 * 16;
+/// Prises par point d'image : les crêtes se dessinent sans escalier.
+pub(crate) const PRISES: u32 = 4;
+pub(crate) const DISTANCE: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Parcelle {
+    pub niveau: u8,
+    pub face: u8,
+    pub ligne: u32,
+    pub colonne: u32,
+    /// Ellipsoïde, depuis la caméra, dans les axes du corps [m].
+    points: [Vec3; 16],
+    portee: f64,
+}
+
+/// Côté d'une parcelle au milieu de sa face, là où il est le plus grand [m].
+fn cote(rayon: f64, niveau: u8) -> f64 {
+    2.0 * rayon / f64::from(1u32 << niveau)
+}
+
+struct Choix<'a> {
+    regard: &'a Regard,
+    altitudes: &'a Altitudes,
+    /// Portée d'un niveau, en côtés de parcelle.
+    rapport: f64,
+    reference: f64,
+    dernier: u8,
+    sortie: &'a mut Vec<Parcelle>,
+}
+
+impl Choix<'_> {
+    fn descendre(&mut self, niveau: u8, face: u8, ligne: u32, colonne: u32) {
+        let pas = 2.0 / f64::from(1u32 << niveau);
+        let mut points = [Vec3::NUL; 16];
+        let mut proche = f64::INFINITY;
+        for (k, p) in points.iter_mut().enumerate() {
+            let s = (f64::from(colonne) + (k % 4) as f64 / 3.0) * pas - 1.0;
+            let t = (f64::from(ligne) + (k / 4) as f64 / 3.0) * pas - 1.0;
+            let n = direction(face, s, t);
+            *p = sur_l_ellipsoide(self.regard.rayons, n) - self.regard.camera;
+            proche = proche.min((*p + n * self.reference).norme());
+        }
+        let c = cote(self.regard.rayons.0, niveau);
+        if niveau >= PREMIER
+            && self
+                .regard
+                .distance(&points, self.bornes(niveau, face, ligne, colonne))
+                .is_none()
+        {
+            return;
+        }
+        // Aucun lieu de la parcelle n'est à plus d'un quart de côté d'un des seize points.
+        let proche = proche - 0.25 * c;
+        if niveau < PREMIER || (niveau < self.dernier && proche < self.rapport * 0.5 * c) {
+            for k in 0..4 {
+                self.descendre(niveau + 1, face, ligne * 2 + k / 2, colonne * 2 + k % 2);
+            }
+            return;
+        }
+        // Le premier niveau n'a pas de plus large à rejoindre.
+        let portee = if niveau == PREMIER {
+            f64::from(f32::MAX)
+        } else {
+            self.rapport * c
+        };
+        self.sortie.push(Parcelle {
+            niveau,
+            face,
+            ligne,
+            colonne,
+            points,
+            portee,
+        });
+    }
+
+    fn bornes(&self, niveau: u8, face: u8, ligne: u32, colonne: u32) -> (f64, f64) {
+        // Plus fin que les tuiles : celles de la tuile qui la contient.
+        let k = niveau.saturating_sub(NIVEAU_MAX as u8);
+        self.altitudes.bornes(Cle {
+            niveau: niveau - k,
+            face,
+            ligne: (ligne >> k) as u16,
+            colonne: (colonne >> k) as u16,
+        })
+    }
+}
+
+/// Parcelles que cette image montre. Vide si le relief ne s'y verrait pas : la sphère suffit alors.
+///
+/// `reference` : hauteur du sol sous la caméra [m]. `dernier` : niveau le plus fin des tuiles de relief.
+pub(crate) fn choisir(
+    vu: &CorpsVu,
+    p: &Projection,
+    altitudes: &Altitudes,
+    dernier: u8,
+    sortie: &mut Vec<Parcelle>,
+) -> f64 {
+    sortie.clear();
+    let Some(regard) = Regard::new(vu, p) else {
+        return 0.0;
+    };
+    if altitudes.partout.1 * p.focale / regard.hauteur < RELIEF_VISIBLE {
+        return 0.0;
+    }
+    let reference = altitudes.sous(SousCamera::new(regard.camera, regard.rayons).verticale);
+    let mut c = Choix {
+        regard: &regard,
+        altitudes,
+        rapport: (p.focale / (f64::from(MAILLES) * MAILLE_VUE)).max(RAPPORT_MIN),
+        reference,
+        dernier: (dernier + SOUS_LA_TUILE).min(24),
+        sortie,
+    };
+    for face in 0..6 {
+        c.descendre(0, face, 0, 0);
+    }
+    reference
+}
+
+/// Programme et mémoire du maillage, communs à toutes les scènes.
+pub(crate) struct Terrain {
+    maillage: wgpu::RenderPipeline,
+    d_vue: wgpu::BindGroupLayout,
+    vue: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    liste: wgpu::Buffer,
+    groupe: wgpu::BindGroup,
+    parcelles: Vec<Parcelle>,
+    /// Horizons vers le Soleil, une tuile à la fois.
+    cuire: wgpu::RenderPipeline,
+    cuissons: wgpu::Buffer,
+    g_cuissons: wgpu::BindGroup,
+}
+
+/// Une tuile dont l'horizon est à refaire : sa place, et ses niveaux de réduction où écrire.
+pub(crate) struct Cuisson {
+    pub cle: Cle,
+    pub vues: Vec<wgpu::TextureView>,
+}
+/// Horizons cuits en un envoi, au plus.
+const CUISSONS_MAX: usize = 256;
+
+/// Ce que le maillage lit d'un corps : ses réglages, sa carte et ses tuiles de relief.
+pub(crate) fn disposition_corps(p: &Peripherique) -> wgpu::BindGroupLayout {
+    use Lien::{Cube, Filtre, Image, Pile, Stockage, Uniforme};
+    disposition(
+        p,
+        "terrain",
+        wgpu::ShaderStages::VERTEX_FRAGMENT,
+        &[Uniforme, Filtre, Image, Stockage, Pile, Cube, Filtre],
+    )
+}
+
+/// Côté d'une tuile de ce niveau, en tuiles du niveau 16.
+fn cote_en_lieux(niveau: u8) -> f64 {
+    65_536.0 / f64::from(1u32 << niveau)
+}
+/// Part du coin d'une parcelle plus fine que le niveau 16.
+fn reste(rang: u32, niveau: u8) -> f64 {
+    f64::from(rang) * cote_en_lieux(niveau) % 1.0
+}
+
+fn tampon(p: &Peripherique, nombre: usize) -> wgpu::Buffer {
+    p.tampon(&vec![0; nombre * OCTETS], wgpu::BufferUsages::STORAGE)
+}
+
+impl Terrain {
+    pub fn new(p: &Peripherique, d_corps: &wgpu::BindGroupLayout, commun: &[&str]) -> Self {
+        let d_vue = disposition(
+            p,
+            "vue du terrain",
+            wgpu::ShaderStages::VERTEX,
+            &[Lien::Uniforme, Lien::Stockage],
+        );
+        let commun = [&commun.concat(), include_str!("shaders/terrain_liens.wgsl")].concat();
+        let m = module(p, "terrain", &[&commun, include_str!("shaders/terrain.wgsl")]);
+        let layout = p.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&d_vue), Some(d_corps)],
+            immediate_size: 0,
+        });
+        let maillage = p.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("terrain"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &m,
+                entry_point: Some("poser"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                // Profondeur inversée : la précision suit la distance.
+                depth_compare: Some(wgpu::CompareFunction::Greater),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: PRISES,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &m,
+                entry_point: Some("distance_au_sol"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(DISTANCE.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let m_horizon = module(p, "horizon", &[&commun, include_str!("shaders/horizon.wgsl")]);
+        let d_cuissons = disposition(p, "cuissons", wgpu::ShaderStages::FRAGMENT, &[Lien::Stockage]);
+        let cuire = programme(
+            p,
+            &Dessin {
+                module: &m_horizon,
+                sommets: "couvrir_tuile",
+                points: "cuire_horizon",
+                dispositions: &[&d_cuissons, d_corps],
+                format: crate::tuiles::HORIZON,
+                melange: None,
+                bande: false,
+                cibles: 1,
+            },
+        );
+        let cuissons = p.tampon(&[0; 32 * CUISSONS_MAX], wgpu::BufferUsages::STORAGE);
+        let c = MAILLES + 1;
+        let indices: Vec<u8> = (0..MAILLES * MAILLES)
+            .flat_map(|i| {
+                let a = i / MAILLES * c + i % MAILLES;
+                [a, a + 1, a + c, a + 1, a + c + 1, a + c]
+            })
+            .flat_map(|i| (i as u16).to_le_bytes())
+            .collect();
+        let vue = p.tampon(&[0; 64], wgpu::BufferUsages::UNIFORM);
+        let liste = tampon(p, 512);
+        Self {
+            groupe: groupe(p, &d_vue, &[vue.as_entire_binding(), liste.as_entire_binding()]),
+            maillage,
+            d_vue,
+            vue,
+            indices: p.tampon(&indices, wgpu::BufferUsages::INDEX),
+            liste,
+            parcelles: Vec::new(),
+            g_cuissons: groupe(p, &d_cuissons, &[cuissons.as_entire_binding()]),
+            cuissons,
+            cuire,
+        }
+    }
+
+    /// Refait l'horizon de ces tuiles, à tous leurs niveaux de réduction.
+    pub fn cuire(&self, p: &Peripherique, corps: &wgpu::BindGroup, tuiles: &[Cuisson]) {
+        for lot in tuiles.chunks(CUISSONS_MAX) {
+            let places: Vec<f64> = lot
+                .iter()
+                .flat_map(|t| {
+                    let pas = 2.0 / f64::from(1u32 << t.cle.niveau);
+                    [
+                        t.cle.face.into(),
+                        f64::from(t.cle.colonne) * pas - 1.0,
+                        f64::from(t.cle.ligne) * pas - 1.0,
+                        pas,
+                        f64::from(t.cle.colonne) * cote_en_lieux(t.cle.niveau),
+                        f64::from(t.cle.ligne) * cote_en_lieux(t.cle.niveau),
+                        cote_en_lieux(t.cle.niveau),
+                        0.0,
+                    ]
+                })
+                .collect();
+            p.queue.write_buffer(&self.cuissons, 0, &octets(&places));
+            let mut e = p
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            for (k, t) in (0u32..).zip(lot) {
+                for vue in &t.vues {
+                    let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("horizon"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: vue,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        ..Default::default()
+                    });
+                    r.set_pipeline(&self.cuire);
+                    r.set_bind_group(0, &self.g_cuissons, &[]);
+                    r.set_bind_group(1, corps, &[]);
+                    r.draw(0..3, k..k + 1);
+                }
+            }
+            p.queue.submit([e.finish()]);
+        }
+    }
+
+    /// Choisit les parcelles de cette image et les envoie. Rend leur nombre.
+    pub fn preparer(
+        &mut self,
+        p: &Peripherique,
+        vu: &CorpsVu,
+        proj: &Projection,
+        altitudes: &Altitudes,
+        dernier: u8,
+    ) -> usize {
+        let reference = choisir(vu, proj, altitudes, dernier, &mut self.parcelles);
+        let n = self.parcelles.len();
+        if n == 0 {
+            return 0;
+        }
+        if n * OCTETS > self.liste.size() as usize {
+            self.liste = tampon(p, n.next_power_of_two());
+            self.groupe = groupe(
+                p,
+                &self.d_vue,
+                &[self.vue.as_entire_binding(), self.liste.as_entire_binding()],
+            );
+        }
+        let v = |v: Vec3, w: f64| [v.x, v.y, v.z, w];
+        let [droite, haut, arriere] = proj.axes.0.map(|a| vu.axes.appliquer(a));
+        let vue = [
+            v(droite, 2.0 * proj.focale / proj.largeur),
+            v(haut, 2.0 * proj.focale / proj.hauteur),
+            v(-arriere, PLAN_PROCHE),
+            [reference, 0.0, 0.0, 0.0],
+        ];
+        p.queue.write_buffer(&self.vue, 0, &octets(vue.as_flattened()));
+        let mut o = Vec::with_capacity(n * 64);
+        for q in &self.parcelles {
+            let pas = 2.0 / f64::from(1u32 << q.niveau);
+            let w = [
+                q.face.into(),
+                f64::from(q.colonne) * pas - 1.0,
+                f64::from(q.ligne) * pas - 1.0,
+                pas,
+                core::f64::consts::FRAC_PI_2 / f64::from(MAILLES << q.niveau),
+                q.portee,
+                (u64::from(q.colonne) << 16 >> q.niveau) as f64,
+                (u64::from(q.ligne) << 16 >> q.niveau) as f64,
+                reste(q.colonne, q.niveau),
+                reste(q.ligne, q.niveau),
+                cote_en_lieux(q.niveau),
+            ];
+            for (k, &x) in q.points.iter().enumerate() {
+                o.extend(v(x, w.get(k).copied().unwrap_or(0.0)));
+            }
+        }
+        p.queue.write_buffer(&self.liste, 0, &octets(&o));
+        n
+    }
+
+    pub fn dessiner(&self, r: &mut wgpu::RenderPass<'_>, corps: &wgpu::BindGroup) {
+        r.set_pipeline(&self.maillage);
+        r.set_bind_group(0, &self.groupe, &[]);
+        r.set_bind_group(1, corps, &[]);
+        r.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        r.draw_indexed(0..6 * MAILLES * MAILLES, 0, 0..self.parcelles.len() as u32);
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use kerr_mesures::repere::Matrice3;
+    use proptest::prelude::*;
+
+    const WGS84: (f64, f64) = (6_378_137.0, 6_356_752.314_245);
+
+    /// Caméra au-dessus d'un lieu, regard penché de `penche` depuis la verticale.
+    fn vue(lon: f64, lat: f64, h: f64, penche: f64, focale: f64) -> (CorpsVu, Projection) {
+        use kerr_mesures::math::{cos, sin};
+        let n = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+        let camera = sur_l_ellipsoide(WGS84, n) + n * h;
+        let est = Vec3::new(-sin(lon), cos(lon), 0.0);
+        let nord = n.vectoriel(est);
+        let avant = nord * sin(penche) - n * cos(penche);
+        let vu = CorpsVu {
+            vers: -camera,
+            axes: Matrice3::IDENTITE,
+            rayons: WGS84,
+            voisins: Vec::new(),
+        };
+        let p = Projection {
+            largeur: 1920.0,
+            hauteur: 1080.0,
+            focale,
+            axes: Matrice3([est, est.vectoriel(avant) * -1.0, -avant]),
+        };
+        (vu, p)
+    }
+    /// Sur un sol connu et plat : sans hauteurs, tout ce qui est proche pourrait être un sommet.
+    fn parcelles(vu: &CorpsVu, p: &Projection, dernier: u8) -> Vec<Parcelle> {
+        use kerr_contenu::tuiles::{GRAND, Hauteurs};
+        let mut a = Altitudes::new(RELIEF);
+        let plat = Hauteurs {
+            valeurs: vec![0; GRAND * GRAND],
+            base: 0.0,
+            pas: 1.0,
+        };
+        for face in 0..6 {
+            let c = Cle {
+                niveau: 0,
+                face,
+                ligne: 0,
+                colonne: 0,
+            };
+            a.noter(c, &plat);
+        }
+        let mut v = Vec::new();
+        choisir(vu, p, &a, dernier, &mut v);
+        v
+    }
+    /// Poids de Lagrange, comme `poids` dans `terrain.wgsl`, en simple précision.
+    fn poids(x: f32) -> [f32; 4] {
+        let (a, b, c) = (x - 1.0 / 3.0, x - 2.0 / 3.0, x - 1.0);
+        [
+            -4.5 * a * b * c,
+            13.5 * x * b * c,
+            -13.5 * x * a * c,
+            4.5 * x * a * b,
+        ]
+    }
+    fn surface(q: &Parcelle, u: f32, v: f32) -> [f32; 3] {
+        let (x, y) = (poids(u), poids(v));
+        let mut o = [0f32; 3];
+        for (k, p) in q.points.iter().enumerate() {
+            let w = x[k % 4] * y[k / 4];
+            for (o, p) in o.iter_mut().zip([p.x, p.y, p.z]) {
+                *o += p as f32 * w;
+            }
+        }
+        o
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 60, failure_persistence: None, ..ProptestConfig::default() })]
+
+        /// La surface refaite par le GPU depuis seize points reste sous un dixième de point d'image de la vraie, de
+        /// l'orbite à deux mètres du sol.
+        #[test]
+        fn seize_points_suffisent(
+            lon in -3.1f64..3.1, lat in -1.5f64..1.5, h in 0.3f64..6.5, penche in 0.0f64..1.5,
+            lieux in prop::collection::vec((0.0f32..1.0, 0.0f32..1.0), 6),
+        ) {
+            let h = kerr_mesures::math::exp(h * std::f64::consts::LN_10);
+            let (vu, p) = vue(lon, lat, h, penche, 1304.0);
+            let liste = parcelles(&vu, &p, 15);
+            prop_assert!(!liste.is_empty() && liste.len() < 3000, "{} parcelles", liste.len());
+            for q in liste.iter().step_by(liste.len() / 40 + 1) {
+                let pas = 2.0 / f64::from(1u32 << q.niveau);
+                for &(u, v) in &lieux {
+                    let n = direction(
+                        q.face,
+                        (f64::from(q.colonne) + f64::from(u)) * pas - 1.0,
+                        (f64::from(q.ligne) + f64::from(v)) * pas - 1.0,
+                    );
+                    let vrai = sur_l_ellipsoide(WGS84, n) + vu.vers;
+                    let [x, y, z] = surface(q, u, v).map(f64::from);
+                    let ecart = (Vec3::new(x, y, z) - vrai).norme() / vrai.norme() * p.focale;
+                    prop_assert!(ecart < 0.1, "{ecart} point, niveau {}", q.niveau);
+                }
+            }
+        }
+
+        /// Deux parcelles qui se touchent diffèrent d'un niveau au plus, et la plus fine a fini de prendre la forme de l'autre
+        /// au bord : sans cela, une fente s'ouvrirait.
+        #[test]
+        fn pas_de_fente_entre_niveaux(
+            lon in -3.1f64..3.1, lat in -1.5f64..1.5, h in 1.0f64..6.0, penche in 0.0f64..1.5, focale in 300.0f64..3000.0,
+        ) {
+            let h = kerr_mesures::math::exp(h * std::f64::consts::LN_10);
+            let (vu, p) = vue(lon, lat, h, penche, focale);
+            let liste = parcelles(&vu, &p, 12);
+            let par_place: std::collections::HashMap<_, _> =
+                liste.iter().map(|q| ((q.niveau, q.face, q.ligne, q.colonne), q)).collect();
+            for q in &liste {
+                // Milieu de chaque côté, juste de l'autre côté : quelle parcelle plus large s'y trouve ?
+                for (dl, dc, u, v) in [(-1, 0, 0.5, 0.0), (1, 0, 0.5, 1.0), (0, -1, 0.0, 0.5), (0, 1, 1.0, 0.5)] {
+                    let (l, c) = (i64::from(q.ligne) + dl, i64::from(q.colonne) + dc);
+                    let cote = 1i64 << q.niveau;
+                    if !(0..cote).contains(&l) || !(0..cote).contains(&c) { continue }
+                    let large = (1..=q.niveau).find_map(|k| {
+                        par_place.get(&(q.niveau - k, q.face, (l >> k) as u32, (c >> k) as u32)).map(|w| (k, *w))
+                    });
+                    let Some((k, w)) = large else { continue };
+                    prop_assert!(k == 1, "{k} niveaux d'écart");
+                    for bout in [0.0, 0.5, 1.0] {
+                        let (u, v) = if dl == 0 { (u, bout) } else { (bout, v) };
+                        let [x, y, z] = surface(q, u, v);
+                        let d = f64::from((x * x + y * y + z * z).sqrt());
+                        prop_assert!(d >= 0.999 * q.portee, "bord à {d} m pour une portée de {}", q.portee);
+                        // Celle d'en face n'a pas commencé à changer de forme à son tour.
+                        prop_assert!(d <= 0.8 * w.portee, "bord à {d} m, la voisine change dès {}", 0.8 * w.portee);
+                    }
+                }
+            }
+        }
+    }
+}

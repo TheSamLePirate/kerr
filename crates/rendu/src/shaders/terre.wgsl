@@ -149,6 +149,51 @@ fn couverture(r: Rayon) -> Couverture {
     return Couverture(part, -sqrt(max(1.0 - r.b2, 0.0)));
 }
 
+// Sol vu par un point d'image. Le maillage donne une ou deux surfaces, la crête et ce qu'elle laisse voir derrière elle. La
+// sphère comble le reste : tout le sol de très loin, et les fentes qu'un maillage peut laisser.
+struct SolVu {
+    // Part du point d'image occupée par le sol.
+    sol: f32,
+    // Abscisse de la surface la plus proche, puis de l'autre, et la part de celle-ci dans le sol.
+    fin: f32,
+    fin2: f32,
+    part2: f32,
+    // Leurs distances à la caméra, avec toute leur précision.
+    t: f32,
+    t2: f32,
+};
+fn sol_ici(r: Rayon, place: vec2f) -> SolVu {
+    var t: vec4f;
+    for (var k = 0; k < 4; k++) {
+        t[k] = textureLoad(sol_vu, vec2i(place), k).r;
+    }
+    let c = couverture(r);
+    if max(max(t.x, t.y), max(t.z, t.w)) <= 0.0 {
+        return SolVu(c.sol, c.fin, c.fin, 0.0, c.fin - r.camera, 0.0);
+    }
+    if touche_le_sol(r) {
+        t = select(t, vec4f(c.fin - r.camera), t <= vec4f(0.0));
+    }
+    let vus = t > vec4f(0.0);
+    let u = select(vec4f(1e9), t, vus);
+    let proche = min(min(u.x, u.y), min(u.z, u.w));
+    let un = select(vec4f(0.0), vec4f(1.0), u < vec4f(1.03 * proche));
+    let deux = select(vec4f(0.0), vec4f(1.0), vus) - un;
+    let n1 = dot(un, vec4f(1.0));
+    let n2 = dot(deux, vec4f(1.0));
+    let t1 = dot(t, un) / n1;
+    let t2 = select(t1, dot(t, deux) / max(n2, 1.0), n2 > 0.0);
+    return SolVu(0.25 * (n1 + n2), r.camera + t1, r.camera + t2, n2 / (n1 + n2), t1, t2);
+}
+// Abscisse du sol en ce point, une seule prise : pour ce qui varie doucement. Après la caméra, ou rien : la sortie `sinon`.
+fn bout_au_sol(r: Rayon, place: vec2f, sinon: f32) -> f32 {
+    let t = textureLoad(sol_vu, vec2i(place), 0).r;
+    if t > 0.0 {
+        return r.camera + t;
+    }
+    return select(sinon, -sqrt(max(1.0 - r.b2, 0.0)), touche_le_sol(r));
+}
+
 // Vrai si le sol est devant la caméra, et non derrière elle.
 fn touche_le_sol(r: Rayon) -> bool {
     return r.b2 < 1.0 && r.camera < -sqrt(1.0 - r.b2);
@@ -162,7 +207,7 @@ fn volume_ici(r: Rayon, place: vec2f, entree: f32) -> Volume {
     }
     let demi = sqrt(plafond * plafond - r.b2);
     let debut = max(-demi, entree);
-    let bout = select(demi, -sqrt(max(1.0 - r.b2, 0.0)), touche_le_sol(r));
+    let bout = min(demi, bout_au_sol(r, place * image.demi.z + image.demi.xy, demi));
     if bout <= debut {
         return Volume(vec3f(0.0), 1.0, debut);
     }
@@ -219,11 +264,11 @@ fn nuager(@builtin(position) place: vec4f) -> Doux {
     if !sol_devant {
         return o;
     }
-    let fin = -sqrt(max(1.0 - r.b2, 0.0));
+    let fin = max(bout_au_sol(r, place.xy * image.demi.z + image.demi.xy, 0.0), s);
     o.dessus = vec4f(exposer(traverser(r, entree, s, 8, s).lumiere), 1.0);
     o.dessous = vec4f(exposer(traverser(r, s, fin, 3, fin).lumiere), o.dessous.a);
     let p = r.q + r.d * fin;
-    let ns = normale(p);
+    let ns = normale_haute(p);
     let u = corps.lumieres[0].direction.xyz;
     let mu = dot(ns, u);
     if mu > -0.12 {
@@ -262,7 +307,7 @@ fn eteindre(@builtin(position) place: vec4f) -> @location(0) vec4f {
     if r.b2 >= sommet * sommet || r.camera >= sqrt(sommet * sommet - r.b2) {
         return vec4f(1.0);
     }
-    let c = couverture(r);
+    let c = sol_ici(r, place.xy);
     var t = vec3f(1.0);
     if effet(AIR) {
         if dot(corps.o.xyz, corps.o.xyz) < sommet * sommet {
@@ -292,7 +337,7 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
     if sortie <= entree {
         discard;
     }
-    let c = couverture(r);
+    let c = sol_ici(r, place.xy);
     var lumiere = vec3f(0.0);
 
     if c.sol < 1.0 {
@@ -303,7 +348,7 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
     }
     if c.sol > 0.0 {
         let haut = 1.0 + corps.a.y;
-        let s_nuage = max(-sqrt(max(haut * haut - r.b2, 0.0)), entree);
+        let s_nuage = clamp(-sqrt(max(haut * haut - r.b2, 0.0)), entree, max(c.fin, entree));
         let p_nuage = normalize(r.q + r.d * s_nuage);
         let n_nuage = normale(p_nuage);
         let q = prises(n_nuage, empreinte(r, s_nuage, n_nuage));
@@ -343,7 +388,13 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
                 // Depuis la couche ou plus bas, tout le trajet est ici.
                 dessous = traverser(r, ici, c.fin, select(3, 12, ici <= r.camera), c.fin);
             }
-            fond = dessous.lumiere + dessous.passe * sol(p, normale(p), r, c.fin, ombre);
+            fond = dessous.lumiere + dessous.passe * sol(p, normale_haute(p), r, c.fin, c.t, ombre);
+            if c.part2 > 0.0 {
+                // Derrière une crête : son propre air et son propre sol, dans la proportion des prises.
+                let p2 = r.q + r.d * c.fin2;
+                let air2 = traverser(r, ici, c.fin2, 6, c.fin2);
+                fond = mix(fond, air2.lumiere + air2.passe * sol(p2, normale_haute(p2), r, c.fin2, c.t2, -1.0), c.part2);
+            }
         }
         let voilee = volume.rgb * part + plate.lumiere * (1.0 - part);
         lumiere += c.sol * (dessus.lumiere + dessus.passe * (fond * reste + voilee));

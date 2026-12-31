@@ -13,6 +13,8 @@ mod lueur;
 pub mod moteur;
 pub mod peripherique;
 pub mod photometrie;
+mod regard;
 mod tables;
+mod terrain;
 pub mod texte;
 pub mod tuiles;

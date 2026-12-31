@@ -4,10 +4,11 @@
 
 `<travail>/terre-jour.ktui` : tuiles Blue Marble à 1 222 et 611 m, publiées avec la version `tuiles-1`.
 
-Teinte et clarté : Blue Marble, par les cartes de base du dépôt. Détail : composition annuelle Sentinel-2 d'ESA WorldCover 2021
-(CC BY 4.0), lue dans ses aperçus à 297 m. Le détail est, couleur par couleur, un rapport à la moyenne locale sur 2,4 km : un
-voile ou une saison différente change peu la clarté, et rien ne se voit au raccord. Sans mesure Sentinel-2 (haute mer,
-Antarctique, glaciers), Blue Marble reste seule et le niveau à 611 m suffit.
+Couleur du sol : composition annuelle Sentinel-2 d'ESA WorldCover 2021 (CC BY 4.0), lue dans ses aperçus à 297 m. Elle est
+accordée à Blue Marble sur des régions de 80 km : un voile ou une saison différente change peu la clarté, et rien ne se voit au
+raccord. L'accord se faisait d'abord sur 2,4 km, où Blue Marble mêle déjà la ville, la plage et l'eau : Manaus et les plages du
+Nil en disparaissaient (31 décembre 2026). Sans mesure Sentinel-2 (haute mer, Antarctique, glaciers), Blue Marble reste seule et le
+niveau à 611 m suffit.
 
 Terre et eau se traitent à part, sinon la mer assombrit la côte et l'inverse. Sentinel-2 dit où passe le rivage, par le proche
 infrarouge que l'eau absorbe. L'eau garde la couleur de Blue Marble : vagues, reflets et bords d'image de Sentinel-2 n'y
@@ -87,6 +88,41 @@ def moyenne_locale():
     np.save(TRAVAIL / "s2-large.npy", o)
 
 
+def accord():
+    """Rapport de Blue Marble à Sentinel-2, couleur par couleur, sur des régions de 80 km. Le sol seul compte des deux côtés."""
+    from scipy.ndimage import gaussian_filter
+    s = np.load(TRAVAIL / "s2-large.npy")
+    H, L = FORME_LARGE[:2]
+    lat = np.radians(NORD - (np.arange(H) + .5) * FLOU / PPD)
+    lon = np.radians((np.arange(L) + .5) * FLOU / PPD - 180)
+    b, part = np.zeros((H, L, 3), np.float32), np.zeros((H, L), np.float32)
+    lo, la = np.meshgrid(lon, lat)
+    v = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], -1)
+    face = np.argmax(np.abs(v), -1) * 2 + (np.take_along_axis(v, np.argmax(np.abs(v), -1)[..., None], -1)[..., 0] < 0)
+    for f in range(6):
+        ici = face == f
+        w = v[ici]
+        x, y, z = w.T
+        s_, t_, m = [(-z, -y, x), (z, -y, -x), (x, z, y), (x, -z, -y), (x, -y, z), (-x, -y, -z)][f]
+        sol, _, large = face_de_base(f)
+        n = sol.shape[0]
+        X, Y = (s_ / m + 1) / 2 * n - .5, (t_ / m + 1) / 2 * n - .5
+        b[ici] = bilineaire(sol, X[None], Y[None], False)[0]
+        part[ici] = 1 - bilineaire(large, X[None], Y[None], False)[0, :, 0]
+    # Ni glace ni bord de mer : une année n'y vaut pas l'autre, et Blue Marble y mêle l'eau.
+    poids = ((s.min(-1) > 0) & (part > .9) & (b.max(-1) < .5)).astype(np.float32)
+    # Une région de même largeur à toute latitude ferait mieux ; au-delà de 60°, celle-ci s'étire d'est en ouest.
+    flou = lambda a: gaussian_filter(a, 16, mode=("nearest", "wrap"))
+    n = flou(poids)
+    r = np.stack([flou(b[..., k] * poids) / np.maximum(flou(s[..., k] * poids), 1e-3) for k in range(3)], -1)
+    # Là où presque rien ne compte, le rapport commun à toute la Terre.
+    commun = np.array([(b[..., k] * poids).sum() / (s[..., k] * poids).sum() for k in range(3)], np.float32)
+    k = np.clip(n / .05, 0, 1)[..., None]
+    r = commun * (np.clip(r / commun, .5, 2) * k + (1 - k))
+    print("Sentinel-2 vers Blue Marble, rapport commun", (commun * 1e4).round(3), "extrêmes", (r / commun).min((0, 1)).round(2), (r / commun).max((0, 1)).round(2), flush=True)
+    np.save(TRAVAIL / "accord.npy", r.astype(np.float32))
+
+
 def bilineaire(m, x, y, tour):
     H, L = m.shape[:2]
     y = np.clip(y, 0, H - 1)
@@ -120,10 +156,10 @@ class SeulSol:
 
 
 def preparer():
-    global S2, GENRE, LARGE, ARCHIVE
+    global S2, GENRE, ACCORD, ARCHIVE
     S2 = np.memmap(TRAVAIL / "s2.u16", np.uint16, "r", shape=FORME)
     GENRE = np.memmap(TRAVAIL / "genre.u8", np.uint8, "r", shape=FORME[:2])
-    LARGE = np.load(TRAVAIL / "s2-large.npy", mmap_mode="r")
+    ACCORD = np.load(TRAVAIL / "accord.npy", mmap_mode="r")
     ARCHIVE = Archive()
 
 
@@ -175,7 +211,7 @@ def fabriquer(t):
     n, f, y, x = t
     if n == 4:
         return ARCHIVE.octets(4, f, y, x)
-    detail, sol, mer = 0, 0, 0
+    couleur, sol, mer = 0, 0, 0
     prises = 2 if n == 6 else 3
     for k in range(prises * prises):
         lon, lat = grille(FACES[f], n, y, x, (k % prises + .5) / prises - .5, (k // prises + .5) / prises - .5)
@@ -188,21 +224,23 @@ def fabriquer(t):
         # Un voisin sans sol vaut zéro : sans cette part, il tirerait la moyenne vers le noir.
         part = bilineaire(SeulSol(), X, Y, True)
         a = bilineaire(S2, X, Y, True) / np.maximum(part, 1e-3)
-        l = bilineaire(LARGE, (X + .5) / FLOU - .5, (Y + .5) / FLOU - .5, True)
+        l = bilineaire(ACCORD, (X + .5) / FLOU - .5, (Y + .5) / FLOU - .5, True)
         ici = ((genre == SOL) & (part[..., 0] > .2))[..., None].astype(np.float32)
-        detail = detail + np.clip(a / np.maximum(l, 30), .3, 3) * ici
+        couleur = couleur + a * l * ici
         sol = sol + ici
         mer = mer + (genre == MER)[..., None].astype(np.float32)
     if not (sol + mer).any():
         return ARCHIVE.octets(5, f, y, x) if n == 5 else b""
     ancien = fine_blue_marble(f, n, y, x)
-    b_sol, b_mer, large = base(f, n, y, x)
+    _, b_mer, large = base(f, n, y, x)
     if ancien is None:
         ancien = b_mer
     # Au large, l'eau de Blue Marble telle quelle : le bord des images de Sentinel-2 ne s'y voit pas.
     b_mer = b_mer + (ancien - b_mer) * np.clip((large - .9) / .09, 0, 1)
-    sol, mer, detail = sol / prises ** 2, mer / prises ** 2, detail / np.maximum(sol, 1)
-    v = ancien * np.clip(1 - sol - mer, 0, 1) + b_sol * detail * sol + b_mer * mer
+    sol, mer, couleur = sol / prises ** 2, mer / prises ** 2, couleur / np.maximum(sol, 1)
+    # Sans mesure Sentinel-2, la même eau qu'à côté : sinon le bord de ses images dessine des carrés le long des côtes.
+    eau = np.clip((large - .4) / .2, 0, 1)
+    v = (ancien * (1 - eau) + b_mer * eau) * np.clip(1 - sol - mer, 0, 1) + np.minimum(couleur, .97) * sol + b_mer * mer
     return jpeg(srgb(v), 86)
 
 
@@ -218,6 +256,7 @@ if __name__ == "__main__":
             if i % 500 == 0:
                 print("dalle", i, f"{plein:.2f}", flush=True)
     moyenne_locale()
+    accord()
     taches = [(n, f, y, x) for n in (4, 5, 6) for f in range(6) for y in range(1 << n) for x in range(1 << n)]
     sortie = SORTIE / "terre-jour.ktui"
     tete = b"KTUI" + struct.pack("<5I", 1, COTE, MARGE, 4, 3)

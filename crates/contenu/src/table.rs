@@ -43,7 +43,9 @@ impl<'a> Cles<'a> {
     }
     /// Chemin d'une ressource, relatif à la racine des contenus, qui ne peut pas en sortir.
     pub fn chemin(&self, cle: &str) -> Result<String, ErreurContenu> {
-        let t = self.texte(cle)?;
+        self.verifier_chemin(cle, self.texte(cle)?)
+    }
+    fn verifier_chemin(&self, cle: &str, t: &str) -> Result<String, ErreurContenu> {
         let sain = t.split('/').all(|p| {
             !p.is_empty()
                 && !p.starts_with('.')
@@ -58,6 +60,19 @@ impl<'a> Cles<'a> {
     }
     pub fn chemin_facultatif(&self, cle: &str) -> Result<Option<String>, ErreurContenu> {
         self.valeur(cle).map(|_| self.chemin(cle)).transpose()
+    }
+    /// Aucun, un seul ou une liste de chemins.
+    pub fn chemins(&self, cle: &str) -> Result<Vec<String>, ErreurContenu> {
+        let Some(Value::Array(liste)) = self.valeur(cle) else {
+            return Ok(self.chemin_facultatif(cle)?.into_iter().collect());
+        };
+        liste
+            .iter()
+            .map(|v| match v.as_str() {
+                Some(t) => self.verifier_chemin(cle, t),
+                None => erreur(&self.sous(cle), "chemin attendu"),
+            })
+            .collect()
     }
     pub fn reel(&self, cle: &str, bornes: RangeInclusive<f64>) -> Result<f64, ErreurContenu> {
         nombre(&self.sous(cle), self.exiger(cle)?, &bornes)

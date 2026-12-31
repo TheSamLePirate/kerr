@@ -1,0 +1,330 @@
+"""Fabrique un lieu fin de la Terre : relief LiDAR et photographies aériennes, du kilomètre au demi-mètre.
+
+    python contenu/fabrique/lieu.py <travail> <sortie> <nom> <sud> <ouest> <nord> <est> [relief] [couleur]
+
+`<travail>/catalogue.tsv` : couche, niveau, colonne, ligne, taille, octets, fichier. Réponses déjà reçues par le jeu web, lues
+seulement (`KERR_CACHE`). `<travail>/terre-relief.ktui` et `terre-jour.ktui` : la Terre entière à 305 m, pour le fond et la teinte.
+
+Sources, de la meilleure à la plus large :
+- IGN LiDAR HD, modèle de terrain, et RGE ALTI ; IGN BD ORTHO. Licence Ouverte 2.0, © IGN.
+- Mapterhorn, relevés nationaux des pays voisins. https://mapterhorn.com/attribution
+- Copernicus WorldDEM-90, le fond.
+Hauteurs normales de chaque pays, non ramenées à un même géoïde : quelques décimètres d'écart d'un pays à l'autre.
+
+Archive `KTUI` 2, petit-boutiste, lue par `crates/contenu/src/tuiles.rs` :
+
+    « KTUI », u32 version, u32 côté utile, u32 marge, u32 premier niveau, u32 niveaux, u32 nombre de tuiles, u32 zéro,
+    puis par tuile présente, dans l'ordre des clés : u64 clé, u64 position, u32 taille, u32 zéro ; puis les tuiles.
+    clé = niveau << 40 | face << 36 | ligne << 18 | colonne
+
+Seules les tuiles présentes y ont une place : un lieu au demi-mètre ne coûte rien pour le reste du monde.
+Hauteurs : octet 3, f32 base [m], f32 pas [m], puis i16 en différences avec la gauche et le dessus, plans d'octets, zlib.
+"""
+import concurrent.futures as cf, functools, gzip, io, os, pathlib, pickle, struct, sys, zlib
+import numpy as np
+from PIL import Image
+
+TRAVAIL, SORTIE, NOM = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+SUD, OUEST, NORD, EST = map(float, sys.argv[4:8])
+CACHE = pathlib.Path(os.environ.get("KERR_CACHE", pathlib.Path.home() / "kerr-lab/earth-data"))
+from tuiles import COTE, FACES, GRAND, MARGE, grille, jpeg, srgb  # noqa: E402
+
+TOUR = 40075016.7
+LIDAR, RGE = "IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.WGS84G", "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES"
+MONDE, PHOTO = "tiles.mapterhorn.com", "ORTHOIMAGERY.ORTHOPHOTOS"
+HOTES = {MONDE: MONDE}
+# Relief : niveaux 7 à 15, 153 m à 0,6 m. Couleur : un niveau de plus.
+NIVEAUX = {"relief": (7, 15), "couleur": (7, 16)}
+# Mètres de fondu au bord du lieu.
+BORD = 1000.0
+# Points de fondu au bord d'un relevé.
+FONDU = 24
+
+
+def lire_catalogue():
+    c = {}
+    for l in open(TRAVAIL / "catalogue.tsv"):
+        couche, z, x, y, taille, _, f = l.rstrip("\n").split("\t")
+        if couche in (LIDAR, RGE, MONDE, PHOTO) and (taille in ("0", "256")):
+            c[couche, int(z), int(x), int(y)] = f
+    return c
+
+
+@functools.lru_cache(700)
+def source(couche, z, x, y):
+    """Une tuile Web Mercator : hauteurs f32, trous en NaN, ou couleurs linéaires. `None` : absente."""
+    f = CATALOGUE.get((couche, z, x, y))
+    if f is None:
+        return None
+    o = gzip.decompress((CACHE / HOTES.get(couche, "data.geopf.fr") / f"{f}.bin").read_bytes())
+    if couche in (LIDAR, RGE):
+        h = np.frombuffer(o, "<f4").reshape(256, 256).copy()
+        h[(h < -400) | (h > 4900)] = np.nan
+        # Au-delà de la finesse de son relevé, le service recopie les points voisins : des marches tous les cinq mètres, que la
+        # lumière rasante transforme en hachures. Le niveau plus large est lisse.
+        v = h[np.isfinite(h)]
+        if v.size and np.ptp(v) > 1 and np.unique(v).size < .5 * v.size:
+            return None
+        return h
+    im = np.asarray(Image.open(io.BytesIO(o)).convert("RGB"))
+    if couche == MONDE:
+        h = im[..., 0] * 256.0 + im[..., 1] + im[..., 2] / 256.0 - 32768.0
+        h[(h == 0) | (h < -400) | (h > 4900)] = np.nan
+        return h.astype(np.float32)
+    c = im.astype(np.float32) / 255
+    # Une photo toute blanche dit qu'il n'y en a pas.
+    if im.min() > 250:
+        return None
+    return np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+
+
+def lire(couche, z, lon, lat):
+    """Lecture bilinéaire d'une couche. NaN là où elle manque."""
+    t = 512 if couche == MONDE else 256
+    n = 1 << z
+    X = (lon / 360 + .5) * n * t - .5
+    s = np.sin(np.radians(lat))
+    Y = (.5 - np.log((1 + s) / (1 - s)) / (4 * np.pi)) * n * t - .5
+    x0, y0 = np.floor(X).astype(np.int64), np.floor(Y).astype(np.int64)
+    fx, fy = (X - x0).astype(np.float32), (Y - y0).astype(np.float32)
+    canaux = 3 if couche == PHOTO else 1
+    r = np.zeros((*X.shape, canaux), np.float32)
+    for dx, dy, p in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+        x, y = x0 + dx, y0 + dy
+        tx, ty = x // t, y // t
+        v = np.full((*X.shape, canaux), np.nan, np.float32)
+        for k in np.unique(ty * n + tx):
+            a = source(couche, z, int(k % n), int(k // n))
+            if a is not None:
+                ici = (ty * n + tx) == k
+                v[ici] = a[y[ici] % t, x[ici] % t].reshape(-1, canaux)
+        r += v * p[..., None]
+    return r
+
+
+def niveau_source(couche, metres, lat):
+    """Niveau de cette couche au moins aussi fin que `metres` par point."""
+    t = 512 if couche == MONDE else 256
+    return int(np.ceil(np.log2(TOUR * np.cos(np.radians(lat)) / t / metres) - .25))
+
+
+def moyenne(a, r):
+    """Moyenne glissante carrée, de rayon r."""
+    for axe in (0, 1):
+        s = np.cumsum(np.concatenate([np.zeros_like(np.take(a, [0], axe)), np.pad(a, [(r, r) if k == axe else (0, 0) for k in range(a.ndim)], "edge")], axe), axe)
+        n = a.shape[axe]
+        a = (np.take(s, np.arange(2 * r + 1, n + 2 * r + 1), axe) - np.take(s, np.arange(0, n), axe)) / (2 * r + 1)
+    return a
+
+
+class Monde:
+    """La Terre à 305 m, archive `KTUI` 1."""
+
+    def __init__(self, nom, premier, niveaux):
+        self.o = np.memmap(TRAVAIL / nom, np.uint8, "r")
+        self.premier, self.dernier = premier, premier + niveaux - 1
+        assert struct.unpack("<5I", self.o[4:24].tobytes()) == (1, COTE, MARGE, premier, niveaux)
+
+    def octets(self, n, f, y, x):
+        rang = sum(6 << 2 * k for k in range(self.premier, n)) + (f << 2 * n) + (y << n) + x
+        p, t = struct.unpack("<QI", self.o[24 + 12 * rang:36 + 12 * rang].tobytes())
+        return self.o[p:p + t].tobytes()
+
+    @functools.lru_cache(8)
+    def tuile(self, f, y, x, couleur):
+        o = self.octets(self.dernier, f, y, x)
+        if not o:
+            return None
+        if couleur:
+            c = np.asarray(Image.open(io.BytesIO(o)).convert("RGB"), np.float32) / 255
+            return np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+        q = np.frombuffer(zlib.decompress(o[1:]), np.uint8)
+        d = (q[:GRAND * GRAND].astype(np.uint16) | q[GRAND * GRAND:].astype(np.uint16) << 8).view(np.int16).reshape(GRAND, GRAND)
+        return np.cumsum(np.cumsum(d, 1, np.int16), 0, np.int16).astype(np.float32)[..., None]
+
+    def fond(self, n, f, y, x, bord, couleur):
+        """Sous une tuile plus fine, élargie de `bord` points."""
+        k = n - self.dernier
+        m = self.tuile(f, y >> k, x >> k, couleur)
+        taille = GRAND + 2 * bord
+        if m is None:
+            return np.zeros((taille, taille, 3 if couleur else 1), np.float32)
+        i = np.arange(-MARGE - bord, COTE + MARGE + bord) + .5
+        P = lambda c: np.clip(((c & ((1 << k) - 1)) * COTE + i) / (1 << k) + MARGE - .5, 0, GRAND - 1.001)
+        X, Y = P(x), P(y)
+        x0, y0 = X.astype(int), Y.astype(int)
+        fx, fy = (X - x0)[None, :, None].astype(np.float32), (Y - y0)[:, None, None].astype(np.float32)
+        v = lambda a, b: m[np.ix_(a, b)]
+        return (v(y0, x0) * (1 - fx) + v(y0, x0 + 1) * fx) * (1 - fy) + (v(y0 + 1, x0) * (1 - fx) + v(y0 + 1, x0 + 1) * fx) * fy
+
+
+def places(n, f, y, x, bord, sx, sy):
+    """Longitudes et latitudes d'une tuile élargie, en degrés."""
+    pas = 2.0 / (COTE << n)
+    i = np.arange(-MARGE - bord, COTE + MARGE + bord) + .5
+    s, t = np.meshgrid((x * COTE + i + sx) * pas - 1, (y * COTE + i + sy) * pas - 1)
+    u = np.ones_like(s)
+    a, b, c = {"xp": (u, -t, -s), "xm": (-u, -t, s), "yp": (s, u, t), "ym": (s, -u, -t), "zp": (s, -t, u), "zm": (-s, -t, -u)}[FACES[f]]
+    return np.degrees(np.arctan2(b, a)), np.degrees(np.arcsin(c / np.sqrt(a * a + b * b + c * c)))
+
+
+def couvert(carte, n, f, y, x):
+    """Vrai si une source à la finesse de cette tuile existe quelque part sous elle."""
+    pas = 2.0 / (1 << n)
+    s, t = (q.ravel() for q in np.meshgrid((x + np.linspace(0, 1, 5)) * pas - 1, (y + np.linspace(0, 1, 5)) * pas - 1))
+    u = np.ones_like(s)
+    a, b, c = {"xp": (u, -t, -s), "xm": (-u, -t, s), "yp": (s, u, t), "ym": (s, -u, -t), "zp": (s, -t, u), "zm": (-s, -t, -u)}[FACES[f]]
+    lon, lat = np.arctan2(b, a), np.arcsin(c / np.sqrt(a * a + b * b + c * c))
+    for couche in [PHOTO] if carte == "couleur" else [LIDAR, RGE, MONDE]:
+        z = niveau_source(couche, TOUR / 4 / (COTE << n), float(np.degrees(lat.mean())))
+        for q in (z, z - 1):
+            X, Y = (lon / 2 / np.pi + .5) * (1 << q), (.5 - np.arctanh(np.sin(lat)) / 2 / np.pi) * (1 << q)
+            for j in range(int(Y.min()), int(Y.max()) + 1):
+                for i in range(int(X.min()), int(X.max()) + 1):
+                    if (couche, q, i, j) in CATALOGUE:
+                        return True
+    return False
+
+
+def poser(r, neuf):
+    """Pose un relevé sur ce qu'il recouvre, en fondu vers l'intérieur de son bord."""
+    vu = np.isfinite(neuf).all(-1)
+    if not vu.any():
+        return r
+    if vu.all():
+        return neuf
+    p = np.clip(moyenne(vu.astype(np.float32), FONDU) * 2 - 1, 0, 1) * vu
+    p = (p * p * (3 - 2 * p))[..., None]
+    return r * (1 - p) + np.where(vu[..., None], neuf, 0) * p
+
+
+def fabriquer(t):
+    carte, n, f, y, x = t
+    if not couvert(*t):
+        return b""
+    couleur = carte == "couleur"
+    bord = FONDU + 1
+    lon, lat = places(n, f, y, x, bord, 0, 0)
+    metres = TOUR / 4 / (COTE << n)
+    milieu = float(lat[GRAND // 2, GRAND // 2])
+    couches = [PHOTO] if couleur else [MONDE, RGE, LIDAR]
+    # Quatre prises par point : le relevé est au moins aussi fin que la tuile, il se moyenne.
+    prises = [(-.25, -.25), (.25, -.25), (-.25, .25), (.25, .25)]
+    # De la meilleure source à la plus large, jusqu'à tout couvrir : ce qui serait recouvert ne se calcule pas.
+    pile, fin, trous = [], False, True
+    for couche in reversed(couches):
+        z = niveau_source(couche, metres, milieu)
+        for q in range(z, max(z - 4, 8), -1):
+            vus = [lire(couche, q, *places(n, f, y, x, bord, *p)) for p in (prises if q == z else [(0, 0)])]
+            neuf = sum(vus) / len(vus)
+            vu = np.isfinite(neuf).all(-1)
+            if vu.any():
+                if couleur:
+                    neuf = np.minimum(GAINS[0] * np.maximum(neuf, 1e-5) ** GAINS[1], .95)
+                pile.append(neuf)
+                fin |= q >= z - 1 and vu[bord:-bord, bord:-bord].mean() > .02
+            trous = not vu.all()
+            if not trous:
+                break
+        if not trous:
+            break
+    r = (FOND_COULEUR if couleur else FOND_RELIEF).fond(n, f, y, x, bord, couleur) if trous else None
+    for neuf in reversed(pile):
+        r = neuf if r is None else poser(r, neuf)
+    # Le lieu naît de la Terre à 305 m sur son bord : coupé net, il s'y verrait une marche.
+    dedans = np.minimum(np.minimum(lat - SUD, NORD - lat) * 111_200, np.minimum(lon - OUEST, EST - lon) * 111_300 * np.cos(np.radians(milieu)))
+    p = np.clip(dedans / BORD, 0, 1)[..., None].astype(np.float32)
+    if p.min() < 1:
+        fond = (FOND_COULEUR if couleur else FOND_RELIEF).fond(n, f, y, x, bord, couleur)
+        r = fond + (r - fond) * (p * p * (3 - 2 * p))
+    if not fin:
+        return b""
+    r = r[bord:-bord, bord:-bord]
+    if couleur:
+        return jpeg(srgb(r), 90)
+    h = r[..., 0]
+    base = float(np.float32((h.max() + h.min()) / 2))
+    pas = float(np.float32(max((h.max() - h.min()) / 65000, min(.02, metres / 50))))
+    v = np.rint((h - base) / pas).astype(np.int16)
+    d = np.diff(np.diff(v, axis=1, prepend=np.int16(0)), axis=0, prepend=np.zeros((1, GRAND), np.int16)).astype("<i2")
+    o = np.frombuffer(d.tobytes(), np.uint8).reshape(-1, 2)
+    return b"\x03" + struct.pack("<2f", base, pas) + zlib.compress(o[:, 0].tobytes() + o[:, 1].tobytes(), 6)
+
+
+def accorder():
+    """Gain et exposant, couleur par couleur, qui donnent aux photos la teinte de la Terre à 305 m."""
+    a, b = [], []
+    for f, y, x in sorted({(f, y >> 3, x >> 3) for f, y, x in tuiles_du_lieu(9)}):
+        lon, lat = places(6, f, y, x, 0, 0, 0)
+        photo = lire(PHOTO, 11, lon, lat)
+        fond = FOND_COULEUR.fond(6, f, y, x, 0, True)
+        # Ni neige ni eau : elles changent d'une année à l'autre.
+        bon = np.isfinite(photo).all(-1) & (photo.max(-1) < .35) & (fond.max(-1) < .35) & (photo.min(-1) > .004)
+        a.append(photo[bon])
+        b.append(fond[bon])
+    a, b = np.log(np.concatenate(a)), np.log(np.maximum(np.concatenate(b), 1e-3))
+    # L'exposant est commun : un par couleur teinterait les ombres.
+    la, lb = a.mean(1), b.mean(1)
+    e = float(np.clip(lb.std() / la.std(), .8, 1.6))
+    g = np.exp(np.median(b - e * a, 0))
+    print("accord des photos : gains", g.round(3), "exposant", round(e, 3), "sur", len(a), "points", flush=True)
+    return g.astype(np.float32), e
+
+
+def tuiles_du_lieu(n):
+    """Tuiles de ce niveau dont un point au moins est dans le lieu."""
+    k = max(64, int(3 * (1 << n) * max(NORD - SUD, EST - OUEST) / 80))
+    lon, lat = np.meshgrid(np.radians(np.linspace(OUEST, EST, k)), np.radians(np.linspace(SUD, NORD, k)))
+    a, b, c = np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)
+    v = np.stack([a, b, c], -1).reshape(-1, 3)
+    axes = [((0, 0, -1), (0, -1, 0), (1, 0, 0)), ((0, 0, 1), (0, -1, 0), (-1, 0, 0)), ((1, 0, 0), (0, 0, 1), (0, 1, 0)),
+            ((1, 0, 0), (0, 0, -1), (0, -1, 0)), ((1, 0, 0), (0, -1, 0), (0, 0, 1)), ((-1, 0, 0), (0, -1, 0), (0, 0, -1))]
+    face = np.argmax(np.stack([v @ np.array(m[2]) for m in axes], -1), -1)
+    o = set()
+    for f in np.unique(face):
+        w = v[face == f]
+        s, t, m = (w @ np.array(q) for q in axes[f])
+        col, lig = (np.clip(((q / m + 1) / 2 * (1 << n)).astype(int), 0, (1 << n) - 1) for q in (s, t))
+        o |= {(int(f), int(j), int(i)) for j, i in set(zip(lig.tolist(), col.tolist()))}
+    return o
+
+
+def preparer(gains=None):
+    global CATALOGUE, FOND_RELIEF, FOND_COULEUR, GAINS
+    CATALOGUE = lire_catalogue()
+    FOND_RELIEF, FOND_COULEUR, GAINS = Monde("terre-relief.ktui", 3, 4), Monde("terre-jour.ktui", 4, 3), gains
+
+
+if __name__ == "__main__":
+    SORTIE.mkdir(parents=True, exist_ok=True)
+    preparer()
+    gains = accorder()
+    for carte in sys.argv[8:] or NIVEAUX:
+        premier, dernier = NIVEAUX[carte]
+        faites = []
+        for n in range(premier, dernier + 1):
+            # Un niveau fini ne se refait pas : la fabrique reprend où elle s'est arrêtée.
+            part = TRAVAIL / f".{NOM}-{carte}-{n}.partie"
+            if not part.exists():
+                taches = [(carte, n, *t) for t in sorted(tuiles_du_lieu(n))]
+                with cf.ProcessPoolExecutor(int(os.environ.get("KERR_FILS", 6)), initializer=preparer, initargs=(gains,)) as p:
+                    lot = [(t[1] << 40 | t[2] << 36 | t[3] << 18 | t[4], o) for t, o in zip(taches, p.map(fabriquer, taches, chunksize=4)) if o]
+                essai = part.with_suffix(".essai")
+                essai.write_bytes(pickle.dumps(lot))
+                essai.rename(part)
+                print(carte, "niveau", n, len(lot), "tuiles sur", len(taches), sum(len(q[1]) for q in lot) >> 20, "Mio", flush=True)
+            faites += pickle.loads(part.read_bytes())
+        faites.sort()
+        place, index = 32 + 24 * len(faites), []
+        for cle, o in faites:
+            index.append(struct.pack("<2Q2I", cle, place, len(o), 0))
+            place += len(o)
+        sortie = SORTIE / f"{NOM}-{carte}.ktui"
+        with open(sortie, "wb") as s:
+            s.write(b"KTUI" + struct.pack("<7I", 2, COTE, MARGE, premier, dernier - premier + 1, len(faites), 0) + b"".join(index))
+            for _, o in faites:
+                s.write(o)
+        assert sortie.stat().st_size == place
+        print(sortie, len(faites), "tuiles,", place >> 20, "Mio", flush=True)
+        for n in range(premier, dernier + 1):
+            (TRAVAIL / f".{NOM}-{carte}-{n}.partie").unlink()
