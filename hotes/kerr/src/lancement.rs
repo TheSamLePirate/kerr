@@ -15,7 +15,8 @@ pub struct Options {
     pub taille: Option<(u32, u32)>,
     /// Fenêtre toujours devant les autres : une image cachée ne se mesure pas.
     pub devant: bool,
-    /// Images préparées d'avance : une pour la main la plus directe, deux pour un GPU à la peine.
+    /// Images préparées d'avance. Avec une seule, processeur et GPU s'attendent, l'horloge du GPU ralentit et l'image
+    /// arrive plus tard qu'avec deux : 37 à 61 ms après le geste contre 20 à 43, mesuré sur M1 Max.
     pub avance: u32,
     pub parcours: Parcours,
     pub releve: Option<PathBuf>,
@@ -48,7 +49,7 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
         finesse: Finesse::Haute,
         taille: None,
         devant: false,
-        avance: 1,
+        avance: 2,
         parcours: Parcours::default(),
         releve: None,
     };

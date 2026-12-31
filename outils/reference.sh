@@ -5,7 +5,7 @@
 set -eu
 programme=$1
 sortie=$2
-avance=${3:-1}
+avance=${3:-2}
 mkdir -p "$sortie"
 # Gestes continus, soixante par seconde : phase, début, durée, geste.
 glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i++) printf "%.4f %s\n", t + i / 60, g }'; }

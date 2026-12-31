@@ -11,6 +11,10 @@ const SERRE: f64 = 0.92;
 const LARGE: f64 = 0.70;
 /// Fenêtres de suite au large avant d'accélérer.
 const PATIENCE: u32 = 4;
+/// Un GPU peu chargé ralentit son horloge : au rythme lent, chaque image semble coûter trop cher pour le rythme
+/// supérieur, qui tiendrait pourtant. On l'essaie donc de temps en temps [s], deux fois moins souvent après un échec.
+const ESSAI_MIN: f64 = 3.0;
+const ESSAI_MAX: f64 = 48.0;
 /// Trente images par seconde au moins sur un écran à 120 Hz : plus lent, on ne ralentit pas exprès.
 const PAS_MAX: u32 = 4;
 
@@ -22,6 +26,10 @@ pub struct Cadence {
     pas_min: u32,
     couts: VecDeque<f64>,
     au_large: u32,
+    /// Temps passé au rythme présent [s].
+    depuis: f64,
+    /// Temps à attendre avant le prochain essai [s].
+    essai: f64,
 }
 
 impl Cadence {
@@ -40,6 +48,8 @@ impl Cadence {
             pas_min,
             couts: VecDeque::new(),
             au_large: 0,
+            depuis: 0.0,
+            essai: ESSAI_MIN,
         }
     }
 
@@ -58,20 +68,34 @@ impl Cadence {
         tri.sort_by(f64::total_cmp);
         let haut = tri[tri.len() * 9 / 10];
         let place = |pas: u32| self.trame * f64::from(pas);
+        self.depuis += FENETRE as f64 * place(self.pas);
         if haut > SERRE * place(self.pas) {
             // Droit au rythme qui tient : une marche à la fois ferait durer les à-coups.
+            let avant = self.pas;
             while self.pas < PAS_MAX && haut > SERRE * place(self.pas) {
                 self.pas += 1;
             }
             self.au_large = 0;
-        } else if self.pas > self.pas_min && haut < LARGE * place(self.pas - 1) {
-            self.au_large += 1;
-            if self.au_large >= PATIENCE {
+            if self.pas > avant {
+                // Vite retombé : l'essai était de trop. Tenu longtemps : la gêne est neuve, on réessaiera tôt.
+                self.essai = if self.depuis < ESSAI_MIN {
+                    (self.essai * 2.0).min(ESSAI_MAX)
+                } else {
+                    ESSAI_MIN
+                };
+                self.depuis = 0.0;
+            }
+        } else if self.pas > self.pas_min {
+            self.au_large = if haut < LARGE * place(self.pas - 1) {
+                self.au_large + 1
+            } else {
+                0
+            };
+            if self.au_large >= PATIENCE || self.depuis >= self.essai {
                 self.pas -= 1;
                 self.au_large = 0;
+                self.depuis = 0.0;
             }
-        } else {
-            self.au_large = 0;
         }
     }
 }
@@ -105,8 +129,32 @@ mod essais {
         assert_eq!(apres(&mut Cadence::new(f64::NAN, 120.0), |_| 4.0, 90), 60.0);
     }
 
+    /// Mesuré sur M1 Max : 6,5 ms de GPU à 120 images par seconde, 9,2 à 60 parce que son horloge ralentit.
     #[test]
-    fn juste_a_la_limite_il_ne_change_pas_d_avis() {
+    fn une_gene_passagere_ne_condamne_pas_au_rythme_lent() {
+        let mut c = Cadence::new(120.0, 120.0);
+        let gpu = |c: &Cadence| if c.periode() < 0.01 { 6.5e-3 } else { 9.2e-3 };
+        let jouer = |c: &mut Cadence, secondes: f64, cout: &dyn Fn(&Cadence) -> f64| {
+            let (mut t, mut vite) = (0.0, 0.0);
+            while t < secondes {
+                t += c.periode();
+                vite += if c.periode() < 0.01 { c.periode() } else { 0.0 };
+                c.noter(cout(c));
+            }
+            vite / t
+        };
+        assert!(jouer(&mut c, 20.0, &gpu) > 0.99);
+        jouer(&mut c, 1.0, &|_| 14.0e-3);
+        assert_eq!((1.0 / c.periode()).round(), 60.0);
+        assert!(jouer(&mut c, 20.0, &gpu) > 0.8);
+        // Quand 120 ne tient vraiment pas, les essais se font rares : moins de 3 % du temps.
+        let mut c = Cadence::new(120.0, 120.0);
+        jouer(&mut c, 60.0, &|_| 10.0e-3);
+        assert!(jouer(&mut c, 600.0, &|_| 10.0e-3) < 0.03);
+    }
+
+    #[test]
+    fn juste_a_la_limite_les_essais_s_espacent() {
         let mut c = Cadence::new(120.0, 120.0);
         let mut changements = 0;
         let mut avant = c.periode();
@@ -116,6 +164,7 @@ mod essais {
             changements += u32::from((c.periode() - avant).abs() > 1e-9);
             avant = c.periode();
         }
-        assert!(changements <= 1, "{changements}");
+        // Une chute, puis des essais à 3, 6, 12 et 24 s, chacun suivi d'un retour. Sans eux, un à-coup condamnerait au lent.
+        assert!((1..=9).contains(&changements), "{changements}");
     }
 }

@@ -2,6 +2,26 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Une ou deux images d'avance, et un rythme qui remonte
+
+**Mesure, M1 Max, 1 920 × 1 080, écran à 120 Hz, révision `814bb2d`**, `outils/reference.sh`, ordre 1, 2, 2, 1, puis le troisième passage refait à la place d'un relevé gêné par un autre travail. Charge 4,9 au départ, puis environ 3. Aucune alerte thermique, température non relevée.
+
+| Images par seconde | 1 d'avance | 1 d'avance | 2 d'avance | 2 d'avance, refait | 2 d'avance, gêné, écarté |
+|---|---|---|---|---|---|
+| Terre entière | 47 | 59 | 118 | 92 | 70 |
+| Terre proche | 41 | 41 | 115 | 60 | 60 |
+| Voyage | 42 | 42 | 119 | 94 | 60 |
+| Lune rasante | 41 | 40 | 120 | 116 | 60 |
+| Terre depuis la Lune | 54 | 53 | 120 | 113 | 103 |
+| Au-delà de 20,8 ms, au pire | 96 % | 96 % | 0,04 % | 0,5 % | 0,5 % |
+| Geste à fin de l'image sur le GPU, médianes | 37 à 61 ms | 37 à 61 | 20 à 24 | 21 à 43 | 20 à 44 |
+
+- **Deux images d'avance par défaut.** Avec une seule, le lot précédent avait empiré la vitesse près de la Terre : 41 images par seconde au lieu de 55.
+- **Pourquoi deux passages valides diffèrent** : au rythme lent, le GPU ralentit son horloge et chaque image coûte plus cher. Même étape, survol de la Lune : 6,2 ms à 120 images par seconde, 8,5 à 60. Dans un même passage, Terre entière : 5,4 et 7,5. Pour remonter, le jeu exigeait 5,8 ms : une gêne passagère le bloquait à 60. La baisse d'horloge est déduite de ces durées, elle n'est pas lue sur la puce.
+- **Correction** : le jeu essaie le rythme supérieur après 3 s, puis deux fois moins souvent à chaque échec, jusqu'à 48 s. Essais avec les durées mesurées. **Pas encore mesuré sur la machine.**
+- **Portée** : deux passages valides par réglage. « 60 tenus » s'annoncera après la mesure de la version corrigée, avec la température.
+- **Rectification du lot sur les défauts injectés** : hors de la table, 85 % étaient vus, et non 88. Série complète, douze lots : 2 614 vus, 21 trop longs, 451 non vus.
+
 ## 2026-12-31 · J03 · Hyperboles rapides, loi du mouvement figée
 
 - **Défaut trouvé en figeant la loi** : 5 orbites sur 1 350 étaient refusées. Toutes à 23 km/s près de la Terre, suivies 231 jours. L'intervalle de départ est trop grand, et 40 pas de Newton n'en sortaient pas. Plus vite encore, le calcul débordait et un écart infini passait pour une convergence : l'état non fini était ensuite refusé.
