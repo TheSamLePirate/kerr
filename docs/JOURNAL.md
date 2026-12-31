@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Un essai trop lourd sous Windows faisait échouer les vingt suivants
+
+- **Défaut.** La correction précédente passait sous Windows essai par essai, avec 200 s d'attente laissées au GPU pour le diagnostic. La suite entière, avec les 20 s du jeu, échouait : 10 essais de scène sur 31. J'avais annoncé Windows corrigé trop tôt. `l_ombre_d_un_relief_a_sa_longueur` cuit d'un coup l'horizon de dizaines de tuiles, trop pour un processeur en 20 s, puis laissait son décor dans le banc commun. Aucune image n'était fausse.
+- **Correction.** L'attente passe à 120 s quand le processeur dessine à la place d'une carte ; elle reste à 20 s sur une vraie carte. Un essai qui échoue rend un banc remis à neuf. Quatre essais du sol perdent des étapes en rendu logiciel, à seuils égaux : 5 vues d'air sur 30, 4 vues de programmes sur 6, une heure d'ombre sur 2, un lieu au mètre sur 3.
+- **Preuve.** 31 sur 31 sur WARP, en cinq parts sur cinq machines, avec l'attente définitive. 31 sur 31 sur Mac mini.
+- **Limites.** Ces essais ajoutent environ sept minutes à la CI de Windows. `nuages.png` y est à 0,498 % de points au-delà de huit niveaux pour 0,5 permis : la prochaine retouche des nuages peut le franchir sans défaut réel.
+
 ## 2026-12-31 · J03 · Sous Windows, le sol proche était noir
 
 - **Défaut.** Près du sol, le rendu logiciel de Windows (WARP) dessinait un ciel juste et un sol entièrement noir. Le Mac n'en montrait rien. Six machines hébergées, un réglage éteint à la fois, puis chaque valeur écrite une à une : les entrées de `relief_ici` étaient justes, sa sortie n'était pas un nombre. La même formule écrite de cinq autres façons donnait cinq nombres faux.

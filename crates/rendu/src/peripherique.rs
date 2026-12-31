@@ -6,6 +6,8 @@ use std::time::Duration;
 
 /// Attente maximale d'un travail GPU. Au-delà, le périphérique est tenu pour bloqué.
 const ATTENTE_MAX: Duration = Duration::from_secs(20);
+/// La même quand le processeur dessine à la place d'une carte : des dizaines de secondes n'y sont pas un blocage.
+const ATTENTE_LOGICIEL: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Adaptateur {
@@ -35,7 +37,7 @@ impl fmt::Display for ErreurGpu {
             Self::CapacitesManquantes(l) => write!(f, "capacités manquantes : {}", l.join(", ")),
             Self::Validation(d) => write!(f, "refus de validation : {d}"),
             Self::Perdu(d) => write!(f, "périphérique perdu : {d}"),
-            Self::Bloque => write!(f, "le GPU n'a pas répondu en {} s", ATTENTE_MAX.as_secs()),
+            Self::Bloque => write!(f, "le GPU n'a pas répondu à temps"),
         }
     }
 }
@@ -328,7 +330,11 @@ impl Peripherique {
         });
         let attente = wgpu::PollType::Wait {
             submission_index: None,
-            timeout: Some(ATTENTE_MAX),
+            timeout: Some(if self.fiche.logiciel {
+                ATTENTE_LOGICIEL
+            } else {
+                ATTENTE_MAX
+            }),
         };
         let fini = self.device.poll(attente);
         if let Some(p) = self.perte() {
