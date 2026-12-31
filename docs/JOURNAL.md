@@ -2,6 +2,17 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Toulon et la Provence, de l'orbite aux rues
+
+- **Un second lieu fin**, de Toulon à Hyères : photos jusqu'à 30 cm, relief LiDAR à 1,2 m. Deux archives, 953 et 276 Mio, pas publiées : l'accord de Sam ne porte que sur le Mont-Blanc.
+- **Plus de bord droit.** Un mètre par point à côté de 305 se voyait de l'orbite. Les photos continuent maintenant autour du lieu, de moins en moins fines : 10 km, puis 25, 60 et 100 (`ANNEAU`, `fabrique/lieu.py`). Trois photos près, toutes étaient déjà dans la réserve du jeu web.
+- **Des couleurs qui se suivent.** L'IGN change de source au-dessous du niveau 13 : la large prend toute la teinte de la fine, sans quoi l'anneau faisait une mosaïque. Au large, à plus d'un kilomètre et demi des côtes, la carte du monde remplace vingt photos aux bleus différents.
+- **Pas de photo n'est pas du blanc.** Là où sa couverture s'arrête en mer, l'IGN complète en blanc : ce blanc s'efface, sans toucher à la neige ni aux bateaux.
+- **La fabrique s'arrête et reprend** par lots de 480 tuiles, avec `KERR_MINUTES`, pour partager une machine.
+- **Vérifié** : huit vues regardées, de 250 km à 150 m, avec et sans nuages. Relief LiDAR au niveau 16 : 60 images absentes, dont 58 en mer. Les deux autres, au port, redemandées une fois : vides à l'IGN. Le niveau 15 y suffit.
+- **Mesures, Mac mini M1, descente jouée dans l'application, 1 920 × 1 080 à 66 %.** Images par seconde : 59,5 en orbite, 51,8 dans les nuages, 59,8 à l'arrivée, 53,8 en tournant au sol, 58,8 à la remontée.
+- **Limites.** Pas de bâtiments en volume : la ville est une photo posée sur le relief, plate au ras des rues. Le contour de la mer garde un point tous les 305 m. Le relief n'a pas d'anneau. Le Mont-Blanc garde son bord droit au nord, jusqu'à ce que sa couleur soit refaite de la même façon.
+
 ## 2026-12-31 · J04 · Suites d'images et examen du mouvement, et ce qu'ils ont trouvé
 
 - **Contribution.** Premier lot de C06, écrit. `kerr-capture <scène> <dossier> parcours=<fichier>` joue un trajet écrit avec la vraie partie, à pas exact (60 ou 24000/1001), et garde pour chaque image la lumière linéaire, la distance en mètres, le corps, la part des nuages, la finesse montrée et possible. `kerr-examen <suite>` cherche seul scintillements, sauts, images perdues ou répétées ; `kerr-examen <a> <b>` compare deux suites. `outils/suite.sh` écrit le trajet de J03.
