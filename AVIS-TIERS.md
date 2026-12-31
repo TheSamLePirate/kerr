@@ -12,6 +12,10 @@ Les données de `contenu/` ont leur origine et leur licence dans [`contenu/ORIGI
 
 **Diffusion multiple de l'air** (`crates/rendu/src/shaders/tables.wgsl`) : écrite d'après l'article de Sébastien Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique*, 2020. Paramétrage des tables d'après Éric Bruneton et Fabrice Neyret, 2008.
 
+**Lumière des nuages** (`crates/rendu/src/shaders/nuages.wgsl`, `lueur.wgsl`) : visibilité du Soleil rangée dans un volume, lumière rebondie en trois ordres et bourgeons, adaptés de `sat-clouds-lab` (Sam, 2026) et de [cloud-lab](https://github.com/lovisdotio/cloud-lab), licence MIT, © Lovis Odin.
+
+**Nuages du 2 octobre 2026** (`contenu/terre/nuages`) : produits VIIRS de NOAA-20 et NOAA-21, [données ouvertes de la NOAA](https://registry.opendata.aws/noaa-jpss/), dérivées et moyennées. La NOAA n'approuve pas ce programme.
+
 **Bibliothèques Rust liées au programme** : leurs avis sont réunis dans `LICENCES-TIERS.txt`, livré avec chaque paquet et écrit par `kerr-controle licences`.
 
 **DirectX Shader Compiler** (versions Windows seulement) : © Microsoft Corporation et les auteurs de LLVM, sous licence [University of Illinois / NCSA](https://github.com/microsoft/DirectXShaderCompiler/blob/main/LICENSE.TXT). Compilé par le projet [mach-dxcompiler](https://github.com/hexops/mach-dxcompiler) et contenu dans le programme.

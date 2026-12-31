@@ -99,7 +99,27 @@ pub(crate) struct Rayons {
     pub reference: (f64, f64),
 }
 
+/// Retour d'une direction, prise depuis la caméra en espace unité, à sa place dans l'image.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Reprojection {
+    pub lignes: [Vec3; 3],
+    pub o: Vec3,
+    pub reference: (f64, f64),
+}
+
 impl Rayons {
+    pub fn reprojection(&self) -> Reprojection {
+        // Direction = d0 + x dx + y dy : l'inverse de la matrice de colonnes dx, dy, d0.
+        let [c, a, b] = self.d;
+        let det = a.scalaire(b.vectoriel(c));
+        let l = [b.vectoriel(c), c.vectoriel(a), a.vectoriel(b)];
+        Reprojection {
+            lignes: l.map(|v| v * (1.0 / det)),
+            o: self.o,
+            reference: self.reference,
+        }
+    }
+
     /// `vers` : de la caméra au centre [m]. `axes` : des axes inertiels à ceux du corps.
     pub fn new(p: &Projection, vers: Vec3, axes: &Matrice3, rayons: (f64, f64)) -> Self {
         let unite = |v: Vec3| {
@@ -178,6 +198,29 @@ mod essais {
                 };
                 assert!(place(-0.1) < 1.0 && place(0.1) > 1.0, "{distance} {focale} {a}");
             }
+        }
+    }
+
+    /// Un point vu à une place y est retrouvé, même après un tour de caméra.
+    #[test]
+    fn un_point_retrouve_sa_place() {
+        let mut p = projection(1500.0);
+        p.axes = Matrice3::autour_z(0.4).apres(&Matrice3::autour_x(1.1));
+        let r = Rayons::new(
+            &p,
+            Vec3::new(2.0e6, -6.5e6, 1.0e6),
+            &Matrice3::autour_z(0.9),
+            (6.378e6, 6.357e6),
+        );
+        let q = r.reprojection();
+        for (x, y) in [(3.0, 700.0), (960.0, 540.0), (1900.5, 12.25)] {
+            let d = r.d[0] + r.d[1] * (x - r.reference.0) + r.d[2] * (y - r.reference.1);
+            let a = q.lignes.map(|l| l.scalaire(d * 0.37));
+            let place = (a[0] / a[2] + q.reference.0, a[1] / a[2] + q.reference.1);
+            assert!(
+                (place.0 - x).abs() < 1e-6 && (place.1 - y).abs() < 1e-6,
+                "{place:?}"
+            );
         }
     }
 

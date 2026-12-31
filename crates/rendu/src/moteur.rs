@@ -8,15 +8,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
-use kerr_contenu::scene::{Apparence, Atmosphere, Scene, faces};
+use kerr_contenu::scene::{Apparence, Atmosphere, Scene, dossiers_nuages, faces};
 use kerr_contenu::texture::Codage;
 use kerr_contenu::tuiles::{Cle, Nature, Table, Tuile};
-use kerr_mesures::math::asin;
+use kerr_mesures::math::{asin, exp};
 use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::{Cliche, CorpsVu};
 
-use crate::cartes::{Carte, Pret, depuis_demi, envoyer, envoyer_relief};
-use crate::geometrie::{Projection, Rayons};
+use crate::bornes;
+use crate::cartes::{Carte, Pret, depuis_demi, envoyer, envoyer_bornes, envoyer_relief};
+use crate::geometrie::{Projection, Rayons, Reprojection};
+use crate::lueur::Lueur;
 use crate::peripherique::{ErreurGpu, Peripherique};
 use crate::photometrie::{self, ALBEDO_TERRE};
 use crate::tables::{AIR, Tables, lisse, octets};
@@ -31,6 +33,19 @@ const NIVEAUX_HALO: u32 = 7;
 const LARGEUR_HALO: f64 = 0.65;
 /// Essais d'exposition d'une image isolée : la première mesure peut partir d'une image noire ou saturée.
 const REPRISES: usize = 4;
+/// Images de nuages réunies de plus après une coupe : la première montrée est déjà nette.
+const NUAGES_COUPE: usize = 8;
+/// Places des points calculés entre deux points voisins (Halton, bases 2 et 3).
+const DECALAGES: [(f64, f64); 8] = [
+    (0.5, 1.0 / 3.0),
+    (0.25, 2.0 / 3.0),
+    (0.75, 1.0 / 9.0),
+    (0.125, 4.0 / 9.0),
+    (0.625, 7.0 / 9.0),
+    (0.375, 2.0 / 9.0),
+    (0.875, 5.0 / 9.0),
+    (0.0625, 8.0 / 9.0),
+];
 /// Exposition de départ : plein soleil.
 const DEPART: f32 = 5.0e-5;
 const TAILLE_ETOILE: usize = 48;
@@ -39,7 +54,7 @@ const PLANETES_MAX: usize = 16;
 /// Rayon à l'image [points] où un corps cesse d'être un point, et où il n'est plus qu'un disque.
 const DISQUE: (f64, f64) = (2.0, 4.0);
 
-fn module(p: &Peripherique, nom: &str, sources: &[&str]) -> wgpu::ShaderModule {
+pub(crate) fn module(p: &Peripherique, nom: &str, sources: &[&str]) -> wgpu::ShaderModule {
     p.device.create_shader_module(wgpu::ShaderModuleDescriptor {
         // Direct3D prend ce nom pour celui d'un fichier et refuse les accents.
         label: nom.is_ascii().then_some(nom),
@@ -49,7 +64,7 @@ fn module(p: &Peripherique, nom: &str, sources: &[&str]) -> wgpu::ShaderModule {
 
 /// Genres de liaisons employés ici.
 #[derive(Clone, Copy)]
-enum Lien {
+pub(crate) enum Lien {
     Uniforme,
     Stockage,
     Image,
@@ -61,12 +76,25 @@ enum Lien {
     /// Grille d'entiers qui désigne les tuiles.
     Grille,
     Filtre,
+    /// Volume écrit par un calcul.
+    Ecriture,
 }
 
-fn disposition(
+pub(crate) fn disposition(
     p: &Peripherique,
     nom: &str,
     etapes: wgpu::ShaderStages,
+    liens: &[Lien],
+) -> wgpu::BindGroupLayout {
+    disposition_depuis(p, nom, etapes, 0, liens)
+}
+
+/// Liaisons numérotées depuis `premier`.
+pub(crate) fn disposition_depuis(
+    p: &Peripherique,
+    nom: &str,
+    etapes: wgpu::ShaderStages,
+    premier: u32,
     liens: &[Lien],
 ) -> wgpu::BindGroupLayout {
     let tampon = |ty| wgpu::BindingType::Buffer {
@@ -83,7 +111,7 @@ fn disposition(
         .iter()
         .enumerate()
         .map(|(i, l)| wgpu::BindGroupLayoutEntry {
-            binding: i as u32,
+            binding: premier + i as u32,
             visibility: etapes,
             ty: match l {
                 Lien::Uniforme => tampon(wgpu::BufferBindingType::Uniform),
@@ -98,6 +126,11 @@ fn disposition(
                     multisampled: false,
                 },
                 Lien::Filtre => wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                Lien::Ecriture => wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::WriteOnly,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                },
             },
             count: None,
         })
@@ -109,16 +142,25 @@ fn disposition(
         })
 }
 
-fn groupe(
+pub(crate) fn groupe(
     p: &Peripherique,
     layout: &wgpu::BindGroupLayout,
+    liens: &[wgpu::BindingResource<'_>],
+) -> wgpu::BindGroup {
+    groupe_depuis(p, layout, 0, liens)
+}
+
+pub(crate) fn groupe_depuis(
+    p: &Peripherique,
+    layout: &wgpu::BindGroupLayout,
+    premier: u32,
     liens: &[wgpu::BindingResource<'_>],
 ) -> wgpu::BindGroup {
     let entrees: Vec<_> = liens
         .iter()
         .enumerate()
         .map(|(i, r)| wgpu::BindGroupEntry {
-            binding: i as u32,
+            binding: premier + i as u32,
             resource: r.clone(),
         })
         .collect();
@@ -129,7 +171,7 @@ fn groupe(
     })
 }
 
-fn image(v: &wgpu::TextureView) -> wgpu::BindingResource<'_> {
+pub(crate) fn image(v: &wgpu::TextureView) -> wgpu::BindingResource<'_> {
     wgpu::BindingResource::TextureView(v)
 }
 
@@ -219,7 +261,7 @@ fn envoyer_bruit(p: &Peripherique) -> wgpu::TextureView {
         mip_level_count: niveaux.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D3,
-        format: wgpu::TextureFormat::R8Snorm,
+        format: wgpu::TextureFormat::Rgba8Snorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,
@@ -237,7 +279,7 @@ fn envoyer_bruit(p: &Peripherique) -> wgpu::TextureView {
             &octets,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(e.width),
+                bytes_per_row: Some(4 * e.width),
                 rows_per_image: Some(e.height),
             },
             e,
@@ -257,6 +299,8 @@ pub struct Atelier {
     /// Détail des nuages, commun à toutes les planètes, et de quoi le lire bout à bout.
     bruit: wgpu::TextureView,
     repete: wgpu::Sampler,
+    /// Sans mélange entre points voisins : une borne moyennée n'en est plus une.
+    net: wgpu::Sampler,
 }
 
 /// Effets que le joueur allume, éteint ou règle. L'image reste juste sans eux, sauf ce que chacun porte.
@@ -267,8 +311,8 @@ pub struct Effets {
     pub nuages: bool,
     /// Pas du volume des nuages. Zéro : couche plate, comme de très loin.
     pub pas_nuages: u32,
-    /// Volume calculé pour chaque point de l'image, au lieu d'un sur quatre.
-    pub nuages_pleins: bool,
+    /// Côté du carré de points de l'image dont le volume ne calcule qu'un seul, de 1 à 4. Les images suivantes comblent.
+    pub maille_nuages: u32,
     /// Petits cratères inventés sous la finesse des données lunaires.
     pub detail_lune: bool,
     pub ombres_nuages: bool,
@@ -291,7 +335,7 @@ impl Default for Effets {
             etoiles: true,
             nuages: true,
             pas_nuages: 20,
-            nuages_pleins: false,
+            maille_nuages: 3,
             detail_lune: true,
             ombres_nuages: true,
             ombres_relief: true,
@@ -317,7 +361,6 @@ impl Effets {
             self.villes,
             self.reflets,
             self.relief,
-            self.nuages_pleins,
             self.detail_lune,
         ]
         .iter()
@@ -329,6 +372,16 @@ impl Effets {
 
 /// Exposition d'un œil habitué au noir : quatre fois moins que la nuit complète, assez pour lire la Voie lactée.
 pub const CIEL_VISIBLE: f32 = 100.0;
+
+/// Un pour un œil dans l'espace ou de nuit, zéro sous un ciel de jour. `o` : caméra en espace unité.
+fn air_sombre((o, soleil): (Vec3, Vec3)) -> f64 {
+    let r = o.norme();
+    // Air restant au-dessus de la caméra, hauteur d'échelle de huit kilomètres.
+    let air = exp(-(r - 1.0).max(0.0) * 6_378.0 / 8.0);
+    // Soleil de douze degrés sous l'horizon à deux.
+    let jour = ((o.scalaire(soleil) / r + 0.208) / 0.173).clamp(0.0, 1.0);
+    exp(-air * jour * jour * (3.0 - 2.0 * jour) / 2.0e-3)
+}
 
 /// Programmes et réglages, communs à toutes les scènes.
 pub struct Moteur {
@@ -342,6 +395,16 @@ pub struct Moteur {
     terre_ajouter: wgpu::RenderPipeline,
     nuager: wgpu::RenderPipeline,
     d_volume: wgpu::BindGroupLayout,
+    cumuler: wgpu::RenderPipeline,
+    d_cumul: wgpu::BindGroupLayout,
+    reprise: wgpu::Buffer,
+    /// Vue de l'image d'avant, et images déjà réunies.
+    precedente: Option<(Reprojection, u32)>,
+    /// Images réunies depuis la dernière coupe.
+    rang: u32,
+    /// Part de l'air sombre entre la caméra et l'espace. Zéro sous un ciel de jour, qui noie les étoiles.
+    nuit: f64,
+    lueur: Lueur,
     voie: wgpu::RenderPipeline,
     etoiles: wgpu::RenderPipeline,
     halo_reduire: wgpu::RenderPipeline,
@@ -478,7 +541,15 @@ struct Cible {
     halo: Vec<wgpu::TextureView>,
     /// Volume des nuages, air au-dessus et en dessous, à demi-définition.
     volume: [wgpu::TextureView; 3],
-    g_volume: wgpu::BindGroup,
+    /// Nuages accumulés : l'image d'avant et celle-ci.
+    histoire: [wgpu::TextureView; 2],
+    /// Celle que cette image écrit.
+    neuve: usize,
+    g_cumul: [wgpu::BindGroup; 2],
+    /// Un par accumulation, puis par cache de lumière.
+    g_volume: [[wgpu::BindGroup; 2]; 2],
+    /// Points d'image par point calculé des nuages.
+    echelle: u32,
     g_compter: wgpu::BindGroup,
     g_reduire: Vec<wgpu::BindGroup>,
     g_agrandir: Vec<wgpu::BindGroup>,
@@ -509,8 +580,12 @@ struct CorpsGpu {
     genre: Genre,
     reglages: wgpu::Buffer,
     groupe: wgpu::BindGroup,
-    /// Rang de ses deux archives de tuiles dans la scène.
-    fines: [Option<usize>; 2],
+    /// Rang de ses archives de tuiles dans la scène : couleur, eau, relief.
+    fines: [Option<usize>; 3],
+    /// Caméra et direction du Soleil dans son espace unité.
+    vue: (Vec3, Vec3),
+    /// De quoi retrouver la place d'un de ses points dans cette image.
+    reprojection: Reprojection,
 }
 
 /// Une scène copiée sur le GPU. La lâcher rend sa mémoire.
@@ -538,7 +613,7 @@ pub struct Demande<'a> {
     pub coupe: bool,
 }
 
-const RELATIF_CORPS: usize = 6 * 16 + 2 * 16 + 4 * 16 + 3 * 16 + 2 * 16;
+const RELATIF_CORPS: usize = 6 * 16 + 2 * 16 + 4 * 16 + 3 * 16 + 3 * 16;
 
 impl Moteur {
     pub fn new(p: &Peripherique, format: wgpu::TextureFormat) -> Result<Self, ErreurGpu> {
@@ -553,6 +628,7 @@ impl Moteur {
         let corps = include_str!("shaders/corps.wgsl");
         let cartes = include_str!("shaders/cartes.wgsl");
         let tuiles = include_str!("shaders/tuiles.wgsl");
+        let relief = include_str!("shaders/relief.wgsl");
         let tout = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let points = wgpu::ShaderStages::FRAGMENT;
         let d_image = disposition(p, "image", tout, &[Uniforme, Stockage]);
@@ -563,19 +639,19 @@ impl Moteur {
             points,
             &[
                 Uniforme, Filtre, Image, Image, Uniforme, Uniforme, Grille, Pile, Grille, Pile, Volume,
-                Filtre,
+                Filtre, Cube, Filtre,
             ],
         );
         let d_terre = disposition(
             p,
             "terre",
-            points,
+            points | wgpu::ShaderStages::COMPUTE,
             &[
                 Uniforme, Uniforme, Image, Image, Image, Filtre, Filtre, Cube, Cube, Cube, Cube, Image,
-                Grille, Pile, Grille, Pile, Volume, Filtre,
+                Grille, Pile, Grille, Pile, Volume, Filtre, Cube, Grille, Pile, Cube, Filtre, Cube,
             ],
         );
-        let d_volume = disposition(p, "volume", points, &[Image, Image, Image]);
+        let d_volume = disposition(p, "volume", points, &[Image, Image, Image, Volume, Uniforme]);
         let d_ciel = disposition(p, "ciel", tout, &[Image, Filtre, Stockage]);
         let d_halo = disposition(p, "halo", points, &[Image, Filtre]);
         let d_sortie = disposition(p, "sortie", points, &[Image, Image, Filtre, Uniforme]);
@@ -594,22 +670,37 @@ impl Moteur {
                 corps,
                 cartes,
                 tuiles,
+                relief,
                 include_str!("shaders/roche.wgsl"),
             ],
         );
-        let m_terre = module(
+        let sources_terre = [
+            constantes,
+            commun,
+            corps,
+            cartes,
+            tuiles,
+            relief,
+            AIR,
+            include_str!("shaders/terre_liens.wgsl"),
+            include_str!("shaders/terre.wgsl"),
+            include_str!("shaders/nuages.wgsl"),
+        ];
+        let m_terre = module(p, "terre", &sources_terre);
+        let lueur = Lueur::new(p, &sources_terre.concat(), &d_terre);
+        let m_cumul = module(
             p,
-            "terre",
+            "cumul",
             &[
                 constantes,
                 commun,
                 corps,
-                cartes,
-                tuiles,
                 AIR,
-                include_str!("shaders/terre.wgsl"),
+                include_str!("shaders/terre_liens.wgsl"),
+                include_str!("shaders/cumul.wgsl"),
             ],
         );
+        let d_cumul = disposition(p, "cumul", points, &[Image, Image, Image, Uniforme]);
         let m_ciel = module(
             p,
             "ciel",
@@ -664,7 +755,7 @@ impl Moteur {
                 })
         };
         let vide = |taille: usize, usage| p.tampon(&vec![0; taille], usage);
-        let image = vide(80, wgpu::BufferUsages::UNIFORM);
+        let image = vide(96, wgpu::BufferUsages::UNIFORM);
         let etat = p.tampon(
             &[DEPART.to_le_bytes(), [0; 4], [0; 4], [0; 4]].concat(),
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
@@ -677,7 +768,15 @@ impl Moteur {
         Self {
             etoile: corps(&m_etoile, "dessiner", &d_etoile, couvrir),
             roche: corps(&m_roche, "dessiner", &d_roche, couvrir),
-            terre_eteindre: corps(&m_terre, "eteindre", &d_terre, eteindre),
+            terre_eteindre: dessin(
+                &m_terre,
+                "plein_ecran",
+                "eteindre",
+                &[&d_image, &d_terre, &d_volume],
+                Some(eteindre),
+                LUMIERE,
+                false,
+            ),
             terre_ajouter: dessin(
                 &m_terre,
                 "plein_ecran",
@@ -693,14 +792,29 @@ impl Moteur {
                     module: &m_terre,
                     sommets: "plein_ecran",
                     points: "nuager",
-                    dispositions: &[&d_image, &d_terre],
+                    dispositions: &[&d_image, &d_terre, &lueur.d_lire],
                     format: LUMIERE,
                     melange: None,
                     bande: false,
                     cibles: 3,
                 },
             ),
+            cumuler: dessin(
+                &m_cumul,
+                "plein_ecran",
+                "cumuler",
+                &[&d_image, &d_terre, &d_cumul],
+                None,
+                LUMIERE,
+                false,
+            ),
+            d_cumul,
+            reprise: vide(80, wgpu::BufferUsages::UNIFORM),
+            precedente: None,
+            rang: 0,
+            nuit: 1.0,
             d_volume,
+            lueur,
             voie: corps(&m_ciel, "voie_lactee", &d_ciel, derriere),
             etoiles: dessin(
                 &m_ciel,
@@ -746,6 +860,10 @@ impl Moteur {
                     anisotropy_clamp: 8,
                     ..Default::default()
                 }),
+                net: p.device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("net"),
+                    ..Default::default()
+                }),
                 bruit: envoyer_bruit(p),
                 repete: p.device.create_sampler(&wgpu::SamplerDescriptor {
                     label: Some("bout à bout"),
@@ -770,9 +888,15 @@ impl Moteur {
     }
 
     fn preparer_cible(&mut self, p: &Peripherique, taille: (u32, u32)) {
-        if self.cible.as_ref().is_some_and(|c| c.taille == taille) {
+        let echelle = self.effets.maille_nuages.clamp(1, 4);
+        if self
+            .cible
+            .as_ref()
+            .is_some_and(|c| c.taille == taille && c.echelle == echelle)
+        {
             return;
         }
+        self.precedente = None;
         let texture = |l: u32, h: u32| {
             p.device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -798,7 +922,8 @@ impl Moteur {
         let halo: Vec<_> = (1..=NIVEAUX_HALO)
             .map(|n| texture(taille.0 >> n, taille.1 >> n))
             .collect();
-        let volume = [(); 3].map(|()| texture(taille.0.div_ceil(2), taille.1.div_ceil(2)));
+        let volume = [(); 3].map(|()| texture(taille.0.div_ceil(echelle), taille.1.div_ceil(echelle)));
+        let histoire = [(); 2].map(|()| texture(taille.0, taille.1));
         let filtre = || wgpu::BindingResource::Sampler(&self.atelier.lisse);
         let lit = |v: &wgpu::TextureView| groupe(p, &self.d_halo, &[image(v), filtre()]);
         self.cible = Some(Cible {
@@ -829,7 +954,32 @@ impl Moteur {
             ),
             appliquee: p.tampon(&[0; 16], wgpu::BufferUsages::COPY_SRC),
             taille,
-            g_volume: groupe(p, &self.d_volume, &volume.each_ref().map(image)),
+            g_volume: histoire.each_ref().map(|h| {
+                self.lueur.caches().map(|(vue, boite)| {
+                    let (b, c) = (image(&volume[1]), image(&volume[2]));
+                    groupe(
+                        p,
+                        &self.d_volume,
+                        &[image(h), b, c, image(vue), boite.as_entire_binding()],
+                    )
+                })
+            }),
+            // Écrire l'une demande de lire l'autre.
+            g_cumul: [1, 0].map(|autre| {
+                groupe(
+                    p,
+                    &self.d_cumul,
+                    &[
+                        image(&volume[0]),
+                        image(&volume[2]),
+                        image(&histoire[autre]),
+                        self.reprise.as_entire_binding(),
+                    ],
+                )
+            }),
+            histoire,
+            neuve: 0,
+            echelle,
             volume,
             lumiere,
             halo,
@@ -867,7 +1017,6 @@ impl Moteur {
         let taille = (d.taille.0.max(1), d.taille.1.max(1));
         self.preparer_cible(p, taille);
         let proj = Projection::new(d.cliche, taille.0, taille.1);
-        self.ecrire_image(p, d, &proj);
         for f in &mut scene.fines {
             f.avancer(p, d.dt.as_secs_f32(), d.coupe);
         }
@@ -883,23 +1032,59 @@ impl Moteur {
             ]),
         );
 
+        // Le cache de lumière des nuages d'abord : entier après une coupe, sinon une tranche par image.
+        let terre = lots
+            .iter()
+            .map(|l| &scene.corps[l.corps])
+            .rfind(|c| matches!(c.genre, Genre::Terre { .. }))
+            .filter(|_| self.effets.nuages);
+        self.nuit = lots
+            .iter()
+            .map(|l| &scene.corps[l.corps])
+            .rfind(|c| matches!(c.genre, Genre::Terre { .. }))
+            .map_or(1.0, |c| air_sombre(c.vue));
+        let mut cuisson = terre.and_then(|c| self.lueur.preparer(p, c.vue, d.coupe));
+        let vue = lots
+            .iter()
+            .rfind(|l| matches!(scene.corps[l.corps].genre, Genre::Terre { .. }))
+            .map(|l| scene.corps[l.corps].reprojection);
         if d.coupe {
-            for _ in 0..REPRISES {
+            self.precedente = None;
+            for i in 0..REPRISES + NUAGES_COUPE {
+                self.reprendre(p, d, &proj, vue);
                 self.regler(p, d, true);
                 let mut e = p
                     .device
                     .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-                self.corps(&mut e, scene, &lots);
-                self.mesurer(p, &mut e);
-                self.accommoder(p, &mut e);
+                if let (Some(k), Some(c)) = (cuisson.take(), terre) {
+                    self.lueur.cuire(&mut e, &c.groupe, k, None);
+                }
+                self.nuages(&mut e, scene, &lots, false);
+                // L'exposition se règle vite ; les nuages demandent quelques images de plus.
+                if i < REPRISES {
+                    self.corps(&mut e, scene, &lots, false);
+                    self.mesurer(p, &mut e);
+                    self.accommoder(p, &mut e);
+                }
                 p.queue.submit([e.finish()]);
             }
         }
+        self.reprendre(p, d, &proj, vue);
         self.regler(p, d, false);
         let mut e = p
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        self.corps(&mut e, scene, &lots);
+        let cuit = cuisson.is_some();
+        if let (Some(k), Some(c)) = (cuisson, terre) {
+            let marques = self.chrono.as_ref().map(|c| wgpu::ComputePassTimestampWrites {
+                query_set: &c.marques,
+                beginning_of_pass_write_index: Some(0),
+                end_of_pass_write_index: None,
+            });
+            self.lueur.cuire(&mut e, &c.groupe, k, marques);
+        }
+        let nuages = self.nuages(&mut e, scene, &lots, !cuit);
+        self.corps(&mut e, scene, &lots, !cuit && !nuages);
         self.mesurer(p, &mut e);
         self.ciel(&mut e, scene);
         if let Some(c) = &self.cible {
@@ -923,20 +1108,50 @@ impl Moteur {
         }
     }
 
+    /// Prépare la prochaine accumulation des nuages : décalage des points calculés, et vue de l'image d'avant.
+    fn reprendre(&mut self, p: &Peripherique, d: &Demande<'_>, proj: &Projection, vue: Option<Reprojection>) {
+        let (avant, faites) = self.precedente.unwrap_or((Reprojection::default(), 0));
+        self.rang = if faites == 0 { 0 } else { self.rang.wrapping_add(1) };
+        self.ecrire_image(p, d, proj);
+        let v = |v: Vec3, w: f64| [v.x, v.y, v.z, w];
+        let [a, b, c] = avant.lignes;
+        let l = [
+            v(a, 0.0),
+            v(b, 0.0),
+            v(c, 0.0),
+            v(avant.o, f64::from(faites)),
+            [avant.reference.0, avant.reference.1, 0.0, 0.0],
+        ];
+        p.queue.write_buffer(&self.reprise, 0, &octets(l.as_flattened()));
+        self.precedente = vue.map(|r| (r, (faites + 1).min(64)));
+        if let Some(c) = &mut self.cible {
+            c.neuve = 1 - c.neuve;
+        }
+    }
+
     fn ecrire_image(&self, p: &Peripherique, d: &Demande<'_>, proj: &Projection) {
         let [droite, haut, arriere] = proj.axes.0;
         let b = d.cliche.beta;
+        let echelle = f64::from(self.cible.as_ref().map_or(1, |c| c.echelle));
+        // Suite de Halton : huit places qui couvrent bien l'intervalle entre deux points calculés.
+        let (x, y) = DECALAGES[self.rang as usize % DECALAGES.len()];
         let v = [
             [proj.largeur, proj.hauteur, proj.focale, d.cliche.annees],
             [
                 droite.x,
                 droite.y,
                 droite.z,
-                f64::from(if self.effets.etoiles { CIEL_VISIBLE } else { 0.0 }),
+                f64::from(if self.effets.etoiles { CIEL_VISIBLE } else { 0.0 }) * self.nuit,
             ],
             [haut.x, haut.y, haut.z, f64::from(self.effets.bits())],
             [arriere.x, arriere.y, arriere.z, f64::from(self.effets.pas_nuages)],
             [b.x, b.y, b.z, DISPERSION],
+            [
+                (x - 0.5) * echelle,
+                (y - 0.5) * echelle,
+                echelle,
+                f64::from(self.rang % 64),
+            ],
         ];
         p.queue.write_buffer(&self.image, 0, &octets(v.as_flattened()));
     }
@@ -979,7 +1194,69 @@ impl Moteur {
         })
     }
 
-    fn corps(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu, lots: &[Lot]) {
+    /// Air et nuages à demi-définition, puis leur accumulation. Rend faux si rien n'est à faire.
+    fn nuages(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu, lots: &[Lot], premier: bool) -> bool {
+        let Some(c) = &self.cible else { return false };
+        let Some(l) = lots
+            .iter()
+            .rfind(|l| matches!(scene.corps[l.corps].genre, Genre::Terre { .. }))
+        else {
+            return false;
+        };
+        let attache = |view| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                        a: 1.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })
+        };
+        let (x, y, largeur, hauteur) = l.rectangle;
+        {
+            let cibles = c.volume.each_ref().map(attache);
+            let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("air et nuages"),
+                color_attachments: &cibles,
+                timestamp_writes: self.chrono.as_ref().and_then(|c| c.marques(0, premier, false)),
+                ..Default::default()
+            });
+            let k = c.echelle;
+            // Un point de plus de chaque côté : le décalage et la lecture entre points y puisent.
+            let borne = |v: u32, t: u32| v.min(t.div_ceil(k));
+            let (x0, y0) = ((x / k).saturating_sub(1), (y / k).saturating_sub(1));
+            let x1 = borne((x + largeur).div_ceil(k) + 1, c.taille.0);
+            let y1 = borne((y + hauteur).div_ceil(k) + 1, c.taille.1);
+            r.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+            r.set_bind_group(0, &self.g_image, &[]);
+            r.set_bind_group(1, &scene.corps[l.corps].groupe, &[]);
+            r.set_bind_group(2, self.lueur.lire(), &[]);
+            r.set_pipeline(&self.nuager);
+            r.draw(0..3, 0..1);
+        }
+        let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("cumul des nuages"),
+            color_attachments: &[attache(&c.histoire[c.neuve])],
+            ..Default::default()
+        });
+        r.set_scissor_rect(x, y, largeur, hauteur);
+        r.set_bind_group(0, &self.g_image, &[]);
+        r.set_bind_group(1, &scene.corps[l.corps].groupe, &[]);
+        r.set_bind_group(2, &c.g_cumul[c.neuve], &[]);
+        r.set_pipeline(&self.cumuler);
+        r.draw(0..3, 0..1);
+        true
+    }
+
+    /// `premier` : rien n'a encore été chronométré dans cette image.
+    fn corps(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu, lots: &[Lot], premier: bool) {
         let Some(c) = &self.cible else { return };
         let vide = wgpu::LoadOp::Clear(wgpu::Color {
             r: 0.0,
@@ -987,39 +1264,9 @@ impl Moteur {
             b: 0.0,
             a: 1.0,
         });
-        let terre = lots
-            .iter()
-            .rfind(|l| matches!(scene.corps[l.corps].genre, Genre::Terre { .. }))
-            .filter(|_| !self.effets.nuages_pleins);
-        if let Some(l) = terre {
-            let cibles = c.volume.each_ref().map(|view| {
-                Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: vide,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })
-            });
-            let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("air et nuages"),
-                color_attachments: &cibles,
-                timestamp_writes: self.chrono.as_ref().and_then(|c| c.marques(0, true, false)),
-                ..Default::default()
-            });
-            let (x, y, largeur, hauteur) = l.rectangle;
-            let (x1, y1) = ((x + largeur).div_ceil(2), (y + hauteur).div_ceil(2));
-            r.set_scissor_rect(x / 2, y / 2, x1 - x / 2, y1 - y / 2);
-            r.set_bind_group(0, &self.g_image, &[]);
-            r.set_bind_group(1, &scene.corps[l.corps].groupe, &[]);
-            r.set_pipeline(&self.nuager);
-            r.draw(0..3, 0..1);
-        }
-        let mut r = self.passe(e, 0, (terre.is_none(), true), &c.lumiere, vide);
+        let mut r = self.passe(e, 0, (premier, true), &c.lumiere, vide);
         r.set_bind_group(0, &self.g_image, &[]);
-        r.set_bind_group(2, &c.g_volume, &[]);
+        r.set_bind_group(2, &c.g_volume[c.neuve][self.lueur.avant()], &[]);
         for l in lots {
             let c = &scene.corps[l.corps];
             let (x, y, largeur, hauteur) = l.rectangle;
@@ -1179,7 +1426,7 @@ impl Atelier {
             _ => Err(absent(f)),
         };
         let relief = |f: &str| match &*lire(f)? {
-            Pret::Relief(r) => Ok((envoyer_relief(p, r), r.bornes())),
+            Pret::Relief(r, sommets) => Ok((envoyer_relief(p, r), envoyer_bornes(p, sommets), r.bornes())),
             _ => Err(absent(f)),
         };
         let cube = |dossier: &str| {
@@ -1187,12 +1434,24 @@ impl Atelier {
             let prets = noms.iter().map(|f| lire(f)).collect::<Result<Vec<_>, _>>()?;
             let mut t = Vec::new();
             for (f, p) in noms.iter().zip(&prets) {
-                let Pret::Texture(x) = &**p else {
+                let (Pret::Texture(x) | Pret::Nuages(x, _)) = &**p else {
                     return Err(absent(f));
                 };
                 t.push(x);
             }
             envoyer(p, &t)
+        };
+        let extremes = |dossier: &str| {
+            let lus = faces(dossier)
+                .iter()
+                .map(|f| lire(f))
+                .collect::<Result<Vec<_>, _>>()?;
+            lus.iter()
+                .map(|p| match &**p {
+                    Pret::Nuages(_, e) => Ok(e.clone()),
+                    _ => Err(absent(dossier)),
+                })
+                .collect::<Result<Vec<_>, _>>()
         };
         let mut fines: Vec<Fines> = Vec::new();
         let mut ouvrir = |nom: &Option<String>, nature: Nature| {
@@ -1212,7 +1471,7 @@ impl Atelier {
         };
         let mut corps = Vec::new();
         for c in &scene.corps {
-            let mut siennes = [None; 2];
+            let mut siennes = [None; 3];
             let reglages = p.tampon(&vec![0; RELATIF_CORPS], wgpu::BufferUsages::UNIFORM);
             let filtre = |s| wgpu::BindingResource::Sampler(s);
             let (genre, groupe) = match &c.apparence {
@@ -1235,13 +1494,13 @@ impl Atelier {
                 } => {
                     let (vues_couleur, a) = ouvrir(couleur_fine, Nature::Couleur(Codage::Lineaire));
                     let (vues_relief, b) = ouvrir(relief_fin, Nature::Hauteurs);
-                    siennes = [a, b];
+                    siennes = [a, None, b];
                     let Pret::Albedo(t, moyenne) = &*lire(couleur)? else {
                         return Err(absent(couleur));
                     };
                     let albedo = noter(envoyer(p, &[t])?);
-                    let (carte, bornes) = relief(hauteurs)?;
-                    let carte = noter(carte);
+                    let (carte, sommets, bornes) = relief(hauteurs)?;
+                    let (carte, sommets) = (noter(carte), noter(sommets));
                     let phases: Vec<f64> = photometrie::phases().iter().map(|&x| x.into()).collect();
                     let phases = p.tampon(&octets(&phases), wgpu::BufferUsages::UNIFORM);
                     let penombre = p.tampon(&[0; 64 * 16], wgpu::BufferUsages::UNIFORM);
@@ -1261,6 +1520,8 @@ impl Atelier {
                             image(&vues_relief.1),
                             image(&self.bruit),
                             filtre(&self.repete),
+                            image(&sommets),
+                            filtre(&self.net),
                         ],
                     );
                     let genre = Genre::Roche {
@@ -1280,19 +1541,27 @@ impl Atelier {
                     eau,
                     jour_fin,
                     eau_fine,
+                    relief_fin,
                     luminance_nuit,
                     altitude_nuages,
                     atmosphere,
                 } => {
                     let (vues_jour, a) = ouvrir(jour_fin, Nature::Couleur(Codage::Srgb));
                     let (vues_eau, b) = ouvrir(eau_fine, Nature::Grandeur);
-                    siennes = [a, b];
+                    let (vues_relief, c_relief) = ouvrir(relief_fin, Nature::Hauteurs);
+                    siennes = [a, b, c_relief];
                     let tables = Tables::calculer(p, atmosphere, c.figure.demi_grand_axe().0);
-                    let cartes = [jour, nuages, nuit, eau]
+                    let [forme, matiere] = dossiers_nuages(nuages);
+                    let cartes = [jour, &forme, nuit, eau, &matiere]
                         .map(|d| cube(d).map(&mut noter))
                         .into_iter()
                         .collect::<Result<Vec<_>, _>>()?;
-                    let carte = noter(relief(hauteurs)?.0);
+                    let (hauts, bas) = (extremes(&forme)?, extremes(&matiere)?);
+                    let bornes =
+                        bornes::niveaux(&hauts.iter().collect::<Vec<_>>(), &bas.iter().collect::<Vec<_>>());
+                    let bornes = noter(envoyer_bornes(p, &bornes));
+                    let (carte, sommets, _) = relief(hauteurs)?;
+                    let (carte, sommets) = (noter(carte), noter(sommets));
                     let g = groupe(
                         p,
                         &self.d_terre,
@@ -1315,10 +1584,16 @@ impl Atelier {
                             image(&vues_eau.1),
                             image(&self.bruit),
                             filtre(&self.repete),
+                            image(&cartes[4]),
+                            image(&vues_relief.0),
+                            image(&vues_relief.1),
+                            image(&bornes),
+                            filtre(&self.net),
+                            image(&sommets),
                         ],
                     );
                     let genre = Genre::Terre {
-                        atmosphere: *atmosphere,
+                        atmosphere: **atmosphere,
                         nuages: *altitude_nuages,
                         villes: *luminance_nuit,
                     };
@@ -1330,6 +1605,8 @@ impl Atelier {
                 reglages,
                 groupe,
                 fines: siennes,
+                vue: (Vec3::NUL, Vec3::NUL),
+                reprojection: Reprojection::default(),
             });
         }
         let voie = noter(texture(&scene.ciel.voie_lactee)?);
@@ -1557,6 +1834,13 @@ impl SceneGpu {
         n.extend([vu.rayons.0, vu.rayons.0, vu.rayons.1, r.reference.1]);
 
         let soleil = self.soleil().filter(|s| s.0 != i);
+        self.corps[i].reprojection = r.reprojection();
+        self.corps[i].vue = (
+            r.o,
+            soleil
+                .and_then(|(s, _)| vu.axes.appliquer(vu.voisins[s]).unitaire())
+                .unwrap_or(Vec3::NUL),
+        );
         // Lumière principale, puis le voisin qui en renvoie le plus.
         let mut taille = 0.0;
         match soleil {

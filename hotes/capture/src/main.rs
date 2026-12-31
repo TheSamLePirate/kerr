@@ -3,10 +3,13 @@
 //!     kerr-capture <scène> <image.png> [clé=valeur…]
 //!
 //! Clés : taille=1920x1080, contenu=<dossier>, finesse=haute|moyenne|basse, adaptateur=logiciel, date=<UTC>,
-//! ancre, cible, longitude, latitude, distance, champ, droite, haut, correction, solidaire=oui|non,
+//! ancre, cible, longitude, latitude, distance, champ, droite, haut, correction, solidaire=oui|non, bornes=non,
 //! pas-nuages=<pas du volume, 0 : plats>,
 //! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-relief, detail-lune, air, villes, reflets,
-//! relief, halo>, nuages-pleins=oui, contraste=1.25, couleur=1.15.
+//! relief, halo>, maille-nuages=1 à 4, contraste=1.25, couleur=1.15.
+//!
+//! Film : film=<images> et fin-longitude, fin-latitude, fin-distance, fin-haut, fin-droite, fin-champ. La sortie est alors une
+//! suite d'images brutes RGBA, à donner à ffmpeg. En attendant l'outil vidéo de J04.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -20,7 +23,7 @@ use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
 use kerr_mesures::temps::{DateUtc, Duree};
 use kerr_rendu::cartes::{Finesse, Pret, taches};
-use kerr_rendu::moteur::{Archives, Demande, Effets, Moteur};
+use kerr_rendu::moteur::{Archives, Demande, Effets, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, Peripherique};
 use kerr_vue::cliche::Cliche;
 use kerr_vue::point::Point;
@@ -79,6 +82,10 @@ fn executer(args: &[String]) -> Resultat<()> {
     let (mut taille, mut finesse, mut adaptateur, mut quand) =
         ((1920, 1080), Finesse::Haute, Adaptateur::Materiel, scene.date);
     let mut mesurees = 0u32;
+    let mut libre = false;
+    // Film : images calculées en mouvement, de la pose donnée à celle des clés `fin-…`.
+    let mut film = 0u32;
+    let mut fin = std::collections::BTreeMap::new();
     let mut effets = Effets::default();
     for (k, v) in cles {
         let degres = || v.parse().map(Radians::depuis_degres);
@@ -100,7 +107,7 @@ fn executer(args: &[String]) -> Resultat<()> {
             "pas-nuages" => effets.pas_nuages = v.parse()?,
             "contraste" => effets.contraste = v.parse()?,
             "couleur" => effets.couleur = v.parse()?,
-            "nuages-pleins" => effets.nuages_pleins = v == "oui",
+            "maille-nuages" => effets.maille_nuages = v.parse()?,
             "sans" => {
                 for e in v.split(',') {
                     *match e {
@@ -128,13 +135,21 @@ fn executer(args: &[String]) -> Resultat<()> {
             "champ" => p.champ = degres()?,
             "droite" => p.ecart.0 = degres()?,
             "haut" => p.ecart.1 = degres()?,
+            "film" => film = v.parse()?,
+            "fin-longitude" | "fin-latitude" | "fin-distance" | "fin-haut" | "fin-droite" | "fin-champ" => {
+                fin.insert(&k[4..], v.parse::<f64>()?);
+            }
+            "bornes" => libre = v == "non",
             "distance" => p.distance = Metres(v.parse()?),
             "correction" => p.correction = v.parse()?,
             _ => return Err(format!("clé inconnue : {k}").into()),
         }
     }
     let secours = p.clone();
-    p.borner(&systeme, &secours);
+    // Au ras du sol, sous les nuages : hors de ce que le joueur peut faire aujourd'hui, pour préparer la descente.
+    if !libre {
+        p.borner(&systeme, &secours);
+    }
     let t = quand.vers_tai().map_err(|e| format!("{e:?}"))?.0;
     let camera = p.camera(&systeme, t).map_err(|e| format!("{e:?}"))?;
     let cliche = Cliche::prendre(&systeme, &camera, p.correction, t).map_err(|e| format!("{e:?}"))?;
@@ -174,25 +189,7 @@ fn executer(args: &[String]) -> Resultat<()> {
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    let mut tuiles = 0;
-    loop {
-        let demandes = s.demander(&cliche, taille);
-        if demandes.is_empty() {
-            break;
-        }
-        tuiles += demandes.len();
-        let lues = std::thread::scope(|e| {
-            let fils: Vec<_> = demandes
-                .iter()
-                .map(|d| e.spawn(|| kerr_hote::contenus::tuile(&racine, &d.archive, d.place, d.nature)))
-                .collect();
-            fils.into_iter().map(|f| f.join().ok()).collect::<Vec<_>>()
-        });
-        for (d, t) in demandes.iter().zip(lues) {
-            let t = t.ok_or("une tuile a paniqué")?.map_err(|e| e.to_string())?;
-            s.poser(&gpu, d.carte, d.cle, Some(&t));
-        }
-    }
+    let tuiles = garnir(&gpu, &mut s, &cliche, taille, &racine)?;
     println!("{tuiles} tuiles fines");
     let demande = Demande {
         cliche: &cliche,
@@ -234,6 +231,64 @@ fn executer(args: &[String]) -> Resultat<()> {
             total(durees.len() / 2)
         );
     }
+    if film > 0 {
+        let depart = p.clone();
+        let mut flux = std::io::BufWriter::new(std::fs::File::create(sortie)?);
+        let mut pire = Vec::new();
+        for i in 0..film {
+            let part = f64::from(i) / f64::from((film - 1).max(1));
+            // Départ et arrivée en douceur.
+            let part = part * part * (3.0 - 2.0 * part);
+            let mut p = depart.clone();
+            for (k, &v) in &fin {
+                let entre = |a: Radians| Radians(a.0 + (v.to_radians() - a.0) * part);
+                match *k {
+                    "longitude" => p.longitude = entre(p.longitude),
+                    "latitude" => p.latitude = entre(p.latitude),
+                    "haut" => p.ecart.1 = entre(p.ecart.1),
+                    "droite" => p.ecart.0 = entre(p.ecart.0),
+                    "champ" => p.champ = entre(p.champ),
+                    // Au-dessus du sol, chaque seconde divise l'altitude d'autant.
+                    _ => {
+                        let sol = 6_378_137.0 - 200.0;
+                        let (a, b) = (depart.distance.0 - sol, v - sol);
+                        p.distance =
+                            Metres(sol + a * kerr_mesures::math::exp(part * kerr_mesures::math::ln(b / a)));
+                    }
+                }
+            }
+            if !libre {
+                p.borner(&systeme, &depart);
+            }
+            let camera = p.camera(&systeme, t).map_err(|e| format!("{e:?}"))?;
+            let cliche = Cliche::prendre(&systeme, &camera, p.correction, t).map_err(|e| format!("{e:?}"))?;
+            garnir(&gpu, &mut s, &cliche, taille, &racine)?;
+            let suivante = Demande {
+                cliche: &cliche,
+                dt: Duration::from_micros(16_667),
+                coupe: i == 0,
+                ..demande
+            };
+            moteur
+                .dessiner(&gpu, &mut s, &suivante)
+                .map_err(|e| e.to_string())?;
+            let octets = gpu.lire_image(&image).map_err(|e| e.to_string())?;
+            std::io::Write::write_all(&mut flux, &octets)?;
+            if let Some(d) = moteur.durees() {
+                pire.push((d.iter().sum::<Duration>().as_secs_f64() * 1e3, i));
+            }
+        }
+        std::io::Write::flush(&mut flux)?;
+        pire.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if let (Some(m), Some(p)) = (pire.get(pire.len() / 2), pire.last()) {
+            println!(
+                "film de {film} images, {:.2} ms médiane, {:.2} au pire (image {})",
+                m.0, p.0, p.1
+            );
+        }
+        println!("{sortie} en {:.2} s, {}x{} en rgba", depuis(), taille.0, taille.1);
+        return Ok(());
+    }
     let octets = gpu.lire_image(&image).map_err(|e| e.to_string())?;
     let (facteur, mesure) = moteur.exposition(&gpu).map_err(|e| e.to_string())?;
     println!("exposition {facteur:.3e}, luminance de référence {mesure:.3e} cd/m²");
@@ -249,6 +304,35 @@ fn executer(args: &[String]) -> Resultat<()> {
     std::fs::write(sortie, fichier)?;
     println!("{sortie} en {:.2} s", depuis());
     Ok(())
+}
+
+/// Lit les tuiles que cette vue demande, jusqu'à la dernière.
+fn garnir(
+    gpu: &Peripherique,
+    s: &mut SceneGpu,
+    cliche: &Cliche,
+    taille: (u32, u32),
+    racine: &std::path::Path,
+) -> Resultat<usize> {
+    let mut tuiles = 0;
+    loop {
+        let demandes = s.demander(cliche, taille);
+        if demandes.is_empty() {
+            return Ok(tuiles);
+        }
+        tuiles += demandes.len();
+        let lues = std::thread::scope(|e| {
+            let fils: Vec<_> = demandes
+                .iter()
+                .map(|d| e.spawn(|| kerr_hote::contenus::tuile(racine, &d.archive, d.place, d.nature)))
+                .collect();
+            fils.into_iter().map(|f| f.join().ok()).collect::<Vec<_>>()
+        });
+        for (d, t) in demandes.iter().zip(lues) {
+            let t = t.ok_or("une tuile a paniqué")?.map_err(|e| e.to_string())?;
+            s.poser(gpu, d.carte, d.cle, Some(&t));
+        }
+    }
 }
 
 /// Un fil par cœur, chacun prenant le fichier suivant.

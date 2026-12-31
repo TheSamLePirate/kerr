@@ -1,0 +1,238 @@
+//! Bornes du ciel nuageux : par région, le plus haut sommet et la plus basse base. Un rayon n'y saute que ce qui est
+//! vide à coup sûr. Une moyenne ne le dirait pas : elle efface une tour isolée.
+
+use kerr_contenu::image::Image;
+use kerr_contenu::relief::Relief;
+use kerr_mesures::math::{cos, sin};
+
+/// Points de la carte par case de bornes, le long d'un côté.
+const CASE: usize = 4;
+/// Couverture, sur 255, sous laquelle le moteur ne dessine rien.
+const RIEN: u8 = 2;
+
+/// Sommet le plus bas que le moteur prête à un nuage, sur 255 : 850 m, `EPAISSEUR_BASSE` et 150 m dans `nuages.wgsl`.
+const SOMMET_BAS: u8 = 13;
+
+/// Extrême de chaque case d'une face, l'autre grandeur étant ignorée : plus haut sommet, ou plus basse base.
+#[derive(Clone, Debug)]
+pub struct Extremes {
+    pub cote: usize,
+    pub valeurs: Vec<u8>,
+}
+
+/// Plus haut sommet de chaque case, zéro si elle est claire.
+pub fn sommets(i: &Image) -> Extremes {
+    extremes(
+        i,
+        CASE,
+        0,
+        |c, v, a: u8| if c[0] > RIEN { a.max(v).max(SOMMET_BAS) } else { a },
+    )
+}
+/// Plus basse base de chaque case. La carte des bases est deux fois plus grossière que celle des sommets.
+pub fn bases(i: &Image) -> Extremes {
+    extremes(i, CASE / 2, 255, |c, _, a: u8| a.min(c[0]))
+}
+fn extremes(i: &Image, case: usize, depart: u8, f: impl Fn(&[u8], u8, u8) -> u8) -> Extremes {
+    let cote = i.largeur / case;
+    let mut valeurs = vec![depart; cote * cote];
+    for (k, c) in i.octets.as_chunks::<2>().0.iter().enumerate() {
+        let v = &mut valeurs[k / i.largeur / case * cote + k % i.largeur / case];
+        *v = f(c, c[1], *v);
+    }
+    Extremes { cote, valeurs }
+}
+
+/// Cases d'une face pour les sommets du relief : quarante kilomètres sur la Terre, onze sur la Lune.
+const COTE_RELIEF: usize = 256;
+
+/// Plus haut sol de chaque case et de ses voisines, rangé de `bas` à `haut` [m]. `marge` : ce que des tuiles plus fines
+/// peuvent ajouter à une hauteur de la carte.
+pub fn reliefs(r: &Relief, (bas, haut): (f64, f64), marge: impl Fn(f64) -> f64) -> Vec<Niveau> {
+    let mut faces = vec![vec![0u8; COTE_RELIEF * COTE_RELIEF]; 6];
+    // Pavés de la carte plus petits qu'une demi-case, posés en neuf points : aucune case touchée n'est oubliée.
+    let cote = (r.largeur / 2048).max(1);
+    let (l, h) = (r.largeur / cote, r.hauteur / cote);
+    let tour = 2.0 * core::f64::consts::PI;
+    let colonnes: Vec<_> = (0..=2 * l)
+        .map(|x| {
+            let a = x as f64 / (2 * l) as f64 * tour - 0.5 * tour;
+            (cos(a), sin(a))
+        })
+        .collect();
+    for y in 0..h {
+        let lignes = [0, 1, 2].map(|k| {
+            let a = 0.25 * tour - (2 * y + k) as f64 / (2 * h) as f64 * 0.5 * tour;
+            (cos(a), sin(a))
+        });
+        for x in 0..l {
+            let sommet = (0..cote)
+                .flat_map(|j| &r.metres[(y * cote + j) * r.largeur + x * cote..][..cote])
+                .max()
+                .map_or(0.0, |&m| marge(m.into()));
+            let v = ((sommet - bas) / (haut - bas) * 255.0).ceil().clamp(0.0, 255.0) as u8;
+            for (cl, sl) in lignes {
+                for (cx, sx) in &colonnes[2 * x..=2 * x + 2] {
+                    let (f, i, j) = case_de([cl * cx, cl * sx, sl], COTE_RELIEF);
+                    let c = &mut faces[f][j * COTE_RELIEF + i];
+                    *c = v.max(*c);
+                }
+            }
+        }
+    }
+    let sommets: Vec<_> = faces
+        .into_iter()
+        .map(|valeurs| Extremes {
+            cote: COTE_RELIEF,
+            valeurs,
+        })
+        .collect();
+    let vides = Extremes {
+        cote: COTE_RELIEF,
+        valeurs: vec![0; COTE_RELIEF * COTE_RELIEF],
+    };
+    niveaux(&sommets.iter().collect::<Vec<_>>(), &[&vides; 6])
+}
+
+/// Face et place d'une direction, dans l'ordre des couches du moteur.
+fn case_de(v: [f64; 3], cote: usize) -> (usize, usize, usize) {
+    let [x, y, z] = v;
+    let a = v.map(f64::abs);
+    let (face, s, t, m) = if a[0] >= a[1] && a[0] >= a[2] {
+        (usize::from(x < 0.0), if x < 0.0 { z } else { -z }, -y, a[0])
+    } else if a[1] >= a[2] {
+        (2 + usize::from(y < 0.0), x, if y < 0.0 { -z } else { z }, a[1])
+    } else {
+        (4 + usize::from(z < 0.0), if z < 0.0 { -x } else { x }, -y, a[2])
+    };
+    let place = |v: f64| (((v / m + 1.0) * 0.5 * cote as f64) as usize).min(cote - 1);
+    (face, place(s), place(t))
+}
+fn direction(face: usize, s: f64, t: f64) -> [f64; 3] {
+    match face {
+        0 => [1.0, -t, -s],
+        1 => [-1.0, -t, s],
+        2 => [s, 1.0, t],
+        3 => [s, -1.0, -t],
+        4 => [s, -t, 1.0],
+        _ => [-s, -t, -1.0],
+    }
+}
+
+/// Six faces d'un niveau : sommet puis base de chaque case.
+pub type Niveau = Vec<Vec<[u8; 2]>>;
+
+/// Niveaux de plus en plus larges. Chaque case borne aussi ses huit voisines, à travers les arêtes du cube : autour d'un
+/// point, un rayon d'une case entière est donc couvert.
+pub fn niveaux(sommets: &[&Extremes], bases: &[&Extremes]) -> Vec<Niveau> {
+    let mut cote = sommets[0].cote;
+    let mut brut: Niveau = sommets
+        .iter()
+        .zip(bases)
+        .map(|(s, b)| s.valeurs.iter().zip(&b.valeurs).map(|(&s, &b)| [s, b]).collect())
+        .collect();
+    let mut sortie = Vec::new();
+    loop {
+        sortie.push(elargir(&brut, cote));
+        if cote <= 8 {
+            return sortie;
+        }
+        let moitie = cote / 2;
+        brut = brut
+            .iter()
+            .map(|f| {
+                (0..moitie * moitie)
+                    .map(|k| {
+                        let (x, y) = (k % moitie * 2, k / moitie * 2);
+                        unir([(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| f[(y + j) * cote + x + i]))
+                    })
+                    .collect()
+            })
+            .collect();
+        cote = moitie;
+    }
+}
+
+/// Une case claire ne dit rien de la base.
+fn unir<const N: usize>(cases: [[u8; 2]; N]) -> [u8; 2] {
+    cases.iter().fold([0, 255], |a, c| {
+        if c[0] == 0 {
+            a
+        } else {
+            [a[0].max(c[0]), a[1].min(c[1])]
+        }
+    })
+}
+
+fn elargir(n: &Niveau, cote: usize) -> Niveau {
+    let lire = |face: usize, x: i64, y: i64| {
+        let c = cote as i64;
+        if (0..c).contains(&x) && (0..c).contains(&y) {
+            return n[face][y as usize * cote + x as usize];
+        }
+        let place = |v: i64| (v as f64 + 0.5) / cote as f64 * 2.0 - 1.0;
+        let (f, x, y) = case_de(direction(face, place(x), place(y)), cote);
+        n[f][y * cote + x]
+    };
+    (0..6)
+        .map(|face| {
+            (0..cote * cote)
+                .map(|k| {
+                    let (x, y) = ((k % cote) as i64, (k / cote) as i64);
+                    unir(std::array::from_fn::<_, 9, _>(|i| {
+                        lire(face, x + i as i64 % 3 - 1, y + i as i64 / 3 - 1)
+                    }))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use kerr_contenu::image::Canaux;
+
+    fn image(cote: usize, points: &[(usize, usize, [u8; 2])], fond: [u8; 2]) -> Image {
+        let mut octets: Vec<u8> = (0..cote * cote).flat_map(|_| fond).collect();
+        for &(x, y, v) in points {
+            octets[2 * (y * cote + x)..][..2].copy_from_slice(&v);
+        }
+        Image {
+            largeur: cote,
+            hauteur: cote,
+            canaux: Canaux::Deux,
+            octets,
+        }
+    }
+
+    /// Une tour d'un seul point, dans le coin d'une face, se voit à tous les niveaux et depuis les faces voisines.
+    #[test]
+    fn une_tour_isolee_reste_dans_les_bornes() {
+        let claire = sommets(&image(64, &[], [0, 90]));
+        let tour = sommets(&image(64, &[(63, 5, [200, 180])], [0, 90]));
+        let plate = bases(&image(32, &[], [40, 0]));
+        let creuse = bases(&image(32, &[(31, 2, [10, 0])], [40, 0]));
+        let s = [&tour, &claire, &claire, &claire, &claire, &claire];
+        let b = [&creuse, &plate, &plate, &plate, &plate, &plate];
+        let n = niveaux(&s, &b);
+        assert_eq!(n.len(), 2);
+        assert_eq!(n[0][0][16 + 15], [180, 10]);
+        // La face +x touche −z par ce bord : la tour y est, la face opposée reste vide.
+        assert!(n[0][5].contains(&[180, 10]));
+        assert!(n[0][1].iter().all(|c| c[0] == 0));
+        for niveau in &n {
+            assert!(niveau[0].contains(&[180, 10]));
+        }
+    }
+
+    #[test]
+    fn une_direction_retrouve_sa_case() {
+        for face in 0..6 {
+            for (x, y) in [(0, 0), (3, 7), (7, 2)] {
+                let place = |v: usize| (v as f64 + 0.5) / 8.0 * 2.0 - 1.0;
+                assert_eq!(case_de(direction(face, place(x), place(y)), 8), (face, x, y));
+            }
+        }
+    }
+}

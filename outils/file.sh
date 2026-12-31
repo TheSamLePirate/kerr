@@ -3,7 +3,7 @@
 #   sh outils/file.sh <étiquette> <minutes au plus> [--calm] -- <commande…>
 # `--calm` : mesure de vitesse, attend aussi une machine peu chargée. Code 75 si elle ne se calme pas, 124 au-delà du temps.
 # Sans l'outil du labo (GitHub, Windows, autre machine), ou déjà dans la file : la commande part tout de suite.
-# Compiler avant, hors de la file.
+# Compiler avant, hors de la file. Mac mini : `outils/mini.sh`, où les copies passent aussi par la file.
 set -eu
 etiquette=$1
 minutes=$2

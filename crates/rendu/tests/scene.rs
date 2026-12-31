@@ -130,6 +130,17 @@ fn point(ancre: &str, cible: &str, (longitude, latitude): (f64, f64), distance: 
 }
 
 impl Banc {
+    /// Rendu logiciel de la CI : il calcule la même image, des centaines de fois plus lentement. Les longs parcours y gardent
+    /// leurs seuils et perdent des étapes.
+    fn lent(&self) -> bool {
+        self.p.fiche().logiciel
+    }
+
+    /// Pas d'un volume calculé de référence. Quatre cents bloquent un rendu logiciel au point d'expirer.
+    fn dense(&self) -> u32 {
+        if self.lent() { 90 } else { 400 }
+    }
+
     fn cliche(&self, p: &Point, t: Instant<Tai>) -> Cliche {
         let c = p.camera(&self.systeme, t).unwrap();
         Cliche::prendre(&self.systeme, &c, p.correction, t).unwrap()
@@ -137,12 +148,17 @@ impl Banc {
 
     /// Luminances de l'image [cd/m²] et image finale.
     fn rendre(&mut self, cliche: &Cliche) -> (Vec<[f32; 3]>, Vec<u8>) {
+        self.suivre(cliche, true)
+    }
+
+    /// Image suivante d'un mouvement, ou première après une coupe.
+    fn suivre(&mut self, cliche: &Cliche, coupe: bool) -> (Vec<[f32; 3]>, Vec<u8>) {
         let demande = Demande {
             cliche,
             vers: &self.image.create_view(&wgpu::TextureViewDescriptor::default()),
             taille: TAILLE,
             dt: Duration::ZERO,
-            coupe: true,
+            coupe,
         };
         self.moteur.dessiner(&self.p, &mut self.gpu, &demande).unwrap();
         let l = self.moteur.luminances(&self.p).unwrap();
@@ -253,6 +269,37 @@ fn la_terre_a_l_eclat_observe() {
     }
 }
 
+/// Un jour entier de rotation : l'éclat moyen du disque suit la loi du point lointain, pour trois éclairages. Une seule
+/// face, océan clair ou ciel couvert, s'en écarte davantage.
+#[test]
+fn l_eclat_moyen_de_la_terre_suit_sa_loi() {
+    let mut b = banc();
+    for cote in [0.0, 50.0, 90.0] {
+        let mut rapports = Vec::new();
+        for heure in 0..8 {
+            let t = date(2026, 12, 24, heure * 3, 0);
+            // Le Soleil passe au méridien de Greenwich vers midi.
+            let longitude = 180.0 - 45.0 * f64::from(heure) + cote;
+            let mut p = point("terre", "terre", (longitude, -10.0), 6.0e7, 14.0);
+            p.solidaire = true;
+            let c = b.cliche(&p, t);
+            let (d, taille, phase) = b.geometrie(&c, 0);
+            let e = eclairement(&b.rendre(&c).0, 14.0)[1];
+            let loi = photometrie::clair(
+                133_000.0 / (d * d),
+                photometrie::ALBEDO_TERRE,
+                true,
+                phase,
+                taille,
+            )[1];
+            rapports.push(e / loi);
+        }
+        let moyenne = rapports.iter().sum::<f64>() / 8.0;
+        assert!((0.85..1.12).contains(&moyenne), "{cote}° : {moyenne}");
+        println!("{cote:.0}° à côté du Soleil : moyenne {moyenne:.3}, par face {rapports:.3?}");
+    }
+}
+
 /// Le flux d'une étoile ne dépend ni du champ, ni de la place de l'étoile entre deux points de l'image.
 #[test]
 fn les_etoiles_gardent_leur_flux() {
@@ -344,16 +391,20 @@ fn ombre_de_l_eclipse() {
     assert!(loin > 0.3, "{loin}");
 }
 
-/// Centre de la tache noire au sol, contre les lieux publiés par la NASA : 65° 13' N, 25° 14' O au maximum. Un Soleil pris au centre de la Terre la décale de 48 km. Il en reste 17 : les nuages, à
-/// 6 km d'altitude, reçoivent l'ombre avant le sol, vers un Soleil haut de 26°.
+/// Centre de la tache noire au sol, contre les lieux publiés par la NASA : 65° 13' N, 25° 14' O au maximum. Un Soleil pris
+/// au centre de la Terre la décale de 48 km. Il en reste 21, droit vers le Soleil, haut de 26° : l'air clair au-dessus du
+/// sol, vers dix kilomètres, reçoit l'ombre avant lui.
 #[test]
 fn l_ombre_de_l_eclipse_est_centree() {
     let mut b = banc();
+    // Un nuage sombre déplacerait le centre de la tache : on mesure la géométrie de l'ombre, sur le sol nu.
+    b.moteur.effets.nuages = false;
     let nord = tache_noire(&mut b, (65.2, -25.2), date(2026, 8, 12, 17, 46));
-    assert!(ecart_au_sol(nord, (65.22, -25.23)) < 20_000.0, "{nord:?}");
     // Témoin : l'ombre avance de 40 km par minute, une minute de retard se voit.
     let tard = tache_noire(&mut b, (65.2, -25.2), date(2026, 8, 12, 17, 47));
-    assert!(ecart_au_sol(tard, (65.22, -25.23)) > 20_000.0, "{tard:?}");
+    b.moteur.effets.nuages = true;
+    assert!(ecart_au_sol(nord, (65.22, -25.23)) < 25_000.0, "{nord:?}");
+    assert!(ecart_au_sol(tard, (65.22, -25.23)) > 30_000.0, "{tard:?}");
 }
 
 /// Distance entre deux lieux (latitude, longitude) [m].
@@ -450,7 +501,10 @@ fn un_corps_lointain_garde_son_flux() {
                 };
                 let reduit = e * v.vers.scalaire(v.vers) / loi;
                 let r = *reference.get_or_insert(reduit);
-                if !(0.87..1.13).contains(&(reduit / r)) {
+                // Le disque montre la face du moment, le point la moyenne d'un jour : jusqu'à 18 % de moins pour la Terre,
+                // voir l'essai de l'éclat moyen. Entre points, l'écart reste petit.
+                let large = if i == 0 { 1.28 } else { 1.13 };
+                if !(0.87..large).contains(&(reduit / r)) {
                     fautes.push(format!(
                         "{nom} rayon {points}, glisse {glisse} : {:.3}",
                         reduit / r
@@ -662,9 +716,9 @@ fn memes_images_sur_chaque_plateforme() {
 
 /// Les Alpes au petit matin, d'assez près pour que les nuages prennent leur volume.
 fn vue_des_nuages() -> Point {
-    let mut p = point("terre", "terre", (7.0, 42.5), 6.6e6, 14.0);
+    let mut p = point("terre", "terre", (30.0, -5.0), 6.7e6, 40.0);
     p.solidaire = true;
-    p.ecart.1 = Radians::depuis_degres(40.0);
+    p.ecart.1 = Radians::depuis_degres(35.0);
     p
 }
 
@@ -686,6 +740,10 @@ fn chaque_effet_s_eteint() {
         solidaire: true,
         ..point("lune", "lune", (-11.0, -43.0), 1.94e6, 35.0)
     };
+    let atlas = Point {
+        solidaire: true,
+        ..point("terre", "terre", (3.0, 32.0), 6.9e6, 50.0)
+    };
     type Reglage = fn(&mut Effets);
     let cas: [(&str, Reglage, Point, Instant<Tai>, f64); 10] = [
         ("nuages", |e| e.nuages = false, vue_des_nuages(), matin, 5.0),
@@ -699,13 +757,13 @@ fn chaque_effet_s_eteint() {
         ),
         (
             "pleine définition",
-            |e| e.nuages_pleins = true,
+            |e| e.maille_nuages = 1,
             vue_des_nuages(),
             matin,
             0.1,
         ),
-        ("air", |e| e.air = false, vue_des_nuages(), matin, 5.0),
-        ("relief", |e| e.relief = false, vue_des_nuages(), matin, 0.02),
+        ("air", |e| e.air = false, atlas.clone(), matin, 5.0),
+        ("relief", |e| e.relief = false, atlas, matin, 0.05),
         (
             "villes",
             |e| e.villes = false,
@@ -748,6 +806,351 @@ fn chaque_effet_s_eteint() {
         println!("{nom} : {ecart:.3} niveau");
         if ecart < seuil || retour > 0.05 {
             fautes.push((nom, ecart, retour));
+        }
+    }
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// Moyenne par carrés de dix points : le grain se moyenne, un nuage manqué se voit.
+fn carres(l: &[[f32; 3]]) -> Vec<f64> {
+    let (largeur, cote) = (TAILLE.0 as usize, 10);
+    let mut sommes = vec![0.0; largeur / cote * (TAILLE.1 as usize / cote)];
+    for (i, p) in l.iter().enumerate() {
+        let (x, y) = (i % largeur / cote, i / largeur / cote);
+        sommes[y * (largeur / cote) + x] += f64::from(p[1]) / (cote * cote) as f64;
+    }
+    sommes
+}
+
+/// Le rayon saute l'air libre d'un nuage à l'autre. Avec des sauts vingt fois plus courts, l'image doit être la même.
+#[test]
+fn les_sauts_ne_ratent_aucun_nuage() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let oblique = |lon, lat, haut: f64| {
+        let mut p = point("terre", "terre", (lon, lat), 6.75e6, 40.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(haut);
+        p
+    };
+    let vues = [
+        (
+            "oblique, matin",
+            oblique(-20.0, 30.0, 45.0),
+            date(2026, 10, 2, 9, 0),
+        ),
+        (
+            "oblique, midi",
+            oblique(100.0, 5.0, 45.0),
+            date(2026, 10, 2, 5, 0),
+        ),
+        (
+            "rasant, soir",
+            oblique(-20.0, 20.0, 62.0),
+            date(2026, 12, 16, 18, 30),
+        ),
+    ];
+    let mut fautes = Vec::new();
+    let combien = if b.lent() { 1 } else { vues.len() };
+    for (nom, p, t) in vues.into_iter().take(combien) {
+        let c = b.cliche(&p, t);
+        let vite = carres(&b.rendre(&c).0);
+        b.moteur.effets.pas_nuages = b.dense();
+        let dense = carres(&b.rendre(&c).0);
+        // Témoin fautif : si peu de pas que des nuages manquent.
+        b.moteur.effets.pas_nuages = 5;
+        let trop_peu = carres(&b.rendre(&c).0);
+        b.moteur.effets = depart;
+        let clair = dense.iter().fold(0.0f64, |a, &x| a.max(x));
+        let ecart = |a: &[f64]| {
+            let e: Vec<f64> = a.iter().zip(&dense).map(|(x, y)| (x - y).abs() / clair).collect();
+            (
+                e.iter().sum::<f64>() / e.len() as f64,
+                e.iter().fold(0.0f64, |a, &x| a.max(x)),
+            )
+        };
+        let (ici, faux) = (ecart(&vite), ecart(&trop_peu));
+        println!(
+            "{nom} : écart moyen {:.4}, pire carré {:.3} ; cinq pas {:.4} et {:.3}",
+            ici.0, ici.1, faux.0, faux.1
+        );
+        if ici.0 > 0.01 || ici.1 > 0.12 || faux.0 < 2.0 * ici.0 {
+            fautes.push((nom, ici, faux));
+        }
+    }
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// De 36 000 à 100 km d'altitude, chaque image ressemble à la précédente agrandie : ni nappe, ni volume, ni niveau de carte
+/// ne se voit apparaître.
+#[test]
+fn la_descente_n_a_pas_de_saut() {
+    const PART: f64 = 0.97;
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    // Au plus court, la seule bande où le volume remplace la nappe.
+    let (haut, bas) = if b.lent() { (1.35e6, 8.0e5) } else { (3.6e7, 1.0e5) };
+    let t = date(2026, 6, 21, 9, 0);
+    let (l, h) = (TAILLE.0 as usize, TAILLE.1 as usize);
+    let descendre = |b: &mut Banc, plate_a: Option<usize>| {
+        let mut avant: Option<Vec<[f32; 3]>> = None;
+        let mut ecarts = Vec::new();
+        let mut altitude = haut;
+        for i in 0.. {
+            if altitude < bas {
+                break;
+            }
+            let mut p = point("terre", "terre", (30.0, -5.0), 6.378e6 + altitude, 30.0);
+            p.solidaire = true;
+            let c = b.cliche(&p, t);
+            // Témoin fautif : le volume remplace la nappe d'un coup, sans fondu ni accord.
+            b.moteur.effets.pas_nuages = if plate_a.is_some_and(|n| i < n) {
+                0
+            } else {
+                depart.pas_nuages
+            };
+            let ici = b.suivre(&c, i == 0).0;
+            if let Some(a) = &avant {
+                // L'image d'avant, agrandie autour du centre, par carrés : le détail nouveau s'y moyenne.
+                let lire = |x: f64, y: f64| {
+                    let (u, v) = (
+                        (x - l as f64 / 2.0) * PART + l as f64 / 2.0 - 0.5,
+                        (y - h as f64 / 2.0) * PART + h as f64 / 2.0 - 0.5,
+                    );
+                    let (i, j) = (u.floor(), v.floor());
+                    let k = |di: usize, dj: usize| f64::from(a[(j as usize + dj) * l + i as usize + di][1]);
+                    let (fu, fv) = (u - i, v - j);
+                    (k(0, 0) * (1.0 - fu) + k(1, 0) * fu) * (1.0 - fv)
+                        + (k(0, 1) * (1.0 - fu) + k(1, 1) * fu) * fv
+                };
+                let (mut somme, mut n) = (0.0, 0.0);
+                // Au centre, loin du limbe : la surface y est presque plane.
+                for cy in (h / 2 - 40..h / 2 + 40).step_by(10) {
+                    for cx in (l / 2 - 40..l / 2 + 40).step_by(10) {
+                        let (mut x0, mut x1) = (0.0, 0.0);
+                        for y in cy..cy + 10 {
+                            for x in cx..cx + 10 {
+                                x0 += lire(x as f64 + 0.5, y as f64 + 0.5);
+                                x1 += f64::from(ici[y * l + x][1]);
+                            }
+                        }
+                        somme += (x1 - x0).abs();
+                        n += 0.5 * (x0 + x1);
+                    }
+                }
+                ecarts.push((somme / n, altitude));
+            }
+            avant = Some(ici);
+            altitude *= PART;
+        }
+        b.moteur.effets = depart;
+        ecarts
+    };
+    let ecarts = descendre(&mut b, None);
+    let mut tri: Vec<f64> = ecarts.iter().map(|e| e.0).collect();
+    tri.sort_by(f64::total_cmp);
+    let (median, pire) = (
+        tri[tri.len() / 2],
+        ecarts
+            .iter()
+            .fold((0.0, 0.0), |a, &e| if e.0 > a.0 { e } else { a }),
+    );
+    // Vers 1 000 km.
+    let bascule = ecarts.iter().position(|e| e.1 < 1.0e6).unwrap();
+    let faux = descendre(&mut b, Some(bascule));
+    let saut = faux
+        .iter()
+        .fold((0.0, 0.0), |a, &e| if e.0 > a.0 { e } else { a });
+    println!(
+        "{} images : écart médian {median:.4}, pire {:.4} à {:.0} km ; bascule brusque {:.4} à {:.0} km",
+        ecarts.len() + 1,
+        pire.0,
+        pire.1 / 1e3,
+        saut.0,
+        saut.1 / 1e3
+    );
+    for g in ecarts.chunks(12) {
+        println!(
+            "{:>8.0} km  {}",
+            g[0].1 / 1e3,
+            g.iter().map(|e| format!("{:.3} ", e.0)).collect::<String>()
+        );
+    }
+    assert!(pire.0 < 0.025, "{pire:?}");
+    assert!(saut.0 > 3.0 * pire.0, "{saut:?}");
+}
+
+/// Au-dessus, dans et sous les nuages : le ciel est là, un nuage épais cache le Soleil, et passer une limite de calcul
+/// (sommet des nuages, sommet de l'air) ne se voit pas.
+#[test]
+fn le_ciel_tient_du_sol_a_l_orbite() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let ici = |lon, lat, altitude: f64, haut: f64, champ| {
+        // Rayon de l'ellipsoïde à cette latitude, au mètre près ou presque.
+        let s = kerr_mesures::math::sin(f64::to_radians(lat));
+        let mut p = point(
+            "terre",
+            "terre",
+            (lon, lat),
+            6_378_137.0 - 21_385.0 * s * s + altitude,
+            champ,
+        );
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(haut);
+        p
+    };
+    let moyenne = |l: &[[f32; 3]]| l.iter().map(|x| f64::from(x[1])).sum::<f64>() / l.len() as f64;
+    // Limites : deux images à une altitude presque égale se ressemblent, à toute altitude et dans toute direction.
+    let t = date(2026, 6, 21, 8, 0);
+    let mut fautes = Vec::new();
+    let (regards, pas) = if b.lent() {
+        (&[100.0][..], 2.3)
+    } else {
+        (&[70.0, 100.0, 170.0][..], 1.12)
+    };
+    for &haut in regards {
+        let mut pire = (0.0, 0.0);
+        let mut altitude = 300.0;
+        while altitude < 2.0e5 {
+            let mut images = Vec::new();
+            for h in [altitude, altitude * 1.0004] {
+                let c = b.cliche(&ici(30.0, -5.0, h, haut, 70.0), t);
+                let l = b.rendre(&c).0;
+                assert!(
+                    l.iter().flatten().all(|v| v.is_finite() && *v >= 0.0),
+                    "{h} m, {haut}°"
+                );
+                images.push(moyenne(&l));
+            }
+            let e = (images[1] / images[0] - 1.0).abs();
+            if e > pire.0 {
+                pire = (e, altitude);
+            }
+            altitude *= pas;
+        }
+        println!(
+            "regard à {haut:.0}° du nadir : pire écart {:.4} vers {:.0} m",
+            pire.0, pire.1
+        );
+        if pire.0 > 0.01 {
+            fautes.push((haut, pire));
+        }
+    }
+    // Sous un ciel couvert, vers le Soleil : un nuage épais le cache, et reste clair.
+    let t = date(2026, 10, 2, 9, 0);
+    let mut vers = ici(60.0, -50.0, 200.0, 0.0, 20.0);
+    vers.cible = Nom::new("kerr:soleil").unwrap();
+    vers.correction = -8.0;
+    let c = b.cliche(&vers, t);
+    let couvert = moyenne(&b.rendre(&c).0);
+    b.moteur.effets.nuages = false;
+    let clair = moyenne(&b.rendre(&c).0);
+    b.moteur.effets = depart;
+    println!("vers le Soleil : {couvert:.0} cd/m² sous les nuages, {clair:.0} sans eux");
+    assert!(couvert < 0.02 * clair && couvert > 100.0);
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// En mouvement, les images réunies montrent les mêmes nuages qu'à l'arrêt, sans traînée ni scintillement.
+#[test]
+fn les_nuages_tiennent_en_mouvement() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let t = date(2026, 6, 21, 6, 0);
+    // Par image, en points d'image : un quart pour une orbite basse, un et demi pour un regard qui tourne vite.
+    let vol = |i: f64| Point {
+        longitude: Radians::depuis_degres(30.0 + 0.0045 * i),
+        ..vue_des_nuages()
+    };
+    let regard = |i: f64| {
+        let mut p = vue_des_nuages();
+        p.ecart.0 = Radians::depuis_degres(0.22 * (i - 40.0));
+        p
+    };
+    type Trajet<'a> = &'a dyn Fn(f64) -> Point;
+    let mut fautes = Vec::new();
+    let trajets = [("orbite", &vol as Trajet<'_>), ("regard", &regard as Trajet<'_>)];
+    let (combien, mailles) = if b.lent() {
+        (1, &[3][..])
+    } else {
+        (2, &[2, 3, 4][..])
+    };
+    for (nom, trajet) in trajets.into_iter().take(combien) {
+        for &maille in mailles {
+            b.moteur.effets.maille_nuages = maille;
+            let mut images = Vec::new();
+            for i in 0..=40 {
+                let c = b.cliche(&trajet(f64::from(i)), t);
+                images.push(b.suivre(&c, i == 0).0);
+            }
+            let c = b.cliche(&trajet(40.0), t);
+            let pose = b.rendre(&c).0;
+            b.moteur.effets.maille_nuages = 1;
+            b.moteur.effets.pas_nuages = b.dense();
+            let dense = b.rendre(&c).0;
+            // Témoin fautif : l'image vue dix pas plus tôt, comme si l'histoire ne suivait pas.
+            let c = b.cliche(&trajet(30.0), t);
+            let retard = b.rendre(&c).0;
+            b.moteur.effets = depart;
+            let clair = f64::from(dense.iter().fold(0.0f32, |a, x| a.max(x[1])));
+            let ecart = |a: &[[f32; 3]], b: &[[f32; 3]]| {
+                a.iter()
+                    .zip(b)
+                    .map(|(x, y)| f64::from((x[1] - y[1]).abs()))
+                    .sum::<f64>()
+                    / (a.len() as f64 * clair)
+            };
+            let (vif, fixe, faux) = (
+                ecart(&images[40], &dense),
+                ecart(&pose, &dense),
+                ecart(&retard, &dense),
+            );
+            println!("{nom}, maille {maille} : en mouvement {vif:.4}, posé {fixe:.4}, en retard {faux:.4}");
+            if vif > 2.0 * fixe + 0.01 || faux < 1.5 * vif {
+                fautes.push((nom, maille, vif, fixe, faux));
+            }
+        }
+    }
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// De loin une nappe, de près un volume : au raccord, la même lumière. Le fondu cacherait sinon un changement d'éclat.
+#[test]
+fn nappe_et_volume_ont_le_meme_eclat() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let mut fautes = Vec::new();
+    let combien = if b.lent() { 2 } else { 4 };
+    for (nom, lon, lat, h) in [
+        ("Atlantique, midi", -30.0, 5.0, 14),
+        ("Atlantique, matin", -20.0, 30.0, 9),
+        ("Afrique, soir", 15.0, 0.0, 16),
+        ("océan Austral", 60.0, -50.0, 9),
+    ]
+    .into_iter()
+    .take(combien)
+    {
+        // 1,8 kilomètre par point : le volume encore seul.
+        let mut p = point("terre", "terre", (lon, lat), 6.378e6 + 1.0e6, 27.0);
+        p.solidaire = true;
+        let c = b.cliche(&p, date(2026, 10, 2, h, 0));
+        let moyenne = |l: &[[f32; 3]]| l.iter().map(|p| f64::from(p[1])).sum::<f64>() / l.len() as f64;
+        let volume = b.rendre(&c).0;
+        b.moteur.effets.pas_nuages = 0;
+        let nappe = b.rendre(&c).0;
+        b.moteur.effets.pas_nuages = b.dense();
+        let dense = moyenne(&b.rendre(&c).0);
+        b.moteur.effets.nuages = false;
+        let sol = moyenne(&b.rendre(&c).0);
+        b.moteur.effets = depart;
+        let (v, n) = (moyenne(&volume), moyenne(&nappe));
+        println!(
+            "{nom} : volume {v:.0}, dense {dense:.0}, nappe {n:.0}, sans nuage {sol:.0} cd/m², rapport {:.3}",
+            n / v
+        );
+        if (n / v - 1.0).abs() > 0.12 {
+            fautes.push((nom, n / v));
         }
     }
     assert!(fautes.is_empty(), "{fautes:?}");

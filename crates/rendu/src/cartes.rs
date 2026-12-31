@@ -6,10 +6,11 @@ use kerr_contenu::ErreurContenu;
 use kerr_contenu::etoiles::{self, Etoile};
 use kerr_contenu::image::{Canaux, Image, jpeg};
 use kerr_contenu::relief::{self, Relief};
-use kerr_contenu::scene::{Apparence, Scene, faces};
-use kerr_contenu::texture::{Blocs, Codage, Texture, comprimer};
+use kerr_contenu::scene::{Apparence, Scene, dossiers_nuages, faces};
+use kerr_contenu::texture::{Blocs, Codage, Texture, comprimer, reduire};
 use kerr_mesures::math::{PI, cos, sin};
 
+use crate::bornes::{self, Extremes};
 use crate::peripherique::{ErreurGpu, Peripherique};
 
 /// Finesse des cartes. Chaque cran divise la mémoire par quatre.
@@ -35,9 +36,14 @@ impl Finesse {
 enum Genre {
     Couleur(Codage),
     Grandeur(Codage),
+    /// Couverture et sommet des nuages, avec le plus haut sommet par région.
+    Forme,
+    /// Base et éclat des nuages, avec la plus basse base par région.
+    Matiere,
     /// Réflectance relative d'un corps entier, en valeurs linéaires : sa moyenne sert à l'étalonner.
     Albedo,
-    Relief,
+    /// Vrai : la mer borne les hauteurs en bas.
+    Relief(bool),
     Etoiles,
 }
 
@@ -48,11 +54,16 @@ pub struct Tache {
     genre: Genre,
 }
 
+/// Hauteur que rien ne dépasse sur Terre [m]. `EVEREST` dans `terre.wgsl`.
+const SOMMET_TERRE: f64 = 8900.0;
+
 #[derive(Clone, Debug)]
 pub enum Pret {
     Texture(Texture),
     Albedo(Texture, f64),
-    Relief(Relief),
+    Nuages(Texture, Extremes),
+    /// Hauteurs, et plus haut sol de chaque région.
+    Relief(Relief, Vec<bornes::Niveau>),
     Etoiles(Vec<Etoile>),
 }
 
@@ -72,7 +83,7 @@ pub fn taches(scene: &Scene) -> Vec<Tache> {
             Apparence::Etoile { .. } => {}
             Apparence::Roche { couleur, relief, .. } => {
                 l.push(t(couleur, Genre::Albedo));
-                l.push(t(relief, Genre::Relief));
+                l.push(t(relief, Genre::Relief(false)));
             }
             Apparence::Tellurique {
                 jour,
@@ -85,10 +96,11 @@ pub fn taches(scene: &Scene) -> Vec<Tache> {
                 l.extend(faces(jour).iter().map(|f| t(f, Genre::Couleur(Codage::Srgb))));
                 // Codée sRGB, sur un seul canal : aucun format compressé ne le sait, le programme défait la courbe.
                 l.extend(faces(nuit).iter().map(|f| t(f, Genre::Grandeur(Codage::Srgb))));
-                for d in [nuages, eau] {
-                    l.extend(faces(d).iter().map(|f| t(f, Genre::Grandeur(Codage::Lineaire))));
+                l.extend(faces(eau).iter().map(|f| t(f, Genre::Grandeur(Codage::Lineaire))));
+                for (d, genre) in dossiers_nuages(nuages).iter().zip([Genre::Forme, Genre::Matiere]) {
+                    l.extend(faces(d).iter().map(|f| t(f, genre)));
                 }
-                l.push(t(relief, Genre::Relief));
+                l.push(t(relief, Genre::Relief(true)));
             }
         }
     }
@@ -114,6 +126,24 @@ impl Tache {
         match self.genre {
             Genre::Couleur(c) => texture(jpeg(&self.fichier, octets, Canaux::Rgba)?, c),
             Genre::Grandeur(c) => texture(jpeg(&self.fichier, octets, Canaux::Gris)?, c),
+            Genre::Forme | Genre::Matiere => {
+                let mut i = jpeg(&self.fichier, octets, Canaux::Deux)?;
+                for _ in 0..finesse.sauter() {
+                    i = reduire(&i, Codage::Lineaire);
+                }
+                let bornes = if self.genre == Genre::Forme {
+                    bornes::sommets(&i)
+                } else {
+                    bornes::bases(&i)
+                };
+                match comprimer(i, Codage::Lineaire, 0) {
+                    Some(t) => Ok(Pret::Nuages(t, bornes)),
+                    None => Err(ErreurContenu {
+                        lieu: self.fichier.clone(),
+                        motif: "côtés attendus : puissances de deux".into(),
+                    }),
+                }
+            }
             Genre::Albedo => {
                 let i = jpeg(&self.fichier, octets, Canaux::Rgba)?;
                 let moyenne = moyenne_visible(&i);
@@ -122,12 +152,21 @@ impl Tache {
                     autre => Ok(autre),
                 }
             }
-            Genre::Relief => {
+            Genre::Relief(mer) => {
                 let mut r = relief::lire(&self.fichier, octets)?;
                 for _ in 0..finesse.sauter() {
                     r = r.reduire();
                 }
-                Ok(Pret::Relief(r))
+                // Une tuile fine monte plus haut que la moyenne d'une case de la carte.
+                let sommets = if mer {
+                    bornes::reliefs(&r, (0.0, SOMMET_TERRE), |h| {
+                        if h > 0.0 { 1.25 * h + 100.0 } else { 0.0 }
+                    })
+                } else {
+                    let (bas, haut) = r.bornes();
+                    bornes::reliefs(&r, (bas.into(), haut.into()), |h| h + 700.0)
+                };
+                Ok(Pret::Relief(r, sommets))
             }
             Genre::Etoiles => etoiles::lire(&self.fichier, octets).map(Pret::Etoiles),
         }
@@ -156,6 +195,7 @@ fn format(t: &Texture) -> wgpu::TextureFormat {
         (Blocs::Bc7, Codage::Srgb) => wgpu::TextureFormat::Bc7RgbaUnormSrgb,
         (Blocs::Bc7, Codage::Lineaire) => wgpu::TextureFormat::Bc7RgbaUnorm,
         (Blocs::Bc4, _) => wgpu::TextureFormat::Bc4RUnorm,
+        (Blocs::Bc5, _) => wgpu::TextureFormat::Bc5RgUnorm,
     }
 }
 
@@ -236,6 +276,25 @@ pub(crate) fn envoyer(p: &Peripherique, faces: &[&Texture]) -> Result<Carte, Err
     Ok(Carte { vue, octets })
 }
 
+/// Un cube à deux grandeurs, dont chaque niveau est calculé, pas moyenné.
+pub(crate) fn envoyer_bornes(p: &Peripherique, niveaux: &[bornes::Niveau]) -> Carte {
+    let cote = niveaux[0][0].len().isqrt();
+    let t = creer(p, (cote, cote, 6), niveaux.len(), wgpu::TextureFormat::Rg8Unorm);
+    let mut octets = 0;
+    for (n, faces) in niveaux.iter().enumerate() {
+        for (couche, f) in faces.iter().enumerate() {
+            let l = cote >> n;
+            copier_niveau(p, &t, (n, couche), (l, l), (2 * l, l), f.as_flattened());
+            octets += 2 * f.len() as u64;
+        }
+    }
+    let vue = t.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::Cube),
+        ..Default::default()
+    });
+    Carte { vue, octets }
+}
+
 /// Copie un niveau d'une couche. `(ligne, lignes)` : octets par ligne et lignes, en blocs pour un format compressé.
 pub(crate) fn copier_niveau(
     p: &Peripherique,
@@ -299,7 +358,7 @@ pub(crate) fn envoyer_relief(p: &Peripherique, r: &Relief) -> Carte {
 }
 
 /// Demi-flottant le plus proche, pour les valeurs normales. Un relief en mètres entiers n'en sort pas.
-pub(crate) fn demi(v: f32) -> u16 {
+fn demi(v: f32) -> u16 {
     let b = v.to_bits();
     let signe = (b >> 16 & 0x8000) as u16;
     let e = (b >> 23 & 0xff) as i32 - 127 + 15;

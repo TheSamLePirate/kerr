@@ -12,7 +12,7 @@ use kerr_mesures::math::{acos, racine};
 use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::CorpsVu;
 
-use crate::cartes::{copier_niveau, demi};
+use crate::cartes::copier_niveau;
 use crate::geometrie::Projection;
 use crate::peripherique::Peripherique;
 
@@ -74,7 +74,8 @@ fn format(n: Nature) -> wgpu::TextureFormat {
         Nature::Couleur(Codage::Srgb) => wgpu::TextureFormat::Bc7RgbaUnormSrgb,
         Nature::Couleur(Codage::Lineaire) => wgpu::TextureFormat::Bc7RgbaUnorm,
         Nature::Grandeur => wgpu::TextureFormat::Bc4RUnorm,
-        Nature::Hauteurs => wgpu::TextureFormat::R16Float,
+        // Un mètre par pas à toute altitude. Un demi-flottant en sauterait huit au sommet de l'Everest.
+        Nature::Hauteurs => wgpu::TextureFormat::R16Snorm,
     }
 }
 
@@ -100,6 +101,17 @@ fn texture(
         view_formats: &[],
         texture_binding_view_dimension: None,
     })
+}
+
+fn octets_de(t: &wgpu::Texture) -> u64 {
+    let (l, h) = t.format().block_dimensions();
+    let bloc = u64::from(t.format().block_copy_size(None).unwrap_or(0));
+    let blocs: u64 = (0..t.mip_level_count())
+        .map(|n| {
+            u64::from((t.width() >> n).max(1).div_ceil(l)) * u64::from((t.height() >> n).max(1).div_ceil(h))
+        })
+        .sum();
+    blocs * bloc * u64::from(t.depth_or_array_layers())
 }
 
 fn en_pile(t: &wgpu::Texture) -> wgpu::TextureView {
@@ -259,14 +271,10 @@ impl Fines {
         (self.table.premier().into(), self.table.dernier().into())
     }
 
+    /// Mémoire graphique de la pile et de la grille. Le format le dit lui-même : une liste à la main avait sous-compté les
+    /// hauteurs de moitié quand il a changé.
     pub fn octets(&self) -> u64 {
-        let par_point = match format(self.nature) {
-            wgpu::TextureFormat::R16Float => 16,
-            wgpu::TextureFormat::Bc4RUnorm => 4,
-            _ => 8,
-        };
-        let points: usize = (0..NIVEAUX).map(|n| (GRAND >> n) * (GRAND >> n)).sum();
-        points as u64 * par_point / 8 * u64::from(self.pile.depth_or_array_layers())
+        octets_de(&self.pile) + octets_de(&self.grille)
     }
 
     /// Note ce que l'image demande et rend ce qu'il faut lire.
@@ -353,7 +361,7 @@ impl Fines {
                     }
                     let o: Vec<u8> = niveau
                         .iter()
-                        .flat_map(|&m| demi(m.into()).to_le_bytes())
+                        .flat_map(|&m| m.max(-i16::MAX).to_le_bytes())
                         .collect();
                     copier_niveau(
                         p,

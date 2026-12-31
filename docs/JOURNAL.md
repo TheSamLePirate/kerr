@@ -2,6 +2,39 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Nuages mesurés, en volume, du même éclat à toute distance
+
+- **Données.** Une journée VIIRS (NOAA-20 et NOAA-21, 2 octobre 2026) à 750 m en entrée : couverture, sommet, base, part de lumière renvoyée. Dans le jeu, une case fait en moyenne 2,25 km pour la couverture et le sommet, 4,5 pour le reste. L'ancienne carte ne donnait qu'une blancheur. Recette `contenu/fabrique/nuages.py`, exécutée sur GitHub.
+- **Volume.** Un bruit en trois dimensions donne la forme sous la finesse de la carte : bancs de dix kilomètres, cumulus bombés d'un ou deux, bourgeons, filaments de glace. Le rayon saute ce qui est vide à coup sûr, d'après le plus haut sommet et la plus basse base de chaque région. Un point sur quatre par image, les autres viennent des images précédentes ramenées à leur place.
+- **Lumière.** Un volume de 320 × 320 × 16 garde la visibilité du Soleil et du ciel. Le premier kilomètre se calcule exactement. Les ordres multiples s'accordent à l'épaisseur mesurée de la colonne, si bien qu'un voile mince reste mince.
+- **Preuves** (`crates/rendu/tests/scene.rs`). `les_sauts_ne_ratent_aucun_nuage` : contre un calcul dense, écart moyen de 0,6 % au plus, pire carré de dix points à 8,3 %. Témoin fautif à cinq pas : 35 %. `nappe_et_volume_ont_le_meme_eclat` : quatre scènes entre 0,89 et 1,08. `l_eclat_moyen_de_la_terre_suit_sa_loi` : sur un jour, le disque est à 7 à 12 % sous la loi du point lointain. `le_cache_suit_la_camera_et_le_soleil`, `un_point_retrouve_sa_place`, bornes à travers les arêtes du cube.
+- **Descente.** `la_descente_n_a_pas_de_saut` : 194 images de 36 000 à 100 km, chacune comparée à la précédente agrandie. Écart médian 0,4 %, pire 1,6 %. Une bascule brusque de la nappe au volume en fait 22. L'essai a trouvé un vrai saut à 960 km, corrigé : l'ombre des nuages au sol changeait de méthode d'un coup.
+- **Sous les nuages.** La caméra peut être sous la couche, dedans ou au-dessus, et regarder partout : ciel, Soleil voilé, étoiles effacées par le jour. `le_ciel_tient_du_sol_a_l_orbite` : de 300 m à 200 km et dans trois directions, franchir une limite de calcul change l'image de 0,5 % au plus. Le joueur reste borné à 150 km jusqu'à C3 (`kerr-capture … bornes=non` pour essayer).
+- **En mouvement.** `les_nuages_tiennent_en_mouvement` : quarante images d'orbite ou de regard tournant, comparées au calcul complet. Un point sur quatre : 1,9 et 2,2 % d'écart en mouvement, 1,3 et 1,4 à l'arrêt. Un sur neuf : 2,5 et 2,8 contre 2,2 et 2,3. Un sur seize : 3,2 et 3,5 contre 3,1 et 3,2. Le noyau qui réunit les images a été choisi ainsi, un quart d'erreur en moins sans coût.
+- **Défauts trouvés en chemin.** L'analyse indépendante avait raison : les sauts rataient des nuages (pire carré 58 %) et la nappe était jusqu'à deux fois plus claire que le volume. Trois causes : des pas qui s'allongeaient dès le début, un sommet absent de la mesure lu comme un nuage plat au sol (trous carrés), un décalage de carte qui changeait avec la hauteur (damiers au pied des nuages hauts).
+- **Coût en 1 920 × 1 080, horodatages du GPU, image fixe.** « Finesse des nuages » : un point calculé sur 1, 4, 9 ou 16.
+
+| Vue | M1 Max, tiers | M1 Max, quart | Mac mini M1, sans nuages | Mac mini, tiers | Mac mini, moitié |
+|---|---:|---:|---:|---:|---:|
+| Alpes | 13,9 ms | 10,9 | 13,0 | 35,1 | 56,3 |
+| Tanganyika | 11,5 | 9,0 | 12,4 | 28,6 | 45,2 |
+| Atlantique au couchant | 15,7 | 13,7 | 20,9 | 40,6 | 58,4 |
+| Globe entier | – | – | 6,1 | 6,9 | 7,3 |
+
+  Mac mini en ABBA, `--calm`, avant deux derniers allègements (3 à 4 % du total sur M1 Max). M1 Max sur machine partagée. « Tiers » devient le réglage normal : 60 images par seconde y tiennent sur M1 Max. Sur Mac mini, les 30 régulières ne tiennent pas encore. « Quart » n'y est pas mesuré.
+- **Ombres du relief.** Au Soleil bas, chaque point de mer cherchait un sommet aussi haut que l'Everest. Il lit maintenant le plus haut sol des environs, d'un cube de bornes comme pour les nuages. Images identiques au bit près sur cinq vues, Terre et Lune. Couchant sur l'Atlantique : 15,7 ms avant, 13,8 après. Copernic à l'aube, vue de près : 10,7 avant, 11,1 après, le sol y est haut partout.
+- **Film.** `kerr-capture … film=720 fin-distance=…` a tourné une descente de 36 000 à 1 km : 6,5 ms par image en médiane en 1 280 × 720, 19,5 au pire. Moitié, tiers et quart regardés côte à côte en vol : quart un peu plus doux, sans traînée visible.
+- **Éclipse.** Le centre de la tache noire est à 21 km du lieu publié, droit vers le Soleil : l'air éclairé au-dessus du sol reçoit l'ombre avant lui. Tolérance portée de 20 à 25 km, témoin d'une minute de retard au-delà de 30.
+- **Essayé et retiré.** Deux distances par rayon, l'une pour le mouvement, l'autre pour l'air placé devant, comme dans le jeu web : un niveau sur 255 d'écart au plus au limbe, au couchant et en vol, pour 5 % de temps. À reprendre quand une colonne portera plusieurs couches.
+- **Mémoire.** Le compte des piles de tuiles vient du format de la texture. Il oubliait la moitié des hauteurs depuis leur passage au mètre (trouvé par l'analyse indépendante).
+- **Mac mini du labo.** `outils/mini.sh` : copies et mesures y passent toutes par la file, contrôlé par `kerr-controle file`. Une copie lancée à côté avait gêné trente secondes le relevé d'une autre session.
+- **Limites.** Une seule journée, sans vent, une seule couche par colonne. Reste à éprouver, d'après le [cahier 17](../../analyse-refonte-kerr/plan-rust/17-analyse-rendu-continu.md) : la transmission directe moyennée.
+
+## 2026-12-31 · J00 · Rechercher les acquis et les solutions récentes
+
+- À la demande de Sam, [CLAUDE.md](../CLAUDE.md) demande de confronter les enseignements de Black Hole GPU à une recherche externe avant chaque choix technique. Le lien AGENTS.md donne la même consigne aux autres agents.
+- Études sur [les nuages et les arbres](../../analyse-refonte-kerr/plan-rust/18-recherche-rendu.md) et [la ville du survol au trottoir](../../analyse-refonte-kerr/plan-rust/19-ville.md). Les idées retenues pour comparaison restent à mesurer sur les deux Mac et sous Windows. Aucune intégration de code ou de ressource, aucune compilation ni campagne de tests dans cette étude documentaire.
+
 ## 2026-12-31 · J03 · Air et ombres un point sur quatre : un tiers plus rapide
 
 - L'air et l'ombre des nuages varient doucement. Ils se calculent avec le volume, à demi-définition. Ce qui reste de la lumière jusqu'à la caméra vient de la table déjà prête. Le bord de la planète, sur douze points, se calcule toujours en entier.

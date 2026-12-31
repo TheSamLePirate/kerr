@@ -13,6 +13,8 @@ struct Image {
     arriere: vec4f,
     // Vitesse de l'observateur rapportée à c. w : part de lumière diffusée par l'optique.
     beta: vec4f,
+    // Points que calcule la passe des nuages : décalage dans l'image, points d'image par point calculé, rang de l'image.
+    demi: vec4f,
 };
 
 struct Exposition {
@@ -34,8 +36,7 @@ const AIR = 8u;
 const VILLES = 16u;
 const REFLETS = 32u;
 const RELIEF = 64u;
-const NUAGES_PLEINS = 128u;
-const DETAIL_LUNE = 256u;
+const DETAIL_LUNE = 128u;
 fn effet(bit: u32) -> bool {
     return (u32(image.haut.w) & bit) != 0u;
 }

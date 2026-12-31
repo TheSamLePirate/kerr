@@ -65,45 +65,62 @@ fn volutes(p: [f64; 3], n: i32) -> f64 {
     1.6 * s
 }
 
-/// Niveaux de détail, du plus fin au plus large, en huit bits signés. Moyenne nulle : ajouté à une carte, ce bruit n'en
-/// change pas la couverture.
+/// Niveaux de détail, du plus fin au plus large, quatre grandeurs de moyenne nulle par point, en huit bits signés :
+/// formes mêlées, rang de cette forme parmi toutes, bourgeons à 8 par côté, bourgeons à 16 par côté.
+///
+/// Le rang prend chaque valeur aussi souvent qu'une autre : garder ce qui dépasse un seuil garde une part connue de ciel.
 pub fn niveaux() -> Vec<Vec<i8>> {
-    let mut v: Vec<f64> = Vec::with_capacity(COTE * COTE * COTE);
+    let mut v: [Vec<f64>; 4] = std::array::from_fn(|_| Vec::with_capacity(COTE * COTE * COTE));
     for z in 0..COTE {
         for y in 0..COTE {
             for x in 0..COTE {
                 let p = [x, y, z].map(|i| (i as f64 + 0.5) / COTE as f64);
                 let doux = volutes(p, 4) + 0.6 * volutes(p, 8) + 0.36 * volutes(p, 16) + 0.2 * volutes(p, 32);
-                v.push(doux + 0.35 * bourgeons(p, 8) + 0.2 * bourgeons(p, 16));
+                let b = [bourgeons(p, 8), bourgeons(p, 16)];
+                v[0].push(doux + 0.35 * b[0] + 0.2 * b[1]);
+                v[2].push(b[0]);
+                v[3].push(b[1]);
             }
         }
     }
-    let moyenne = v.iter().sum::<f64>() / v.len() as f64;
-    let pic = v.iter().fold(0.0f64, |a, x| a.max((x - moyenne).abs()));
-    for x in &mut v {
-        *x = (*x - moyenne) / pic;
+    let mut ordre: Vec<usize> = (0..v[0].len()).collect();
+    ordre.sort_by(|&a, &b| v[0][a].total_cmp(&v[0][b]));
+    v[1] = vec![0.0; ordre.len()];
+    for (rang, &i) in ordre.iter().enumerate() {
+        v[1][i] = rang as f64;
+    }
+    for c in &mut v {
+        let moyenne = c.iter().sum::<f64>() / c.len() as f64;
+        let pic = c.iter().fold(0.0f64, |a, x| a.max((x - moyenne).abs()));
+        for x in c {
+            *x = (*x - moyenne) / pic;
+        }
     }
     let mut n = COTE;
     let mut sortie = Vec::new();
     loop {
-        sortie.push(v.iter().map(|x| (x * 127.0).round() as i8).collect());
+        let point = |i: usize| v.each_ref().map(|c| (c[i] * 127.0).round() as i8);
+        sortie.push((0..n * n * n).flat_map(point).collect());
         if n == 1 {
             return sortie;
         }
         let m = n / 2;
-        let lu = |x: usize, y: usize, z: usize| v[(z * n + y) * n + x];
-        let mut w = Vec::with_capacity(m * m * m);
-        for z in 0..m {
-            for y in 0..m {
-                for x in 0..m {
-                    let s: f64 = (0..8)
-                        .map(|k| lu(2 * x + (k & 1), 2 * y + (k >> 1 & 1), 2 * z + (k >> 2)))
-                        .sum();
-                    w.push(s / 8.0);
+        v = v.each_ref().map(|c| {
+            let lu = |x: usize, y: usize, z: usize| c[(z * n + y) * n + x];
+            let mut w = Vec::with_capacity(m * m * m);
+            for z in 0..m {
+                for y in 0..m {
+                    for x in 0..m {
+                        let s: f64 = (0..8)
+                            .map(|k| lu(2 * x + (k & 1), 2 * y + (k >> 1 & 1), 2 * z + (k >> 2)))
+                            .sum();
+                        w.push(s / 8.0);
+                    }
                 }
             }
-        }
-        (v, n) = (w, m);
+            w
+        });
+        n = m;
     }
 }
 
@@ -115,16 +132,28 @@ mod essais {
     fn moyenne_nulle_et_sans_couture() {
         let n = niveaux();
         assert_eq!(n.len(), 7);
-        assert!(n[6][0].abs() <= 1, "{}", n[6][0]);
+        assert!(n[6].iter().all(|m| m.abs() <= 1), "{:?}", n[6]);
         // D'un bord à l'autre, l'écart moyen entre voisins est le même qu'au milieu.
         let ecart = |a: usize, b: usize| {
             let s: i32 = (0..COTE * COTE)
-                .map(|i| (i32::from(n[0][i * COTE + a]) - i32::from(n[0][i * COTE + b])).abs())
+                .map(|i| (i32::from(n[0][4 * (i * COTE + a)]) - i32::from(n[0][4 * (i * COTE + b)])).abs())
                 .sum();
             f64::from(s) / (COTE * COTE) as f64
         };
         let (bord, milieu) = (ecart(COTE - 1, 0), ecart(31, 32));
         assert!((bord / milieu - 1.0).abs() < 0.25, "{bord} et {milieu}");
+        // Une part de ciel demandée est une part de ciel obtenue.
+        for part in [0.1, 0.35, 0.8] {
+            let seuil = (1.0 - 2.0 * part) * 127.0;
+            let garde = n[0]
+                .iter()
+                .skip(1)
+                .step_by(4)
+                .filter(|&&r| f64::from(r) > seuil)
+                .count();
+            let obtenu = garde as f64 / (COTE * COTE * COTE) as f64;
+            assert!((obtenu - part).abs() < 0.01, "{part} : {obtenu}");
+        }
         for p in [0.0, 0.31, 0.99] {
             assert!((bourgeons([p, 0.0, 0.5], 4) - bourgeons([p, 1.0, 0.5], 4)).abs() < 1e-12);
             assert!((volutes([p, 0.0, 0.5], 4) - volutes([p, 1.0, 0.5], 4)).abs() < 1e-12);
