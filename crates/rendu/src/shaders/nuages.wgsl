@@ -1022,19 +1022,22 @@ fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volu
     // De près, un nuage cache le sol. De loin, sa lumière et celle du sol se mêlent dans un même point.
     v.passe = max((e.passe - RESTE) / (1.0 - RESTE), 0.0);
     v.s = select(0.5 * (a + b), e.place / max(e.poids, 1e-6), e.poids > 1e-4);
-    if e.trouble > 0.0 && touche_le_sol(r) {
+    // Vu d'en haut seulement : d'en bas, la lumière qui traverse est déjà celle du nuage. Un fondu plutôt que l'horizon, qui dessinait une
+    // ligne droite dans les nuages.
+    let p = r.q + r.d * v.s;
+    let trouble = e.trouble * smoothstep(0.0, 0.02, -dot(r.d, normalize(p)));
+    if trouble > 0.0 {
         // Chaque point du nuage reçoit la lumière du sol sur une largeur égale à sa hauteur. Un point d'image aussi large garde le sol
         // tel quel. Plus fin, il n'en voit que la moyenne : les quais d'un port se lisaient à travers une nappe épaisse.
-        let p = r.q + r.d * v.s;
         let flou = max(altitude(p), 500.0) * corps.a.x;
         let net = smoothstep(0.25, 1.0, point_a(r, v.s) / flou);
-        v.passe = min(v.passe + net * e.trouble, 1.0);
+        v.passe = min(v.passe + net * trouble, 1.0);
         // Ce sol-là n'est éclairé que par ce que la même colonne laisse passer. Ses villes brillent d'elles-mêmes.
         let n = normale(p);
         let recue = (e.direct * max(e.mu, 0.0) / PI + e.ciel) * (1.0 - renvoi(e.epaisseur / e.trouble / (0.35 + max(e.mu, 0.0))));
         let couleur = textureSampleLevel(jour, carte, n, niveau_flou(textureDimensions(jour).x, flou)).rgb;
         let code = textureSampleLevel(nuit, carte, n, niveau_flou(textureDimensions(nuit).x, flou)).r;
-        v.lumiere += (1.0 - net) * e.trouble * (couleur * recue + lumiere_des_villes(code, dot(n, corps.lumieres[0].direction.xyz)));
+        v.lumiere += (1.0 - net) * trouble * (couleur * recue + lumiere_des_villes(code, dot(n, corps.lumieres[0].direction.xyz)));
     }
     return v;
 }

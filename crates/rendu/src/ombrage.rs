@@ -1,4 +1,4 @@
-//! Ombre des nuages et des montagnes dans l'air : une carte vue depuis l'astre, en deux étendues autour de la caméra. `shaders/ombrage.wgsl`.
+//! Ombre des nuages et des montagnes dans l'air : une carte vue depuis l'astre, en trois étendues autour de la caméra. `shaders/ombrage.wgsl`.
 //!
 //! Même démarche que les cartes d'ombre des jeux récents (Hillaire, « Beer shadow map »), relue par le volume d'air. Elle se calcule par
 //! bandes dans un double, puis remplace la précédente. Après une coupe, d'un seul coup.
@@ -15,8 +15,11 @@ use crate::tables::octets;
 
 const COTE: u32 = 512;
 const NIVEAUX: u32 = 6;
-/// Demi-côtés [m] : cases de 62 et de 180 mètres.
-const DEMIS: [f64; 2] = [16.0e3, 46.0e3];
+/// Demi-côtés [m] : cases de 62, 180 et 780 mètres. La dernière ne sert qu'à l'air.
+const DEMIS: [f64; ETENDUES] = [16.0e3, 46.0e3, 200.0e3];
+const ETENDUES: usize = 3;
+/// Nombres de la boîte.
+const NOMBRES: usize = 24;
 /// Images que prend chaque étendue.
 const BANDES: u32 = 16;
 
@@ -47,7 +50,7 @@ impl Repere {
             && (self.ciel, self.relief) == (autre.ciel, autre.relief)
     }
 
-    fn nombres(&self, pret: bool, rangee: u32, etendue: usize) -> [f64; 20] {
+    fn nombres(&self, pret: bool, rangee: u32, etendue: usize) -> [f64; NOMBRES] {
         let h = self.haut;
         let est = Vec3::new(-h.y, h.x, 0.0)
             .unitaire()
@@ -75,6 +78,10 @@ impl Repere {
             f64::from(rangee),
             etendue as f64,
             f64::from(u8::from(self.relief) + 2 * u8::from(self.ciel)),
+            DEMIS[2] / self.rayon,
+            0.0,
+            0.0,
+            0.0,
         ]
     }
 }
@@ -144,17 +151,19 @@ impl Suivi {
 }
 
 struct Carte {
-    vues: [wgpu::TextureView; 2],
-    ecrire: [wgpu::BindGroup; 2],
-    reduire: [Vec<wgpu::BindGroup>; 2],
+    vues: [wgpu::TextureView; ETENDUES],
+    ecrire: [wgpu::BindGroup; ETENDUES],
+    reduire: [Vec<wgpu::BindGroup>; ETENDUES],
 }
 
 pub(crate) struct Ombrage {
     doubles: [Carte; 2],
-    /// Boîte lue par l'image, puis celle du calcul, une par étendue : après une coupe, les deux partent ensemble.
+    /// Boîte lue par l'image, puis celle du calcul, une par étendue : après une coupe, toutes partent ensemble.
     pub boite: wgpu::Buffer,
-    calcul: [wgpu::Buffer; 2],
+    calcul: [wgpu::Buffer; ETENDUES],
+    /// Des volumes proches, puis de la forme calculée sur place.
     cuire: wgpu::ComputePipeline,
+    au_large: wgpu::ComputePipeline,
     cretes: wgpu::ComputePipeline,
     reduire: wgpu::ComputePipeline,
     suivi: Suivi,
@@ -170,9 +179,9 @@ impl Ombrage {
         let etapes = wgpu::ShaderStages::COMPUTE;
         let d_ecrire = disposition_depuis(p, "ombrage", etapes, 8, &[Lien::EcritureFine, Lien::Uniforme]);
         let d_reduire = disposition(p, "ombrage reduit", etapes, &[Lien::EcritureFine, Lien::Volume]);
-        let calcul = [(); 2].map(|()| p.tampon(&[0; 80], wgpu::BufferUsages::UNIFORM));
+        let calcul = [(); ETENDUES].map(|()| p.tampon(&[0; 4 * NOMBRES], wgpu::BufferUsages::UNIFORM));
         let doubles = [(); 2].map(|()| {
-            let textures = [(); 2].map(|()| {
+            let textures = [(); ETENDUES].map(|()| {
                 p.device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("ombrage"),
                     size: wgpu::Extent3d {
@@ -205,7 +214,7 @@ impl Ombrage {
                 vues: textures
                     .each_ref()
                     .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default())),
-                ecrire: [0, 1].map(|i| {
+                ecrire: std::array::from_fn(|i| {
                     let liens = [image(&niveaux[i][0]), calcul[i].as_entire_binding()];
                     groupe_depuis(p, &d_ecrire, 8, &liens)
                 }),
@@ -221,9 +230,10 @@ impl Ombrage {
         let liens = [Some(&d_ecrire), Some(d_terre), Some(d_lueur), Some(d_pres)];
         Self {
             cuire: calcul_lie(p, &m, "cuire_ombrage", &liens),
+            au_large: calcul_lie(p, &m, "cuire_au_large", &liens),
             cretes: calcul_lie(p, &m, "cuire_cretes", &liens),
             reduire: calcul_lie(p, &r, "reduire", &[Some(&d_reduire)]),
-            boite: p.tampon(&[0; 80], wgpu::BufferUsages::UNIFORM),
+            boite: p.tampon(&[0; 4 * NOMBRES], wgpu::BufferUsages::UNIFORM),
             calcul,
             doubles,
             suivi: Suivi::default(),
@@ -232,12 +242,13 @@ impl Ombrage {
 
     /// Mémoire graphique [octets].
     pub fn octets() -> u64 {
-        let relief = 4 * 8 * u64::from(COTE).pow(2);
-        relief + 4 * (0..NIVEAUX).map(|n| 8 * u64::from(COTE >> n).pow(2)).sum::<u64>()
+        let cartes = 2 * ETENDUES as u64;
+        let relief = cartes * 8 * u64::from(COTE).pow(2);
+        relief + cartes * (0..NIVEAUX).map(|n| 8 * u64::from(COTE >> n).pow(2)).sum::<u64>()
     }
 
-    /// Les deux étendues de chaque double, pour qui les lit.
-    pub fn vues(&self) -> [[&wgpu::TextureView; 2]; 2] {
+    /// Les étendues de chaque double, pour qui les lit.
+    pub fn vues(&self) -> [[&wgpu::TextureView; ETENDUES]; 2] {
         self.doubles.each_ref().map(|d| d.vues.each_ref())
     }
     /// Double qui se lit.
@@ -271,7 +282,7 @@ impl Ombrage {
             p.queue
                 .write_buffer(&self.calcul[t.etendue], 0, &octets(&nombres));
         }
-        let lu = self.suivi.fait.map_or([0.0; 20], |r| r.nombres(true, 0, 0));
+        let lu = self.suivi.fait.map_or([0.0; NOMBRES], |r| r.nombres(true, 0, 0));
         p.queue.write_buffer(&self.boite, 0, &octets(&lu));
         travaux.into_iter().map(|t| t.0).collect()
     }
@@ -290,7 +301,11 @@ impl Ombrage {
                 label: Some("ombrage"),
                 timestamp_writes: marques.take(),
             });
-            q.set_pipeline(&self.cuire);
+            q.set_pipeline(if t.etendue == 2 {
+                &self.au_large
+            } else {
+                &self.cuire
+            });
             q.set_bind_group(0, &carte.ecrire[t.etendue], &[]);
             q.set_bind_group(1, terre, &[]);
             q.set_bind_group(2, lueur, &[]);
@@ -336,7 +351,7 @@ mod essais {
     fn la_carte_lue_est_entiere() {
         let mut s = Suivi::default();
         // Ce que contient chaque rangée de chaque double.
-        let mut contenu = vec![vec![None; 2 * COTE as usize]; 2];
+        let mut contenu = vec![vec![None; ETENDUES * COTE as usize]; 2];
         let mut neuves = 0;
         for image in 0..400 {
             let avant = s.fait;
@@ -347,10 +362,10 @@ mod essais {
             assert!(contenu[s.avant].iter().all(|c| *c == s.fait), "image {image}");
             neuves += i32::from(s.fait != avant);
         }
-        assert!(neuves > 8, "{neuves} cartes");
+        assert!(neuves > 5, "{neuves} cartes");
         // Arrêtée, plus rien à faire. Sans nuage, plus de carte.
         let fin = repere(399.0 * 4.0e-5);
-        for _ in 0..70 {
+        for _ in 0..110 {
             s.prevoir(Some(fin), false);
         }
         assert!(s.prevoir(Some(fin), false).is_empty() && s.fait.is_some_and(|f| f.vaut(&fin)));

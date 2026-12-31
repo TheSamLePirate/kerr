@@ -1889,6 +1889,72 @@ fn des_nuages_epars_laissent_des_rayons() {
     assert!(a(0.5) > 0.92 && a(0.1) < 0.95, "{:.3}, {:.3}", a(0.1), a(0.5));
 }
 
+/// Au-dessus des nuages de Toulon, le soir, face à l'ouest : la mer, l'horizon, et à droite un grand nuage qui passe devant lui.
+fn au_dessus_des_nuages() -> Point {
+    let mut p = point("terre", "terre", (5.93, 43.0), 6_377_195.6, 50.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(83.0);
+    p.cap = Radians::depuis_degres(295.0);
+    p
+}
+
+/// L'air placé devant un nuage s'arrête à ce nuage. Au-dessus de l'horizon c'était vrai. Au-dessous, il allait jusqu'à l'altitude
+/// moyenne des nuages, cent kilomètres plus loin : une ligne droite et bleue coupait le nuage.
+#[test]
+fn l_horizon_ne_coupe_pas_un_nuage() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let ancienne = b.nuages_fins();
+    let c = b.cliche(&au_dessus_des_nuages(), date(2026, 6, 21, 18, 15));
+    let avec = b.rendre(&c).0;
+    b.moteur.effets.air = false;
+    let sans = b.rendre(&c).0;
+    b.moteur.effets = depart;
+    b.gpu = ancienne;
+    let l = TAILLE.0 as usize;
+    let bleu = |i: &Vec<[f32; 3]>, y: usize| {
+        let mut parts: Vec<f64> = (l * 7 / 10..l * 9 / 10)
+            .map(|x| f64::from(i[y * l + x][2] / i[y * l + x][0]))
+            .collect();
+        parts.sort_by(f64::total_cmp);
+        parts[parts.len() / 2]
+    };
+    // Ce que l'air ajoute de bleu au nuage, ligne par ligne, de part et d'autre de l'horizon.
+    let ajoute: Vec<f64> = (105..130).map(|y| bleu(&avec, y) / bleu(&sans, y)).collect();
+    let saut = ajoute.windows(2).map(|a| (a[1] - a[0]).abs()).fold(0.0, f64::max);
+    println!("plus grand saut de bleu d'une ligne à l'autre : {saut:.3}");
+    assert!(saut < 0.05, "{saut} {ajoute:.3?}");
+}
+
+/// Au-delà de quarante-six kilomètres aussi, des nuages épars laissent passer des rayons. Relue dans la lumière moyenne des volumes, leur
+/// ombre retirait à l'air lointain quatre dixièmes de sa lumière, et la mer finissait par un trait sombre.
+#[test]
+fn au_loin_aussi_les_nuages_laissent_des_rayons() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let ancienne = b.nuages_fins();
+    let c = b.cliche(&au_dessus_des_nuages(), date(2026, 6, 21, 18, 15));
+    let avec = b.rendre(&c).0;
+    b.moteur.effets.ombres_air = false;
+    let sans = b.rendre(&c).0;
+    b.moteur.effets = depart;
+    b.gpu = ancienne;
+    let l = TAILLE.0 as usize;
+    let garde = |y: usize| {
+        let s = |i: &Vec<[f32; 3]>| {
+            (l / 20..l * 2 / 5)
+                .map(|x| f64::from(i[y * l + x][1]))
+                .sum::<f64>()
+        };
+        s(&avec) / s(&sans)
+    };
+    // Tout près de l'horizon, puis plus bas sur la mer.
+    let loin = (112..122).map(garde).fold(1.0, f64::min);
+    let mer = (122..135).map(garde).sum::<f64>() / 13.0;
+    println!("part de lumière gardée : {loin:.3} à l'horizon, {mer:.3} sur la mer");
+    assert!(loin > 0.67 && loin < 0.95 && mer > 0.83, "{loin:.3}, {mer:.3}");
+}
+
 /// Le soir, une montagne fait de l'ombre à l'air de sa vallée. À midi, non.
 #[test]
 fn une_montagne_fait_de_l_ombre_dans_l_air() {

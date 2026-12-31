@@ -81,7 +81,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 |---|---|
 | Suites d'images, canaux d'analyse, examen, comparaison (C06, premier lot) | Écrit, prouvé sur un monde calculé et sur le moteur. Trois défauts anciens trouvés et corrigés. Le trajet de J03 n'est pas encore sans reproche : [détail](JOURNAL.md) |
 | Vue notée par V et rouverte à l'identique ; caméra conduite au clavier et à la souris, de l'orbite au sol et à la Lune | Fait. Prouvé sans écran, essayé par Sam le 31 décembre : « c'est bien » |
-| Lumière : rayons crépusculaires, brume mesurée, ombre des nuages et des montagnes dans l'air, exposition locale | Fait. Essayé par Sam le 31 décembre : les rayons lui plaisent. Non mesuré sur kerr-mini ; fluidité en plein écran à remesurer à froid (KR-25) |
+| Lumière : rayons crépusculaires, brume mesurée, ombre des nuages (jusqu'à 200 km) et des montagnes dans l'air, exposition locale | Fait. Essayé par Sam le 31 décembre : les rayons lui plaisent. Non mesuré sur kerr-mini ; fluidité en plein écran à remesurer à froid (KR-25) |
 | Trente dernières secondes gardées avec chaque vue notée, et refilmées image par image (C06, V-05 et V-06) | Écrit, prouvé au bit près sans écran, essayé dans la fenêtre. Attend l'essai de Sam |
 | Vidéo encodée en direct pendant le jeu (C06, V-01 et V-13) | Non commencé. Aucune bibliothèque sûre trouvée pour l'encodeur matériel des deux systèmes. Voie à éprouver : `AVAssetWriter` sur Mac, `MediaTranscoder` ou Media Foundation sous Windows, dans un seul paquet isolé où `unsafe` serait permis et relu. À trancher avant d'écrire |
 
@@ -90,7 +90,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 Sam a réservé le Mac mini à deux autres sessions le 31 décembre 2026 au soir : rien n'y tourne pour Kerr, ni dessin ni mesure. Son plancher de trente images par seconde y tient toujours. Tout ce qui suit est **non mesuré sur kerr-mini**, niveau « équilibré », 1 920 × 1 080 à 66 % :
 
 1. Volume d'air de 128 × 96 × 96 cases, seul puis avec les rayons, vue arrêtée et en vol.
-2. Carte d'ombre des nuages, 32 images par passage : l'image la plus longue pendant qu'elle se refait.
+2. Carte d'ombre des nuages, trois étendues, 48 images par passage : l'image la plus longue pendant qu'elle se refait.
 3. Exposition locale, à 0 et à 80 %.
 4. Vol sous les gros nuages de Toulon, plein écran (KR-25).
 5. Les descentes de Chamonix et de Tycho, à comparer aux relevés d'avant ce lot.

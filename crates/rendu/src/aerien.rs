@@ -185,12 +185,13 @@ impl Aerien {
                 (16, Lien::Volume),
                 (17, Lien::Volume),
                 (18, Lien::Uniforme),
+                (19, Lien::Volume),
             ],
         );
         let m = module(p, "air", &[terre, include_str!("shaders/aerien.wgsl")]);
         let [a, b, c] = vues.each_ref().map(image);
         Self {
-            ecrire: ombrage.vues().map(|[pres, loin]| {
+            ecrire: ombrage.vues().map(|[pres, loin, large]| {
                 let (pres, loin) = (image(pres), image(loin));
                 let liens = [
                     (8, a.clone()),
@@ -200,6 +201,7 @@ impl Aerien {
                     (16, pres),
                     (17, loin),
                     (18, ombrage.boite.as_entire_binding()),
+                    (19, image(large)),
                 ];
                 groupe_de(p, &d, &liens)
             }),

@@ -1491,7 +1491,7 @@ impl Moteur {
         let filtre = || wgpu::BindingResource::Sampler(&self.atelier.lisse);
         let lit = |v: &wgpu::TextureView| groupe(p, &self.d_halo, &[image(v), filtre()]);
         self.cible = Some(Cible {
-            g_image: self.ombrage.vues().map(|[pres, loin]| {
+            g_image: self.ombrage.vues().map(|[pres, loin, _]| {
                 let mut liens: Vec<_> = (0..)
                     .zip([
                         self.image.as_entire_binding(),
