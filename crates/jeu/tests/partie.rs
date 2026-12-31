@@ -138,6 +138,9 @@ fn une_partie_se_rouvre_au_sol() {
     .unwrap();
     let c = attendre(&mut q, 60);
     assert!((q.tableau(&c).altitude - avant).abs() < 5.0);
+    // Le cadran compte depuis le sol, pas depuis l'ellipsoïde.
+    let hauteur = q.tableau(&c).hauteur.unwrap();
+    assert!((0.5..50.0).contains(&hauteur), "à {hauteur} m du sol");
 }
 
 /// Regarder un autre corps depuis le sol ne déplace pas la caméra, ni pendant le passage ni après.

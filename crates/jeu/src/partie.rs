@@ -74,8 +74,10 @@ pub struct Tableau {
     pub ancre: String,
     pub cible: String,
     pub solidaire: bool,
-    /// Altitude au-dessus du rayon équatorial de l'ancre [m].
+    /// Altitude au-dessus de l'ellipsoïde de l'ancre [m].
     pub altitude: f64,
+    /// Hauteur au-dessus du sol dessiné sous la caméra [m], quand ce sol est connu.
+    pub hauteur: Option<f64>,
     /// Distance à la cible [m].
     pub distance: f64,
     /// Champ vertical [degrés].
@@ -395,6 +397,7 @@ impl Partie {
             cible: titre(&p.cible),
             solidaire: p.solidaire,
             altitude: self.altitude(rang(&p.ancre), a),
+            hauteur: self.pilote.sol().map(|s| a.vers.norme() - s),
             distance: b.vers.norme(),
             champ: c.champ.to_degrees(),
             correction: p.correction,

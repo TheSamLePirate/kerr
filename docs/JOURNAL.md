@@ -2,6 +2,17 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Ciel sans marches, nuit lunaire, images à l'heure
+
+- **Contribution.** Trois défauts trouvés par la mesure.
+  - *Le ciel changeait par marches près du sommet de l'air.* `1 − exp(−x)` y soustrait deux nombres presque égaux : `x` vaut un dix-millionième, et un nombre de 32 bits n'avance alors que de 6·10⁻⁸. `part_sortie` (`air.wgsl`) développe la formule pour les petites épaisseurs, dans le ciel, le volume d'air et les tables.
+  - *Une nuit éclairée par la seule Terre sortait presque blanche.* Le gain prévu pour les villes s'appliquait à un paysage uni. L'exposition distingue maintenant les deux par le rapport entre la luminance moyenne des points éclairés et celle qui commande. Chaque point se partage entre deux casiers de l'histogramme.
+  - *L'attente entre deux images se réveillait trop tard*, d'un cinquième sur le Mac mini (relevé par la session Terre) : 36 ms au lieu de 33,3. `Horloge::attendre` dort par parts, puis veille la dernière demi-milliseconde. Au-dessous du rythme de l'écran, les heures se suivent sans cumuler les retards.
+- Le cadran donne aussi la hauteur au-dessus du sol sous 20 km, et des mètres quand il le faut. Il affichait « −2 km » debout sur la Lune.
+- **Preuve.** À 86,7 km, regard vers le haut, 9 m de plus changeaient la lumière du ciel de 6,0 %. Après correction : 0,4 % au pire de 300 m à 200 km. L'essai existant ne le voyait pas : une étoile écrêtée y pesait plus que tout le ciel. Il écarte maintenant le millième le plus brillant et borne l'exposition à part. Clair de Terre : gris médian 222 sur 255 avant, refusé par le nouvel essai `le_clair_de_terre_reste_une_nuit`. Les douze vues de référence bougent de moins de 0,5 niveau. Attente de 25 ms : moins de 1 ms de retard, essai `reveil_a_l_heure`.
+- **CI Linux corrigée.** `le_meme_sol_que_le_gpu` cherchait une carte graphique là où il n'y en a pas. Même garde que les autres essais du moteur.
+- **Limites.** Le gain de l'attente précise reste à mesurer sur le Mac mini. Sous le rythme de l'écran, rien ne cale les images sur ses rafraîchissements : wgpu n'en donne pas l'heure.
+
 ## 2026-12-31 · J03 · Mêmes nuages sur toute carte graphique, et la Lune jouée d'un trait
 
 - **Défaut trouvé par la CI.** Sous Direct3D 12, 33 essais sur 34 : deux vues proches montraient les mêmes nuages, mais pas la même forme. 8,5 % des points à plus de huit niveaux.

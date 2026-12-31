@@ -37,6 +37,8 @@ pub struct Cadence {
     monte: bool,
     /// Coût de l'image ordinaire au dernier échec [s].
     echec: f64,
+    /// Heure voulue de la dernière image [s].
+    prevue: f64,
 }
 
 impl Cadence {
@@ -60,12 +62,30 @@ impl Cadence {
             essai: ESSAI_MIN,
             monte: false,
             echec: 0.0,
+            prevue: 0.0,
         }
     }
 
     /// Temps voulu entre deux images [s].
     pub fn periode(&self) -> f64 {
         self.trame * f64::from(self.pas)
+    }
+
+    /// Heure de l'image suivante, la dernière ayant commencé à `avant` [s].
+    pub fn suivante(&mut self, avant: f64) -> f64 {
+        let periode = self.periode();
+        let suite = self.prevue + periode;
+        self.prevue = if self.pas == 1 {
+            // L'écran donne le pas en rendant ses images : on arrive juste avant lui.
+            avant + 0.95 * periode
+        } else if (0.5..1.5).contains(&((suite - avant) / periode)) {
+            // Rien ne retient plus l'image. Les heures se suivent sans cumuler les retards : sinon une image sur vingt resterait un
+            // rafraîchissement de trop.
+            suite
+        } else {
+            avant + periode
+        };
+        self.prevue
     }
 
     /// `cout` : travail d'une image, processeur et GPU. `periode` : temps depuis la précédente [s].
@@ -219,5 +239,19 @@ mod essais {
         };
         let tenu = part(&mut c, 120.0, 60.0, gpu);
         assert!(tenu > 0.9, "{tenu}");
+    }
+
+    /// Plus lent que l'écran, le rythme garde ses heures : un réveil en retard ne décale pas les images suivantes, un long arrêt repart de zéro.
+    #[test]
+    fn heures_regulieres() {
+        let mut c = Cadence::new(60.0, 30.0);
+        let mut t = 100.0;
+        let depart = c.suivante(t);
+        for i in 0..300 {
+            t = c.prevue + 0.002 * f64::from(i % 3);
+            let voulue = depart + f64::from(i + 1) / 30.0;
+            assert!((c.suivante(t) - voulue).abs() < 1e-9, "image {i}");
+        }
+        assert!((c.suivante(t + 5.0) - (t + 5.0 + 1.0 / 30.0)).abs() < 1e-9);
     }
 }

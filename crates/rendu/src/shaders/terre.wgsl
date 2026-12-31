@@ -108,7 +108,7 @@ fn traverser(r: Rayon, a: f32, b: f32, pas: i32, serre: f32) -> Trajet {
             source += part * source_j.eclairement.rgb * select(1.0, eclipse(p), j == 0);
         }
         let etape = exp(-m.extinction * ds);
-        t.lumiere += t.passe * (source - source * etape) / m.extinction;
+        t.lumiere += t.passe * source * ds * part_sortie(m.extinction * ds);
         t.passe *= etape;
     }
     return t;

@@ -634,6 +634,26 @@ fn le_clair_de_lune_s_eteint_dans_l_eclipse() {
     }
 }
 
+/// La Lune que la Terre seule éclaire remplit l'image : elle reste une nuit lisible. L'exposition des villes la rendait presque blanche.
+#[test]
+fn le_clair_de_terre_reste_une_nuit() {
+    let mut b = banc();
+    let mut p = point("lune", "lune", (-20.0, 9.6), 2.0e6, 30.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2027, 1, 8, 0, 0));
+    let (l, o) = b.rendre(&c);
+    let mut verts: Vec<u8> = o.as_chunks::<4>().0.iter().map(|q| q[1]).collect();
+    verts.sort_unstable();
+    let mut lum: Vec<f32> = l.iter().map(|x| x[1]).collect();
+    lum.sort_by(f32::total_cmp);
+    let (median, cd) = (verts[verts.len() / 2], lum[lum.len() / 2]);
+    assert!(
+        (0.02..2.0).contains(&cd),
+        "{cd} cd/m² : ce n'est pas un clair de Terre"
+    );
+    assert!((50..150).contains(&median), "gris médian {median} sur 255");
+}
+
 /// Où qu'on se place, aucune luminance n'est infinie ni indéfinie, et l'image finale n'est jamais vide de sens.
 #[test]
 fn aucune_vue_ne_casse_l_image() {
@@ -1412,9 +1432,26 @@ fn le_ciel_tient_du_sol_a_l_orbite() {
                 );
                 // Une image noire se ressemble toujours.
                 assert!(moyenne(&l) > 0.0, "{h} m, {haut}° : image noire");
-                images.push(moyenne(&l));
+                images.push((l, b.moteur.exposition(&b.p).unwrap().0));
             }
-            let e = (images[1] / images[0] - 1.0).abs();
+            let [(la, ea), (lb, eb)] = &images[..] else {
+                unreachable!()
+            };
+            // Dans un ciel presque noir, une étoile écrêtée pèse plus que tout le reste et vaut ce que permet l'exposition : on
+            // coupe le millième le plus brillant, au même niveau dans les deux images.
+            let sommet = |l: &[[f32; 3]]| {
+                let mut v: Vec<f32> = l.iter().map(|x| x[1]).collect();
+                v.sort_by(f32::total_cmp);
+                v[v.len() - 1 - v.len() / 1000]
+            };
+            let plafond = sommet(la).min(sommet(lb));
+            let coupe = |l: &[[f32; 3]]| l.iter().map(|x| f64::from(x[1].min(plafond))).sum::<f64>();
+            let e = (coupe(lb) / coupe(la) - 1.0).abs();
+            // L'œil met près d'une seconde à suivre : un petit écart d'exposition ne se voit pas, un saut si.
+            assert!(
+                (eb / ea).ln().abs() < 0.1,
+                "{altitude} m, {haut}° : exposition {ea} puis {eb}"
+            );
             if e > pire.0 {
                 pire = (e, altitude);
             }

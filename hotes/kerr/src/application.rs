@@ -987,6 +987,7 @@ impl Application {
                 Err(e) => faute = Some(format!("Image non enregistrée : {e}")),
             }
         }
+        let dessinee = self.horloge.maintenant();
         g.plume.poser(&g.p, &page, &vue, taille)?;
         let index = g.p.queue.submit([]);
         if let Some(i) = montree {
@@ -1023,6 +1024,8 @@ impl Application {
                     periode,
                     attente: pris - attente,
                     processeur: (fin - debut) - (pris - attente),
+                    dessin: dessinee - pris,
+                    envoi: fin - dessinee,
                     gpu: g.moteur.durees(),
                 },
             );
@@ -1055,12 +1058,11 @@ impl Application {
     }
 
     /// Attend le moment de l'image suivante : un rythme régulier, jamais plus rapide que voulu.
-    fn patienter(&self) {
-        // L'écran bat un peu plus vite ou plus lentement que l'horloge : on laisse un vingtième.
-        let periode = self.cadence.periode() * 0.95;
-        let reste = (self.avant - self.horloge.maintenant()).en_secondes() + periode;
-        if reste > 0.0 {
-            std::thread::sleep(Duration::from_secs_f64(reste.min(0.1)));
+    fn patienter(&mut self) {
+        let zero = Instant::new(Duree::ZERO);
+        let heure = self.cadence.suivante((self.avant - zero).en_secondes());
+        if let Some(h) = Duree::depuis_secondes(heure) {
+            self.horloge.attendre(zero + h);
         }
     }
 

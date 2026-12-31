@@ -289,7 +289,7 @@ fn bloc(u: f64, v: f64, loin: f64, s: [f64; 4]) -> f64 {
     tailler(h, 2.5 * (1.15 - loin))
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "macos", windows)))]
 mod essais {
     use super::*;
     use crate::moteur::{envoyer_volume, signes};

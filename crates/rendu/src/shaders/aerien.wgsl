@@ -70,7 +70,7 @@ fn cuire_air(@builtin(global_invocation_id) id: vec3u) {
             }
         }
         let etape = exp(-m.extinction * ds);
-        let part = passe * (1.0 - etape) / m.extinction;
+        let part = passe * ds * part_sortie(m.extinction * ds);
         lumiere += source * part;
         brume += source_brume * part;
         passe *= etape;
