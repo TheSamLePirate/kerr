@@ -2472,6 +2472,79 @@ fn un_fondu_part_de_la_tuile_d_avant() {
     b.moteur.effets = effets_de_mesure();
 }
 
+/// Le grain inventé vient d'un bruit périodique. Sur un sol tout à fait plat et d'une seule couleur, vu de haut, il ne se répète pas pour
+/// autant d'une période à l'autre : un damier se voyait jusqu'à deux kilomètres.
+#[test]
+fn le_grain_du_sol_ne_se_repete_pas() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    b.moteur.effets = Effets {
+        nuages: false,
+        air: false,
+        reflets: false,
+        villes: false,
+        halo: false,
+        ..effets_de_mesure()
+    };
+    let lon = f64::to_radians(20.0);
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 9);
+    let archives = Archives {
+        tables: ["jour", "relief"]
+            .map(|n| (format!("fin/terre-{n}.ktui"), lieu()))
+            .into(),
+        pile: 128,
+    };
+    let neuve = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let vraie = std::mem::replace(&mut b.gpu, neuve);
+    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + 800.0, 60.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 3, 21, 8, 0));
+    loop {
+        let demandes = b.gpu.demander(&c, TAILLE);
+        if demandes.is_empty() {
+            break;
+        }
+        for d in demandes {
+            let tuile = if d.nature == Nature::Hauteurs {
+                Tuile::Hauteurs(Hauteurs::new(vec![0; GRAND * GRAND], 0.0, 1.0))
+            } else {
+                tuile_de_motif(d.cle, None)
+            };
+            b.gpu.poser(&b.p, d.carte, d.cle, Some(&tuile));
+        }
+    }
+    let l: Vec<f64> = b.rendre(&c).0.iter().map(|p| f64::from(p[1])).collect();
+    b.gpu = vraie;
+    b.moteur.effets = effets_de_mesure();
+    let (large, haut) = (TAILLE.0 as usize, TAILLE.1 as usize);
+    let moyenne = l.iter().sum::<f64>() / l.len() as f64;
+    let e: Vec<f64> = l.iter().map(|v| v / moyenne - 1.0).collect();
+    let force = (e.iter().map(|v| v * v).sum::<f64>() / e.len() as f64).sqrt();
+    // Une période de 150 m environ tient sur quarante à soixante points. La ressemblance de l'image avec elle-même, décalée d'autant.
+    let ressemblance = |d: usize| {
+        let (mut croise, mut a2, mut b2) = (0.0, 0.0, 0.0);
+        for y in 0..haut {
+            for x in 0..large - d {
+                let (a, b) = (e[y * large + x], e[y * large + x + d]);
+                croise += a * b;
+                a2 += a * a;
+                b2 += b * b;
+            }
+        }
+        croise / (a2 * b2).sqrt()
+    };
+    let (pire, ou) = (30..80)
+        .map(|d| (ressemblance(d), d))
+        .fold((0.0, 0), |m, v| if v.0 > m.0 { v } else { m });
+    println!("grain de {force:.3}, ressemblance {pire:.3} à {ou} points");
+    assert!(force > 0.01, "aucun grain : {force}");
+    assert!(pire < 0.35, "le grain se répète : {pire} à {ou} points");
+}
+
 /// Un programme plus court dessine le sol quand toutes ses tuiles sont là : il ne sait plus lire la carte de base. Au milieu d'un lieu, puis
 /// à cheval sur son bord, l'image reste celle du programme entier.
 #[test]

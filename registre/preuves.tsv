@@ -32,3 +32,4 @@ KR-11	crates/rendu/src/regolithe.rs::le_meme_sol_que_le_gpu	Quatre mille lieux. 
 KR-12	crates/rendu/tests/scene.rs::les_cretes_n_ont_pas_de_marches	Relief d'essai, jugé contre la même vue calculée quatre fois plus grande
 KR-13	crates/rendu/tests/scene.rs::les_sauts_ne_ratent_aucun_nuage	Défaut remis : pire carré à 0,163, pour 0,12 permis
 KR-14	crates/rendu/src/geometrie.rs::un_astre_a_cote_ne_prend_pas_l_image	Un tour complet, 72 000 directions. Défaut remis : l'image entière à 89,7°
+KR-15	crates/rendu/tests/scene.rs::le_grain_du_sol_ne_se_repete_pas	Sol plat et uni, huit cents mètres. Défaut remis : ressemblance de 0,99, pour 0,35 permis

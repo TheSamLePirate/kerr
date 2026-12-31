@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Le sol inventé ne se répète plus
+
+- **Trouvé en regardant Toulon** : là où aucune photo fine n'existe, le sol vu de mille mètres montrait un damier. Le grain vient d'un bruit périodique en trois dimensions, et un sol plat en relisait toujours la même tranche, tous les 150 mètres.
+- **Corrigé** (`matiere_du_sol`, `sol.wgsl`) : la tranche glisse doucement d'une période à l'autre. Aucune lecture de plus.
+- **Preuve.** `le_grain_du_sol_ne_se_repete_pas` : sur un sol tout à fait plat, l'image ressemble à elle-même à 0,09, décalée d'une période ; à 0,99 si l'on remet le défaut.
+- **Une image de référence réécrite**, « sous les nuages », après l'avoir regardée : le ciel et les nuages n'y bougent pas, seul le dessin du grain change. Les onze autres sont restées.
+- **Mesures, Mac mini M1, 1 920 × 1 080 à 100 %, sans nuages, trois vues, médianes.** De 0,03 à 0,2 ms de plus. Un premier essai avec des sinus en coûtait le double.
+- **Limites.** Chaque taille de grain revient au même au bout de huit périodes : 1,2 km pour celle de 150 m. La carte en couleur, elle, a changé entre-temps. Direct3D 12 par la CI seulement.
+
 ## 2026-12-31 · J03 · Clôture
 
 - **Validé par Sam**, avec trois choix : 66 % de définition au premier lancement (D-039), publication du Mont-Blanc (D-040), clôture de J03 avant J01 et J02 (D-041). Le niveau « équilibré » est confirmé (D-038).
