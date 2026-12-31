@@ -35,6 +35,8 @@ struct Banc {
     systeme: Systeme,
     prets: BTreeMap<String, Arc<Pret>>,
     image: wgpu::Texture,
+    /// La même, seize fois plus petite : un calcul de référence y tient aussi en rendu logiciel.
+    vignette: wgpu::Texture,
 }
 
 const TAILLE: (u32, u32) = (480, 270);
@@ -84,21 +86,24 @@ fn banc() -> MutexGuard<'static, Banc> {
             .atelier()
             .charger(&p, &scene, &|f| prets.get(f).cloned(), &Archives::default())
             .unwrap();
-        let image = p.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: TAILLE.0,
-                height: TAILLE.1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let cible = |division: u32| {
+            p.device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: TAILLE.0 / division,
+                    height: TAILLE.1 / division,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let (image, vignette) = (cible(1), cible(4));
         Mutex::new(Banc {
             p,
             moteur,
@@ -107,6 +112,7 @@ fn banc() -> MutexGuard<'static, Banc> {
             systeme,
             prets,
             image,
+            vignette,
         })
     });
     BANC.lock().unwrap_or_else(PoisonError::into_inner)
@@ -133,9 +139,9 @@ fn point(ancre: &str, cible: &str, (longitude, latitude): (f64, f64), distance: 
 
 impl Banc {
     /// Rendu logiciel de la CI : il calcule la même image, des centaines de fois plus lentement. Les longs parcours y gardent
-    /// leurs seuils et perdent des étapes.
+    /// leurs seuils et perdent des étapes. `KERR_LENT=1` rejoue ces parcours courts sur une vraie carte.
     fn lent(&self) -> bool {
-        self.p.fiche().logiciel
+        self.p.fiche().logiciel || std::env::var_os("KERR_LENT").is_some()
     }
 
     /// Pas d'un volume calculé de référence. Quatre cents bloquent un rendu logiciel au point d'expirer.
@@ -155,16 +161,21 @@ impl Banc {
 
     /// Image suivante d'un mouvement, ou première après une coupe.
     fn suivre(&mut self, cliche: &Cliche, coupe: bool) -> (Vec<[f32; 3]>, Vec<u8>) {
+        let image = self.image.clone();
+        self.dessiner(cliche, coupe, &image)
+    }
+
+    fn dessiner(&mut self, cliche: &Cliche, coupe: bool, image: &wgpu::Texture) -> (Vec<[f32; 3]>, Vec<u8>) {
         let demande = Demande {
             cliche,
-            vers: &self.image.create_view(&wgpu::TextureViewDescriptor::default()),
-            taille: TAILLE,
+            vers: &image.create_view(&wgpu::TextureViewDescriptor::default()),
+            taille: (image.width(), image.height()),
             dt: Duration::ZERO,
             coupe,
         };
         self.moteur.dessiner(&self.p, &mut self.gpu, &demande).unwrap();
         let l = self.moteur.luminances(&self.p).unwrap();
-        (l, self.p.lire_image(&self.image).unwrap())
+        (l, self.p.lire_image(image).unwrap())
     }
 
     /// Place d'un corps vu par la caméra, vers le Soleil et vers elle, en vecteurs inertiels.
@@ -549,6 +560,33 @@ fn lune_eclipsee_rouge() {
     assert!(rouge[0] > 3.0 * rouge[2], "{rouge:?}");
 }
 
+/// La même éclipse vue de la Terre : le clair de Lune s'éteint sur le sol et les nuages, et ce qu'il en reste est rouge.
+#[test]
+fn le_clair_de_lune_s_eteint_dans_l_eclipse() {
+    let mut b = banc();
+    let mut nuit = |heure, minute, nuages| {
+        // Océan Indien, loin de toute ville.
+        let mut p = point("terre", "terre", (90.0, -15.0), 7.0e6, 40.0);
+        p.solidaire = true;
+        let c = b.cliche(&p, date(2028, 12, 31, heure, minute));
+        let depart = b.moteur.effets;
+        b.moteur.effets.nuages = nuages;
+        let l = b.rendre(&c).0;
+        b.moteur.effets = depart;
+        [0, 1, 2].map(|i| l.iter().map(|x| f64::from(x[i])).sum::<f64>() / l.len() as f64)
+    };
+    for nuages in [true, false] {
+        // Trois heures avant le milieu, la Lune est encore pleine et déjà haute.
+        let (avant, rouge) = (nuit(13, 30, nuages), nuit(16, 52, nuages));
+        println!("nuages {nuages} : clair de Lune {avant:?}, éclipsée {rouge:?} cd/m²");
+        let part = [0, 1, 2].map(|i| rouge[i] / avant[i]);
+        assert!(
+            part[1] < 1e-3 && part[1] > 1e-8 && part[0] > 3.0 * part[2],
+            "{part:?}"
+        );
+    }
+}
+
 /// Où qu'on se place, aucune luminance n'est infinie ni indéfinie, et l'image finale n'est jamais vide de sens.
 #[test]
 fn aucune_vue_ne_casse_l_image() {
@@ -650,6 +688,10 @@ fn memes_images_sur_chaque_plateforme() {
         p.solidaire = true;
         p
     };
+    let relevee = |mut p: Point, ecart: f64| {
+        p.ecart.1 = Radians::depuis_degres(ecart);
+        p
+    };
     let vues = [
         (
             "terre",
@@ -692,6 +734,17 @@ fn memes_images_sur_chaque_plateforme() {
             date(2026, 12, 21, 12, 0),
         ),
         ("nuages", vue_des_nuages(), date(2026, 6, 21, 6, 0)),
+        // Près du sol : volumes de nuages, leurs ombres, air en volume.
+        (
+            "avion",
+            relevee(ici("terre", "terre", (30.4, -4.6), 6.3893e6, 60.0), 72.0),
+            date(2026, 6, 21, 8, 0),
+        ),
+        (
+            "sous-les-nuages",
+            relevee(ici("terre", "terre", (31.2, -4.6), 6.3793e6, 60.0), 82.0),
+            date(2026, 6, 21, 14, 0),
+        ),
         (
             "etoiles",
             point("terre", "terre", (232.0, 12.0), 2.1e7, 60.0),
@@ -700,10 +753,12 @@ fn memes_images_sur_chaque_plateforme() {
     ];
     let mesure = b.moteur.effets;
     let mut fautes = Vec::new();
+    // Le grain des nuages est tiré au sort et dépend des derniers bits de chaque GPU. Leur forme, non.
+    let en_volume = |nom| matches!(nom, "nuages" | "avion" | "sous-les-nuages");
     for (nom, p, t) in vues {
         let c = b.cliche(&p, t);
-        // Les deux dernières montrent ce que voit le joueur, développement et étoiles compris.
-        b.moteur.effets = if matches!(nom, "nuages" | "etoiles") {
+        // Les dernières montrent ce que voit le joueur, développement et étoiles compris.
+        b.moteur.effets = if en_volume(nom) || nom == "etoiles" {
             Effets::default()
         } else {
             mesure
@@ -713,8 +768,7 @@ fn memes_images_sur_chaque_plateforme() {
         if std::env::var_os("KERR_REFERENCES").is_some() {
             ecrire_png(&f, &vue);
         }
-        // Le grain des nuages est tiré au sort et dépend des derniers bits de chaque GPU. Leur forme, non.
-        let (moyenne, loin) = if nom == "nuages" {
+        let (moyenne, loin) = if en_volume(nom) {
             comparer(&pave(&lire_png(&f)), &pave(&vue))
         } else {
             comparer(&lire_png(&f), &vue)
@@ -723,7 +777,7 @@ fn memes_images_sur_chaque_plateforme() {
             "{nom} : écart moyen {moyenne:.3} niveau, {:.3} % des points au-delà de huit",
             100.0 * loin
         );
-        if moyenne > if nom == "nuages" { 1.0 } else { 0.5 } || loin > 0.005 {
+        if moyenne > if en_volume(nom) { 1.0 } else { 0.5 } || loin > 0.005 {
             ecrire_png(
                 &racine.join("../../target/ecarts").join(format!("{nom}.png")),
                 &vue,
@@ -1036,9 +1090,9 @@ fn les_sauts_ne_ratent_aucun_nuage() {
         ),
         // Dans les volumes proches, où la distance au bord se relit entre des cases.
         (
-            "du sol, matin",
-            basse(30.0, -5.0, 6.379e6, 100.0, 65.0),
-            date(2026, 6, 21, 8, 0),
+            "du sol, après-midi",
+            basse(31.2, -4.6, 6.3793e6, 95.0, 65.0),
+            date(2026, 6, 21, 14, 0),
         ),
         (
             "d'avion, soir",
@@ -1342,19 +1396,18 @@ fn les_nuages_tiennent_en_mouvement() {
 #[test]
 fn les_ombres_vont_au_bout_au_soleil_bas() {
     let mut b = banc();
-    if b.lent() {
-        return;
-    }
+    // Le calcul de référence fait 400 pas partout : en rendu logiciel, une image plus petite plutôt que moins de pas.
+    let image = if b.lent() { &b.vignette } else { &b.image }.clone();
     let depart = b.moteur.effets;
     let mut p = point("terre", "terre", (31.2, -4.6), 6.3793e6, 60.0);
     p.solidaire = true;
     p.ecart.1 = Radians::depuis_degres(62.0);
     let c = b.cliche(&p, date(2026, 6, 21, 14, 45));
-    let vite = b.rendre(&c).0;
-    b.moteur.effets.pas_nuages = b.dense();
-    let dense = b.rendre(&c).0;
+    let vite = b.dessiner(&c, true, &image).0;
+    b.moteur.effets.pas_nuages = 400;
+    let dense = b.dessiner(&c, true, &image).0;
     b.moteur.effets.ombres_nuages = false;
-    let sans = b.rendre(&c).0;
+    let sans = b.dessiner(&c, true, &image).0;
     b.moteur.effets = depart;
     // Le sol est sombre : chaque point se compare à lui-même.
     let faux = |a: &[[f32; 3]]| {
@@ -1374,9 +1427,6 @@ fn les_ombres_vont_au_bout_au_soleil_bas() {
 #[test]
 fn aucune_trouee_ne_devient_noire() {
     let mut b = banc();
-    if b.lent() {
-        return;
-    }
     let depart = b.moteur.effets;
     let mut p = point("terre", "terre", (30.4, -4.6), 6.3835e6, 60.0);
     p.solidaire = true;
@@ -1407,9 +1457,6 @@ fn aucune_trouee_ne_devient_noire() {
 #[test]
 fn l_air_est_a_l_ombre_sous_les_nuages() {
     let mut b = banc();
-    if b.lent() {
-        return;
-    }
     let depart = b.moteur.effets;
     let mut p = point("terre", "terre", (100.0, -47.0), 6.366932e6, 75.0);
     p.solidaire = true;

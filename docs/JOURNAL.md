@@ -2,6 +2,18 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Clair de Lune éclipsé, essais près du sol partout, registre des preuves
+
+- **Défaut trouvé.** Pendant une éclipse totale, la Lune était rouge dans le ciel mais n'éclairait plus rien : sol et nuages de la Terre à zéro. Le calcul ne gardait que la lumière directe du Soleil, prise au centre de la Lune.
+- **Corrigé.** La lumière reçue est une moyenne sur 64 lieux du disque : ce qui passe à côté de la Terre, plus la lueur rouge que courbe son air. Une éclipse partielle baisse donc le clair de Lune peu à peu. La même table sert à dessiner la Lune et à calculer ce qu'elle renvoie.
+- **Preuve.** `le_clair_de_lune_s_eteint_dans_l_eclipse`, 31 décembre 2028, océan Indien, avec et sans nuages : il reste entre un millième et un cent-millionième du vert de la pleine Lune, et le rouge domine. Avant la correction, l'image était à zéro exactement.
+- **Constat H, près du sol sous Direct3D 12.** Trois essais sortaient aussitôt en rendu logiciel, et passaient donc sans rien regarder. Ils y tournent maintenant, celui des ombres rasantes sur une image seize fois plus petite. Deux vues basses, en avion et sous les nuages, rejoignent les images communes : douze en tout. `KERR_LENT=1` rejoue ces parcours courts sur une vraie carte.
+- **Un essai regardait un ciel vide.** La vue « du sol, matin » de `les_sauts_ne_ratent_aucun_nuage` n'avait aucun nuage : écart nul avec ou sans défaut. Elle regarde maintenant sous un cumulus.
+- **Registre des preuves.** Dix-sept lignes pour J03, chacune avec ce qu'elle ne prouve pas. Sans preuve encore : le semis gris des petits nuages de nuit (DG-1447) et les points blancs du ciel de jour (DG-1716).
+- **Preuves.** 30 essais de scène sur 30 sur Metal.
+- **Mac mini M1, `0f33d59`, 1 920 × 1 080, image entière, mesuré par la session Terre**, deux passages, au plus court (médiane). Avion 30,8 et 30,6 ms (33,5 et 34,4), vallée 32,6 et 32,6 (33,1 et 33,3), orbite 25,8 et 25,8 (26,6 et 26,4). Sa version sans les pas rasants : avion 32,6 et 33,5 (35,7 et 34,9). La médiane en avion bouge trop d'un passage à l'autre pour conclure : elle reste à 33,3 ou un peu au-dessus.
+- **Limites.** Rien de ceci n'a tourné sous Direct3D 12 : la première image y bloque en rendu logiciel depuis la réunion des nuages et du relief. Cause trouvée par la session Terre, correction en essai. La lumière des étoiles et du ciel nocturne n'éclaire pas encore le sol : une nuit d'éclipse totale est plus noire ici qu'en vrai.
+
 ## 2026-12-31 · J03 · Contre-revue : six constats corrigés, et une milliseconde rendue en avion
 
 - **Contre-revue indépendante : « ne pas clore ».** Quatorze constats, A à N. Les miens ici : C, D, I, J, K, L. La session Terre traite A, B, E, F, G, M et N. H (essais près du sol sous Direct3D 12), les contradictions d'ETAT et le registre des preuves suivent.

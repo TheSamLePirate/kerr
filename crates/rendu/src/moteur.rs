@@ -735,7 +735,8 @@ enum Genre {
         facteur: f64,
         hauteurs: (f64, f64),
         penombre: wgpu::Buffer,
-        /// Distance du corps écran pour laquelle la lueur est calculée [m].
+        /// Lueur du corps écran dans son ombre, et la distance pour laquelle elle est calculée [m].
+        lueur: Box<[[f32; 4]; 64]>,
         calcule: f64,
     },
     Terre {
@@ -2012,6 +2013,7 @@ impl Atelier {
                         facteur: albedo_geometrique / moyenne,
                         hauteurs: (bornes.0.into(), bornes.1.into()),
                         penombre,
+                        lueur: Box::new([[0.0; 4]; 64]),
                         calcule: 0.0,
                     };
                     (genre, g)
@@ -2270,6 +2272,7 @@ impl SceneGpu {
     /// Écrit les réglages de chaque corps et rend l'ordre des dessins, du plus loin au plus près.
     fn preparer(&mut self, p: &Peripherique, c: &Cliche, proj: &Projection) -> Vec<Lot> {
         let (mut lots, mut points) = (Vec::new(), Vec::new());
+        self.rougir(p, c);
         for i in 0..self.corps.len().min(c.corps.len()) {
             let vu = &c.corps[i];
             let sommet = match &self.corps[i].genre {
@@ -2352,21 +2355,104 @@ impl SceneGpu {
         let v = &c.corps[j];
         let d = v.voisins[s].norme() / UNITE_ASTRONOMIQUE;
         let phase = angle(v.voisins[s], vers);
-        // Un corps éclipsé n'éclaire plus ses voisins.
-        let libre: f64 = (0..self.corps.len())
-            .filter(|&k| k != j && k != s && v.voisins[k].scalaire(v.voisins[s]) > 0.0)
-            .map(|k| {
-                let taille = |k: usize| asin((c.corps[k].rayons.0 / v.voisins[k].norme()).min(1.0));
-                photometrie::part_visible(taille(s), taille(k), angle(v.voisins[k], v.voisins[s]))
-            })
-            .product();
-        photometrie::clair(
-            eclairement * libre / (d * d),
+        let clair = photometrie::clair(
+            eclairement / (d * d),
             albedo,
             air,
             phase,
             v.rayons.0 / vers.norme(),
-        )
+        );
+        let recu = self.part_recue(c, j, s);
+        [0, 1, 2].map(|k| clair[k] * recu[k])
+    }
+
+    /// Part de la lumière de l'étoile `s` que reçoit le corps `j`, en moyenne sur son disque, éclipses comprises : ce qui
+    /// passe à côté de l'écran, puis la lueur rouge que courbe son air.
+    fn part_recue(&self, c: &Cliche, j: usize, s: usize) -> [f64; 3] {
+        let v = &c.corps[j];
+        let taille = |k: usize, d: f64| asin((c.corps[k].rayons.0 / d).min(1.0));
+        let soleil = v.voisins[s];
+        let etoile = taille(s, soleil.norme());
+        let mut part = [1.0; 3];
+        for k in (0..self.corps.len()).filter(|&k| k != j && k != s) {
+            let (d, ecran) = (v.voisins[k].norme(), v.voisins[k]);
+            let bord = 1.5 * taille(k, d) + etoile + v.rayons.0 / d;
+            if ecran.scalaire(soleil) <= 0.0 || d >= soleil.norme() || angle(ecran, soleil) > bord {
+                continue;
+            }
+            let lueur = match (&self.corps[j].genre, &self.corps[k].genre) {
+                (Genre::Roche { lueur, .. }, Genre::Terre { .. }) => Some(lueur),
+                _ => None,
+            };
+            let vers = soleil.unitaire().unwrap_or(Vec3::NUL);
+            let appui = if vers.z.abs() < 0.9 {
+                Vec3::new(0.0, 0.0, 1.0)
+            } else {
+                Vec3::new(1.0, 0.0, 0.0)
+            };
+            let x = vers.vectoriel(appui).unitaire().unwrap_or(Vec3::NUL);
+            let y = vers.vectoriel(x);
+            const LIEUX: u32 = 64;
+            let mut somme = [0.0; 3];
+            for n in 0..LIEUX {
+                // Spirale de Vogel : des lieux de même aire sur tout le disque.
+                let r = v.rayons.0 * kerr_mesures::math::racine((f64::from(n) + 0.5) / f64::from(LIEUX));
+                let a = 2.399_963_229_728_653 * f64::from(n);
+                let lieu = x * (r * kerr_mesures::math::cos(a)) + y * (r * kerr_mesures::math::sin(a));
+                let e = ecran - lieu;
+                let (t, ecart) = (taille(k, e.norme()), angle(e, soleil));
+                let direct = photometrie::part_visible(etoile, t, ecart);
+                let rouge = lueur.map_or([0.0; 3], |l| photometrie::lire_penombre(l, ecart / t));
+                for (s, r) in somme.iter_mut().zip(rouge) {
+                    *s += direct + r;
+                }
+            }
+            part = [0, 1, 2].map(|i| part[i] * somme[i] / f64::from(LIEUX));
+        }
+        part
+    }
+
+    /// Lueur de l'air d'une planète sur chaque corps qu'elle éclipse ou va éclipser. Recalculée si leur distance change.
+    fn rougir(&mut self, p: &Peripherique, c: &Cliche) {
+        let Some((s, _)) = self.soleil() else { return };
+        let planete = self
+            .corps
+            .iter()
+            .take(c.corps.len())
+            .enumerate()
+            .find_map(|(k, x)| match x.genre {
+                Genre::Terre { atmosphere, .. } => Some((k, atmosphere)),
+                _ => None,
+            });
+        let Some((k, atmosphere)) = planete else { return };
+        for (i, vu) in c.corps.iter().enumerate().take(self.corps.len()) {
+            let Genre::Roche {
+                penombre,
+                lueur,
+                calcule,
+                ..
+            } = &mut self.corps[i].genre
+            else {
+                continue;
+            };
+            let (d, soleil) = (vu.voisins[k].norme(), vu.voisins[s]);
+            let (rayon, etoile) = (
+                c.corps[k].rayons.0,
+                asin((c.corps[s].rayons.0 / soleil.norme()).min(1.0)),
+            );
+            let bord = 1.5 * asin((rayon / d).min(1.0)) + etoile + 1.2 * vu.rayons.0 / d;
+            if angle(vu.voisins[k], soleil) > bord || (d / *calcule - 1.0).abs() <= 0.005 {
+                continue;
+            }
+            **lueur = photometrie::penombre(&atmosphere, rayon, d, etoile);
+            let o: Vec<u8> = lueur
+                .as_flattened()
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect();
+            p.queue.write_buffer(penombre, 0, &o);
+            *calcule = d;
+        }
     }
 
     /// `part` : ce que le disque montre, le reste étant un point.
@@ -2408,7 +2494,7 @@ impl SceneGpu {
             .filter(|&j| j != i)
             .map(|j| (j, self.renvoi(c, j, c.corps[j].voisins[i])))
             .max_by(|a, b| a.1[1].total_cmp(&b.1[1]))
-            .filter(|x| x.1[1] > 1e-6);
+            .filter(|x| x.1[1] > 1e-9);
         let sens = |j: usize| vu.axes.appliquer(vu.voisins[j]).unitaire();
         self.corps[i].vue = Vue {
             o: r.o,
@@ -2461,11 +2547,7 @@ impl SceneGpu {
                 n.push(0.0);
             }
             Genre::Roche {
-                facteur,
-                hauteurs,
-                penombre,
-                calcule,
-                ..
+                facteur, hauteurs, ..
             } => {
                 n.extend([1.0 / rayon, hauteurs.0 / rayon, hauteurs.1 / rayon, *facteur]);
                 let visible = (hauteurs.1 - hauteurs.0) * points_par_metre > 0.4;
@@ -2475,14 +2557,6 @@ impl SceneGpu {
                     f64::from(u8::from(air.is_some())),
                     vers_soleil,
                 ]);
-                if let Some((a, r, d)) = air
-                    && (d / *calcule - 1.0).abs() > 0.005
-                {
-                    let t = photometrie::penombre(&a, r, d, taille);
-                    let o: Vec<u8> = t.as_flattened().iter().flat_map(|x| x.to_le_bytes()).collect();
-                    p.queue.write_buffer(penombre, 0, &o);
-                    *calcule = d;
-                }
             }
             Genre::Terre { nuages, villes, .. } => {
                 // Vent moyen de 7 m/s : pente quadratique de Cox et Munk.

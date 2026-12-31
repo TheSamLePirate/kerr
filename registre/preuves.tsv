@@ -1,3 +1,20 @@
 # Preuves dans le code neuf. id, fichier::fonction, portée exacte de ce qui est prouvé.
 DL-8	crates/session/tests/ordres.rs::sec_ec130_01_un_secours_refuse_ne_change_rien	Contrat du noyau avec une contribution d'essai. Le secours réel (J09) et l'outil TARS (J13) restent à faire
 DG-1092	crates/services/tests/externe.rs::les_reservations_simultanees_tiennent_dans_le_budget	Réservation du coût maximal. La fenêtre glissante de crédit et l'agent TARS restent à faire (J13)
+RES-ephemeris	crates/monde/tests/astres.rs::lune_et_soleil_conformes_a_spice	Positions apparentes de la Lune et du Soleil comparées à SPICE. Les autres planètes et les contacts d'éclipse au sol restent à faire (J07)
+RES-ephemeris	crates/vue/tests/vue.rs::eclipse_du_12_aout_2026	L'axe de l'ombre du 12 août 2026 touche la Terre à l'heure et au lieu publiés. Une seule éclipse
+RES-sky	crates/rendu/tests/scene.rs::les_etoiles_gardent_leur_flux	Étoiles ponctuelles : même flux à tous les champs. Aucun fond de ciel étendu, Voie lactée comprise, n'existe encore
+SC-018	crates/rendu/tests/scene.rs::l_ombre_de_l_eclipse_est_centree	Place de la tache d'ombre vue de l'espace. Son trajet dans le temps et les réglages de la scène d'origine restent à faire
+SC-018	crates/rendu/tests/scene.rs::ombre_de_l_eclipse	Luminance au centre de la tache et hors d'elle, à une date
+SC-011	crates/rendu/tests/scene.rs::la_terre_a_l_eclat_observe	Albédo du disque entier comparé aux mesures publiées. Pas la scène d'origine, ni sa caméra
+SC-013	crates/rendu/tests/scene.rs::memes_images_sur_chaque_plateforme	Vue du limbe au couchant, une image fixe. Le mouvement de EPR-013 reste à faire
+SC-014	crates/rendu/tests/scene.rs::les_nuages_tiennent_en_mouvement	Nuages en volume en orbite basse, quarante images d'un vol. Un autre lieu que l'Amazonie
+EPR-011	crates/rendu/tests/scene.rs::la_descente_n_a_pas_de_saut	Descente de 36 000 à 100 km sans saut de lumière. Ni retour, ni sol, ni lieu quelconque
+DG-1607	crates/rendu/tests/scene.rs::l_air_est_a_l_ombre_sous_les_nuages	Ombre large des nuages dans l'air. Aucun rayon distinct : 64 crans en azimut ne le permettent pas
+TST-tests/e2e/lunar-eclipse-ring.e2e.test.ts	crates/rendu/tests/scene.rs::lune_eclipsee_rouge	Lune totalement éclipsée, rouge et plus de mille fois plus sombre. L'anneau autour de la Terre vu de la Lune reste à faire
+TST-tests/e2e/lunar-eclipse-ring.e2e.test.ts	crates/rendu/tests/scene.rs::le_clair_de_lune_s_eteint_dans_l_eclipse	Même éclipse vue de la Terre : le sol et les nuages reçoivent le peu de lumière rouge qui reste
+TST-tests/e2e/cloud-volume-fade.e2e.test.ts	crates/rendu/tests/scene.rs::nappe_et_volume_ont_le_meme_eclat	Même lumière de part et d'autre du raccord, quatre lieux, à 12 % près
+TST-tests/e2e/cloud-amortize.e2e.test.ts	crates/rendu/tests/scene.rs::les_nuages_tiennent_en_mouvement	Un point calculé sur 4, 9 ou 16, comparé à un calcul entier, avec témoin en retard. Orbite et regard tournant
+TST-tests/e2e/cloud-near-field.e2e.test.ts	crates/rendu/tests/scene.rs::les_sauts_ne_ratent_aucun_nuage	Marche rapide comparée à une marche dense, dessous, dedans et dessus
+TST-tests/e2e/cloud-shadow-c6.e2e.test.ts	crates/rendu/tests/scene.rs::les_ombres_vont_au_bout_au_soleil_bas	Ombres au sol au Soleil bas, moins de 1 % de points faux contre un calcul dense
+TST-tests/e2e/cloud-light-volume.e2e.test.ts	crates/rendu/src/pres.rs::un_volume_ne_lit_que_son_brouillon	Choix du volume calculé et montré. La lumière elle-même se juge par les essais de scène
