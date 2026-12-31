@@ -92,6 +92,11 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-036 · Un monde continu, de l'orbite au sol.** Demande de Sam, 31 décembre 2026 : le maximum de détail à chaque altitude, sans rupture, avec un niveau de détail virtuel pour le sol et les nuages ; puis le LiDAR de l'IGN, des États-Unis, de la Suisse et du Luxembourg, les bâtiments, les routes, l'eau et la météo ; aucun calcul fait deux fois sans raison ; 30 images par seconde au pire à la fin sur Mac mini M1, M1 Max et la L4 de Google, 60 visées, 120 au plus (Sam avait d'abord écrit 24 ; tranché le même jour : « garde 30 », rapporté par le coordinateur des sessions) ; et des preuves du niveau atteint. Principe, ordre et preuves : [plan 16](../../analyse-refonte-kerr/plan-rust/16-monde-continu.md). Les cibles des lots en cours ne baissent pas.
 
+**D-037 · Le LiDAR national d'abord, le reste du monde en fond.** Demande de Sam, 31 décembre 2026 : « le but c'est d'arriver au lidar IGN france et autres zones couvertes (luxembourg, suisse, usa, ...) ». La Terre entière à 305 m n'est que le fond. Chaque lieu fin est une archive creuse posée par-dessus, faite depuis les réponses déjà reçues par le jeu web, puis complétée à la source. Massif du Mont-Blanc en premier, puis Toulon et Paris, le Luxembourg, la Suisse, les États-Unis.
+
+- **Droits.** Relief LiDAR HD, RGE ALTI et BD ORTHO : Licence Ouverte 2.0, © IGN. Pour la BD ORTHO, la fiche de data.gouv.fr et la notice d'OpenStreetMap le disent ; la page de l'IGN reste à relire avant toute publication de photos.
+- **Hauteurs.** Chaque pays garde sa référence verticale : quelques décimètres d'écart d'un pays à l'autre, non corrigés, et dits dans la recette.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

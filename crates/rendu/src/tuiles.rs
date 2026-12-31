@@ -162,8 +162,8 @@ fn en_pile(t: &wgpu::Texture) -> wgpu::TextureView {
 }
 
 /// Tuiles que cette image devrait avoir, des plus larges aux plus fines, les plus grossières à l'écran d'abord.
-/// Jamais plus que la pile n'en tient : une tuile demandée doit pouvoir rester, ou elle serait relue sans fin.
-fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], pile: usize) -> Vec<Cle> {
+/// `sol` : celles sous la caméra comptent aussi, vues ou non. Jamais plus que la pile n'en tient : une tuile demandée doit pouvoir rester, ou elle serait relue sans fin.
+fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], sol: bool, pile: usize) -> Vec<Cle> {
     let mut a_voir: Vec<Cle> = (0..6)
         .map(|face| Cle {
             niveau: 0,
@@ -174,7 +174,9 @@ fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], pile: usize)
         .collect();
     let mut trouvees = Vec::new();
     while let Some(c) = a_voir.pop() {
-        let Some(distance) = r.distance(&r.tuile(c), altitudes.bornes(c)) else {
+        let bornes = altitudes.bornes(c);
+        let sous = || (sol && r.sous(c)).then(|| (r.hauteur - bornes.1).max(0.0));
+        let Some(distance) = r.distance(&r.tuile(c), bornes).or_else(sous) else {
             continue;
         };
         let maille = core::f64::consts::FRAC_PI_2 * r.rayons.0 / (COTE as f64 * f64::from(1u32 << c.niveau));
@@ -342,7 +344,13 @@ impl Fines {
             return demandes;
         };
         let pile = self.pile.depth_or_array_layers() as usize;
-        for c in voulues(&r, altitudes, &self.archives, pile) {
+        for c in voulues(
+            &r,
+            altitudes,
+            &self.archives,
+            self.nature == Nature::Hauteurs,
+            pile,
+        ) {
             if let Some(t) = self.presentes.get_mut(&c) {
                 t.vue = image;
             } else if self.en_route.len() < EN_ROUTE_MAX
@@ -552,7 +560,7 @@ mod essais {
     }
     fn tuiles(vu: &CorpsVu, p: &Projection, t: &[Archive], pile: usize) -> Vec<Cle> {
         let r = Regard::new(vu, p).unwrap();
-        voulues(&r, &Altitudes::new((0.0, 1.0e4)), t, pile)
+        voulues(&r, &Altitudes::new((0.0, 1.0e4)), t, false, pile)
     }
     fn vue(altitude: f64, focale: f64) -> (CorpsVu, Projection) {
         // À l'aplomb de la longitude 0, le regard vers le centre.

@@ -1,6 +1,6 @@
 //! Ce que la caméra peut voir d'un astre, en mètres et en double précision. Commun aux tuiles et au sol en triangles.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use kerr_contenu::tuiles::{CASES, Cle, Hauteurs, NIVEAU_MAX, Resume};
 use kerr_mesures::math::{acos, racine};
@@ -155,6 +155,13 @@ impl Regard {
         Some((centre.norme() - rayon).max(self.hauteur - haut).max(0.0))
     }
 
+    /// Vrai si la tuile est sous la caméra : son sol l'arrête, même quand elle regarde ailleurs.
+    pub fn sous(&self, c: Cle) -> bool {
+        let ici = case(SousCamera::new(self.camera, self.rayons).verticale);
+        let k = ici.niveau - c.niveau;
+        (c.face, c.ligne, c.colonne) == (ici.face, ici.ligne >> k, ici.colonne >> k)
+    }
+
     /// Coins et milieu d'une tuile, vus de la caméra.
     pub fn tuile(&self, c: Cle) -> [Vec3; 5] {
         let pas = 2.0 / f64::from(1u32 << c.niveau);
@@ -183,7 +190,14 @@ pub(crate) struct Altitudes {
     tuiles: HashMap<Cle, Resume>,
     /// Par tuile, présente ou mère d'une présente : ce qu'on perd à s'arrêter à sa mère [m].
     pertes: HashMap<Cle, f32>,
+    /// Tuiles sur le GPU, puis celles qui n'y sont plus, de la plus ancienne à la plus récente.
+    presentes: HashSet<Cle>,
+    anciennes: VecDeque<Cle>,
 }
+
+/// Tuiles parties dont on garde le résumé, 3,5 Kio chacune. Les oublier aussitôt rouvrirait la question de leur altitude, donc de
+/// leur distance : on les redemanderait sans fin.
+const MEMOIRE: usize = 2048;
 
 impl Altitudes {
     pub fn new(partout: (f64, f64)) -> Self {
@@ -191,16 +205,29 @@ impl Altitudes {
             partout,
             tuiles: HashMap::new(),
             pertes: HashMap::new(),
+            presentes: HashSet::new(),
+            anciennes: VecDeque::new(),
         }
     }
 
     pub fn noter(&mut self, c: Cle, h: &Hauteurs) {
+        self.presentes.insert(c);
         self.tuiles.insert(c, h.resume.clone());
         self.compter(c);
     }
+    /// La tuile quitte le GPU. Ce qu'elle a appris reste encore.
     pub fn oublier(&mut self, c: Cle) {
-        self.tuiles.remove(&c);
-        self.compter(c);
+        self.presentes.remove(&c);
+        self.anciennes.push_back(c);
+        while self.anciennes.len() > MEMOIRE {
+            let Some(c) = self.anciennes.pop_front() else {
+                break;
+            };
+            if !self.presentes.contains(&c) && !self.anciennes.contains(&c) {
+                self.tuiles.remove(&c);
+                self.compter(c);
+            }
+        }
     }
 
     fn compter(&mut self, c: Cle) {
@@ -252,20 +279,11 @@ impl Altitudes {
 
     /// Hauteur du sol sous une verticale. Zéro si rien n'est encore là.
     pub fn sous(&self, n: Vec3) -> f64 {
-        let rang = (0..6).max_by(|&a, &b| n.scalaire(AXES[a][2]).total_cmp(&n.scalaire(AXES[b][2])));
-        let face = rang.unwrap_or(0);
-        let [s, t, m] = AXES[face];
-        let place = |a: Vec3| {
-            let v = (n.scalaire(a) / n.scalaire(m) * 0.5 + 0.5) * 65_536.0;
-            v.clamp(0.0, 65_535.0) as u16
-        };
-        let c = Cle {
-            niveau: 16,
-            face: face as u8,
-            ligne: place(t),
-            colonne: place(s),
-        };
-        self.lire(c).map_or(0.0, |(a, b)| 0.5 * (a + b))
+        self.lire(case(n)).map_or(0.0, |(a, b)| 0.5 * (a + b))
+    }
+    /// Plus haut sol autour d'une verticale, à la finesse des tuiles présentes.
+    pub fn sommet(&self, n: Vec3) -> Option<f64> {
+        self.lire(case(n)).map(|(_, b)| b)
     }
 
     fn lire(&self, c: Cle) -> Option<(f64, f64)> {
@@ -283,6 +301,23 @@ impl Altitudes {
             .flat_map(|j| &cases[j * CASES + x..][..cote])
             .fold((f32::MAX, f32::MIN), |(a, b), &(u, v)| (a.min(u), b.max(v)));
         Some((bas.into(), haut.into()))
+    }
+}
+
+/// Tuile du dernier niveau sous une verticale.
+fn case(n: Vec3) -> Cle {
+    let rang = (0..6).max_by(|&a, &b| n.scalaire(AXES[a][2]).total_cmp(&n.scalaire(AXES[b][2])));
+    let face = rang.unwrap_or(0);
+    let [s, t, m] = AXES[face];
+    let place = |a: Vec3| {
+        let v = (n.scalaire(a) / n.scalaire(m) * 0.5 + 0.5) * 65_536.0;
+        v.clamp(0.0, 65_535.0) as u16
+    };
+    Cle {
+        niveau: 16,
+        face: face as u8,
+        ligne: place(t),
+        colonne: place(s),
     }
 }
 
@@ -403,8 +438,9 @@ mod essais {
         );
         // Une rampe n'apprend rien à ses mères, sauf au pied, où elle commence.
         assert!(a.ignore(droite, 4) == 0.0 && a.ignore(mere, 4) > 0.0);
+        // Partie du GPU, elle garde ce qu'on sait du lieu.
         a.oublier(mere);
-        assert_eq!(a.bornes(petite), (-400.0, 8900.0));
+        assert_ne!(a.bornes(petite), (-400.0, 8900.0));
     }
 
     /// Ce qu'une parcelle ignore : le détail des tuiles qu'elle lit trop large, et de toutes celles plus fines qu'elle.
@@ -432,9 +468,16 @@ mod essais {
         assert_eq!(a.ignore(cle(12, 800, 800), 4), perdu(704.0));
         assert_eq!(a.ignore(cle(9, 100, 100), 4), perdu(704.0));
         assert_eq!(a.ignore(cle(5, 6, 6), 4), f64::INFINITY);
-        a.oublier(cle(9, 100, 100));
+        // Bien plus tard, d'autres lieux ont pris leur place.
+        let chasser = |a: &mut Altitudes, c: Cle| {
+            a.oublier(c);
+            for _ in 0..MEMOIRE {
+                a.oublier(cle(3, 0, 0));
+            }
+        };
+        chasser(&mut a, cle(9, 100, 100));
         assert_eq!(a.ignore(cle(12, 800, 800), 4), perdu(64.0));
-        a.oublier(cle(12, 800, 800));
-        assert!(a.pertes.is_empty());
+        chasser(&mut a, cle(12, 800, 800));
+        assert!(a.pertes.is_empty() && a.tuiles.is_empty());
     }
 }

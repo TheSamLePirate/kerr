@@ -4,8 +4,9 @@
 //!
 //! Clés : taille=1920x1080, contenu=<dossier>, finesse=haute|moyenne|basse, adaptateur=logiciel, date=<UTC>,
 //! ancre, cible, longitude, latitude, distance, champ, droite, haut, correction, solidaire=oui|non, bornes=non,
+//! sol=<hauteur au-dessus du sol sous la caméra, en mètres : remplace la distance>,
 //! pas-nuages=<pas du volume, 0 : plats>,
-//! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-relief, detail-lune, air, villes, reflets,
+//! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-relief, detail-lune, detail-sol, air, villes, reflets,
 //! relief, halo>, maille-nuages=1 à 4, contraste=1.25, couleur=1.15.
 //!
 //! Film : film=<images> et fin-longitude, fin-latitude, fin-distance, fin-haut, fin-droite, fin-champ. La sortie est alors une
@@ -83,6 +84,7 @@ fn executer(args: &[String]) -> Resultat<()> {
         ((1920, 1080), Finesse::Haute, Adaptateur::Materiel, scene.date);
     let mut mesurees = 0u32;
     let mut libre = false;
+    let mut sol = None;
     // Film : images calculées en mouvement, de la pose donnée à celle des clés `fin-…`.
     let mut film = 0u32;
     let mut fin = std::collections::BTreeMap::new();
@@ -121,6 +123,7 @@ fn executer(args: &[String]) -> Resultat<()> {
                         "reflets" => &mut effets.reflets,
                         "relief" => &mut effets.relief,
                         "detail-lune" => &mut effets.detail_lune,
+                        "detail-sol" => &mut effets.detail_sol,
                         "halo" => &mut effets.halo,
                         _ => return Err(format!("effet inconnu : {e}").into()),
                     } = false;
@@ -141,6 +144,7 @@ fn executer(args: &[String]) -> Resultat<()> {
                 fin.insert(&k[4..], v.parse::<f64>()?);
             }
             "bornes" => libre = v == "non",
+            "sol" => sol = Some(v.parse::<f64>()?),
             "distance" => p.distance = Metres(v.parse()?),
             "correction" => p.correction = v.parse()?,
             _ => return Err(format!("clé inconnue : {k}").into()),
@@ -152,8 +156,11 @@ fn executer(args: &[String]) -> Resultat<()> {
         p.borner(&systeme, &secours);
     }
     let t = quand.vers_tai().map_err(|e| format!("{e:?}"))?.0;
-    let camera = p.camera(&systeme, t).map_err(|e| format!("{e:?}"))?;
-    let cliche = Cliche::prendre(&systeme, &camera, p.correction, t).map_err(|e| format!("{e:?}"))?;
+    let prendre = |p: &Point| {
+        let camera = p.camera(&systeme, t).map_err(|e| format!("{e:?}"))?;
+        Cliche::prendre(&systeme, &camera, p.correction, t).map_err(|e| format!("{e:?}"))
+    };
+    let mut cliche = prendre(&p)?;
 
     let horloge = kerr_hote::horloge::Horloge::demarrer();
     let debut = horloge.maintenant();
@@ -190,7 +197,15 @@ fn executer(args: &[String]) -> Resultat<()> {
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    let tuiles = garnir(&gpu, &mut s, &cliche, taille, &racine)?;
+    let mut tuiles = garnir(&gpu, &mut s, &cliche, taille, &racine)?;
+    // Chaque descente fait venir un sol plus fin, qui dit mieux où s'arrêter.
+    for _ in 0..if sol.is_some() { 5 } else { 0 } {
+        let corps = systeme.rang(&p.ancre).ok_or("ancre inconnue")?;
+        let hauteur = s.survol(&cliche, corps).ok_or("aucun sol connu sous la caméra")?;
+        p.distance.0 += sol.unwrap_or(hauteur) - hauteur;
+        cliche = prendre(&p)?;
+        tuiles += garnir(&gpu, &mut s, &cliche, taille, &racine)?;
+    }
     println!("{tuiles} tuiles fines");
     let demande = Demande {
         cliche: &cliche,
@@ -320,6 +335,10 @@ fn garnir(
         let demandes = s.demander(cliche, taille);
         if demandes.is_empty() {
             return Ok(tuiles);
+        }
+        // Une vue tient dans la mémoire : bien au-delà, des tuiles se chassent l'une l'autre.
+        if tuiles > 5000 {
+            return Err("les tuiles se redemandent sans fin".into());
         }
         tuiles += demandes.len();
         let lues = std::thread::scope(|e| {

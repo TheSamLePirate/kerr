@@ -309,6 +309,52 @@ fn gestes() {
 }
 
 /// Un geste a la même portée à l'écran partout : son effet se calcule d'avance.
+/// Le sol connu sous la caméra remplace le plancher de la scène : on descend jusqu'à hauteur d'homme, une montagne la soulève, et
+/// l'on repart de tout en bas.
+#[test]
+fn la_camera_descend_jusqu_au_sol() {
+    let s = systeme();
+    let t = date(2026, 12, 30, 21, 0, 0);
+    let mut p = Pilote::new(
+        &s,
+        Point {
+            solidaire: true,
+            distance: Metres(6.5e6),
+            ..point("k:terre", "k:terre")
+        },
+    );
+    let rayon = 6_376_000.0;
+    let mut relief = 1_000.0;
+    let suivre = |p: &mut Pilote, relief: f64, approche: f64| {
+        p.geste(
+            &s,
+            Geste {
+                approche,
+                ..Geste::default()
+            },
+        );
+        let terre = s.ephemeride().etat(Corps::TERRE, t.vers_tt().vers_tdb()).unwrap();
+        let c = p.camera(&s, t, image_60()).unwrap();
+        let hauteur = (c.position - terre.position).v.norme() - rayon - relief;
+        p.survoler(&s, hauteur);
+        hauteur
+    };
+    let mut hauteur = f64::INFINITY;
+    for _ in 0..200 {
+        hauteur = suivre(&mut p, relief, 1.0);
+    }
+    assert!((1.5..3.0).contains(&hauteur), "arrêtée à {hauteur} m du sol");
+    // La montagne arrive sous elle : au plus une image de retard.
+    relief += 400.0;
+    suivre(&mut p, relief, 0.0);
+    hauteur = suivre(&mut p, relief, 0.0);
+    assert!((1.5..3.0).contains(&hauteur), "sous la montagne : {hauteur} m");
+    for _ in 0..60 {
+        hauteur = suivre(&mut p, relief, -1.0);
+    }
+    assert!(hauteur > 1_000.0, "clouée au sol : {hauteur} m");
+}
+
 #[test]
 fn portee_exacte_des_gestes() {
     let s = systeme();

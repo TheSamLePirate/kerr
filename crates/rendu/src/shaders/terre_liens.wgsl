@@ -35,3 +35,5 @@ struct Formes {
     epaisseurs: vec4f,
 };
 @group(1) @binding(24) var<uniform> formes: Formes;
+// Matière du sol sous la mesure : formes mêlées de quatre tailles. `bruit.rs`.
+@group(1) @binding(25) var bruit: texture_3d<f32>;

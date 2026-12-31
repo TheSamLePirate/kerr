@@ -63,8 +63,9 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Vue : cible, orbite, transitions | Fait |
 | Partie sans fenêtre : date, vitesse, visée, sauvegarde, réouverture | Fait, le parcours demandé passe |
 | Rendu : Terre, air, nuages, Lune en relief, Soleil, étoiles, éclipses, exposition | Fait sans fenêtre, vérifié en lux et en cd/m² |
-| Nuages mesurés par satellite, en volume, lumière et ombres | Fait : sommet, base et épaisseur VIIRS, quatre familles de formes, de l'orbite au sol, au Soleil et sous la Lune. Reste : Mac mini à 30 images par seconde, vent, villes sous les nuages |
+| Nuages mesurés par satellite, en volume, lumière et ombres | Fait : sommet, base et épaisseur VIIRS, quatre familles de formes, de l'orbite au sol, au Soleil et sous la Lune. Reste : Mac mini à 30 images par seconde, vent |
 | Tuiles fines : Terre à 611 m, Lune à 333 m par point | Fait, 2 archives par astre, à télécharger par `contenu/telecharger.sh`. Sans elles, la scène garde ses cartes |
+| Sol de la Terre en triangles, tuiles creuses jusqu'à 30 cm, ombres et part de ciel cuites, air en volume | Écrit et mesuré sur Mac mini M1. Monde à 305 m, massif du Mont-Blanc à 60 cm (LiDAR IGN) et 30 cm (photos). Reste : 30 images par seconde partout avec les nuages, publication des archives, autres lieux |
 | Mêmes images sur Metal et Direct3D 12 | Huit vues de référence, comparées par la CI |
 | Fenêtre, chargement en arrière-plan, reprise après perte du GPU | Fait sur Mac, ouvert sous Windows par la CI seulement |
 | Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
@@ -90,6 +91,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 ## Exigences ajoutées par Sam
 
 - Recherche systématique avant chaque choix technique. [Consigne commune](../CLAUDE.md) écrite le 31 décembre 2026. Études sur [les nuages et les arbres](../../analyse-refonte-kerr/plan-rust/18-recherche-rendu.md) et [la ville à 300 km/h](../../analyse-refonte-kerr/plan-rust/19-ville.md) à éprouver sur les machines cibles.
+- Villes qui éclairent les nuages par-dessous. Sam, 31 décembre 2026 : attendre d'avoir construit les vraies lumières des villes (lampadaires, routes…).
 - Cache des données téléchargées, exigences C-01 à C-17 du plan 02 § M07. Prévu en J05, rien d'écrit encore hors les archives locales de tuiles.
 - Enregistrer et analyser l'image en mouvement, exigences V-01 à V-18 du plan 08 § C06. Outil de développement juste après J03, direct en J04, Studio en J14. Rien d'écrit encore.
 

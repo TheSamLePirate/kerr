@@ -77,11 +77,17 @@ const PREMIER_NIVEAU_FIN: u8 = 4;
 const DISQUE: (f64, f64) = (2.0, 4.0);
 
 pub(crate) fn module(p: &Peripherique, nom: &str, sources: &[&str]) -> wgpu::ShaderModule {
-    p.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = p.device.create_shader_module(wgpu::ShaderModuleDescriptor {
         // Direct3D prend ce nom pour celui d'un fichier et refuse les accents.
         label: nom.is_ascii().then_some(nom),
         source: wgpu::ShaderSource::Wgsl(sources.concat().into()),
-    })
+    });
+    // La validation dit seulement qu'il y a une erreur : voici laquelle.
+    #[cfg(debug_assertions)]
+    for m in pollster::block_on(module.get_compilation_info()).messages {
+        eprintln!("{nom} : {} ({:?})", m.message, m.location);
+    }
+    module
 }
 
 /// Genres de liaisons employés ici.
@@ -121,6 +127,17 @@ pub(crate) fn disposition_depuis(
     premier: u32,
     liens: &[Lien],
 ) -> wgpu::BindGroupLayout {
+    let numerotes: Vec<_> = (premier..).zip(liens.iter().copied()).collect();
+    disposition_de(p, nom, etapes, &numerotes)
+}
+
+/// Chaque liaison à son numéro.
+pub(crate) fn disposition_de(
+    p: &Peripherique,
+    nom: &str,
+    etapes: wgpu::ShaderStages,
+    liens: &[(u32, Lien)],
+) -> wgpu::BindGroupLayout {
     let tampon = |ty| wgpu::BindingType::Buffer {
         ty,
         has_dynamic_offset: false,
@@ -138,9 +155,8 @@ pub(crate) fn disposition_depuis(
     };
     let entrees: Vec<_> = liens
         .iter()
-        .enumerate()
         .map(|(i, l)| wgpu::BindGroupLayoutEntry {
-            binding: premier + i as u32,
+            binding: *i,
             visibility: etapes,
             ty: match l {
                 Lien::Uniforme => tampon(wgpu::BufferBindingType::Uniform),
@@ -371,6 +387,17 @@ pub(crate) fn calcul_lie(
     entree: &str,
     liens: &[Option<&wgpu::BindGroupLayout>],
 ) -> wgpu::ComputePipeline {
+    calcul_regle(p, module, entree, liens, &[])
+}
+
+/// Le même, avec des constantes choisies à la création.
+pub(crate) fn calcul_regle(
+    p: &Peripherique,
+    module: &wgpu::ShaderModule,
+    entree: &str,
+    liens: &[Option<&wgpu::BindGroupLayout>],
+    constantes: &[(&str, f64)],
+) -> wgpu::ComputePipeline {
     let layout = p.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: None,
         bind_group_layouts: liens,
@@ -382,7 +409,10 @@ pub(crate) fn calcul_lie(
             layout: Some(&layout),
             module,
             entry_point: Some(entree),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: constantes,
+                ..Default::default()
+            },
             cache: None,
         })
 }
@@ -415,6 +445,8 @@ pub struct Effets {
     pub maille_nuages: u32,
     /// Petits cratères inventés sous la finesse des données lunaires.
     pub detail_lune: bool,
+    /// Grain, mottes et éboulis inventés sous la finesse des photos de la Terre.
+    pub detail_sol: bool,
     pub ombres_nuages: bool,
     pub ombres_relief: bool,
     pub air: bool,
@@ -440,6 +472,7 @@ impl Default for Effets {
             pas_nuages: 20,
             maille_nuages: 3,
             detail_lune: true,
+            detail_sol: true,
             ombres_nuages: true,
             ombres_relief: true,
             air: true,
@@ -466,6 +499,7 @@ impl Effets {
             self.reflets,
             self.relief,
             self.detail_lune,
+            self.detail_sol,
         ]
         .iter()
         .enumerate()
@@ -514,8 +548,8 @@ pub struct Moteur {
     roche: wgpu::RenderPipeline,
     terre_eteindre: wgpu::RenderPipeline,
     /// Un programme par allure, voir `Allure`.
-    terre_ajouter: [wgpu::RenderPipeline; 3],
-    nuager: [wgpu::RenderPipeline; 3],
+    terre_ajouter: [wgpu::RenderPipeline; 4],
+    nuager: [wgpu::RenderPipeline; 4],
     d_volume: wgpu::BindGroupLayout,
     cumuler: wgpu::RenderPipeline,
     d_cumul: wgpu::BindGroupLayout,
@@ -735,16 +769,19 @@ struct CorpsGpu {
 enum Allure {
     /// Tout : de très loin, pendant une éclipse, ou pour comparer.
     Entiere,
-    /// De l'orbite : l'air en volume, et des nuages plats au loin.
+    /// Dans la haute atmosphère ou en grand angle : seul l'air est réglé d'avance.
+    Haute,
+    /// De l'orbite : aucun nuage proche, et des nuages plats au loin.
     Orbite,
     /// De près : tous les nuages sont en volume.
     Pres,
 }
 impl Allure {
     /// Valeurs des `override` de `terre.wgsl`.
-    const CONSTANTES: [&'static [(&'static str, f64)]; 3] = [
+    const CONSTANTES: [&'static [(&'static str, f64)]; 4] = [
         &[],
         &[("TRAJETS", 0.0), ("ECLIPSES", 0.0)],
+        &[("TRAJETS", 0.0), ("ECLIPSES", 0.0), ("PROCHES", 0.0)],
         &[("TRAJETS", 0.0), ("ECLIPSES", 0.0), ("NAPPES", 0.0)],
     ];
 }
@@ -817,6 +854,7 @@ impl Moteur {
             &[
                 Uniforme, Uniforme, Image, Image, Image, Filtre, Filtre, Cube, Cube, Cube, Cube, Image,
                 Stockage, Pile, Pile, Pile, Volume, Filtre, Cube, Pile, Cube, Filtre, Cube, Volume, Uniforme,
+                Volume,
             ],
         );
         let d_volume = disposition(p, "volume", points, &[Image, Image, Image, Volume, Uniforme]);
@@ -1572,8 +1610,11 @@ impl Moteur {
         let point = (champ.horizon() + 0.08) / proj.focale;
         if e.pas_nuages > 0 && point < 0.6 * 5.0e-4 {
             Allure::Pres
-        } else {
+        } else if matches!(c.genre, Genre::Terre { rayon, .. } if (champ.rayon() - 1.0) * rayon > crate::pres::JAMAIS)
+        {
             Allure::Orbite
+        } else {
+            Allure::Haute
         }
     }
 
@@ -2010,6 +2051,7 @@ impl Atelier {
                             image(&sommets),
                             image(&sculptes.pave),
                             sculptes.seuils.as_entire_binding(),
+                            image(&self.bruit),
                         ],
                     );
                     terrain = Some(groupe(
@@ -2136,6 +2178,15 @@ impl SceneGpu {
             }
         }
         demandes
+    }
+
+    /// Hauteur de la caméra au-dessus du plus haut sol possible sous elle [m], pour un corps qui a un sol en relief. `None` : ce sol
+    /// n'est pas encore connu.
+    pub fn survol(&self, c: &Cliche, corps: usize) -> Option<f64> {
+        let (g, vu) = (self.corps.get(corps)?, c.corps.get(corps)?);
+        g.terrain.as_ref()?;
+        let s = SousCamera::new(vu.axes.appliquer(-vu.vers), vu.rayons);
+        Some(s.hauteur - g.altitudes.sommet(s.verticale)?)
     }
 
     /// Range une tuile demandée. `None` : illisible.

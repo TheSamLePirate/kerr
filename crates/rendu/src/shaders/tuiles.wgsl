@@ -188,6 +188,8 @@ fn borner(g: vec2f, autre: vec2f, echelle: f32) -> vec2f {
     return g * min(1.0, place / max(long, 1e-9));
 }
 
+// Côté d'un point de la dernière tuile lue par `lire_fine` [rad]. Zéro : aucune.
+var<private> POINT_LU: f32 = 0.0;
 // Couleur fine en rgb, sa part en a. ex et ey : empreinte du point d'image.
 fn lire_fine(rang: u32, pile: texture_2d_array<f32>, s: sampler, l: Lieu, d: vec3f, ex: vec3f, ey: vec3f, reglage: vec4f) -> vec4f {
     // Le plus petit axe de l'empreinte fixe le détail, comme le filtrage anisotrope.
@@ -200,6 +202,7 @@ fn lire_fine(rang: u32, pile: texture_2d_array<f32>, s: sampler, l: Lieu, d: vec
     if !p.presente {
         return vec4f(0.0);
     }
+    POINT_LU = 0.5 * PI / TUILE_GRANDE / p.echelle.x;
     let gx = borner(glisser(p, ex), glisser(p, ey), p.echelle.x);
     let gy = borner(glisser(p, ey), glisser(p, ex), p.echelle.x);
     var c = textureSampleGrad(pile, s, p.a, p.couche.x, gx * p.echelle.x, gy * p.echelle.x).rgb;

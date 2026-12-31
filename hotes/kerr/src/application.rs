@@ -964,6 +964,11 @@ impl Application {
                 }
                 g.moteur.dessiner(&g.p, s, &demande)?;
                 self.coupe = false;
+                // Le sol de cette image arrête la caméra de la suivante.
+                let ancre = self.partie.rang_ancre();
+                if let Some(h) = s.survol(&cliche, ancre) {
+                    self.partie.survoler(h);
+                }
             }
             None => g.moteur.vider(&g.p, &vue)?,
         }

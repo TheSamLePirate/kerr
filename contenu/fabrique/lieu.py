@@ -2,11 +2,11 @@
 
     python contenu/fabrique/lieu.py <travail> <sortie> <nom> <sud> <ouest> <nord> <est> [relief] [couleur]
 
-`<travail>/catalogue.tsv` : couche, niveau, colonne, ligne, taille, octets, fichier. Réponses déjà reçues par le jeu web, lues
-seulement (`KERR_CACHE`). `<travail>/recolte` : ce que `recolter.py` a ajouté. `<travail>/terre-relief.ktui` et `terre-jour.ktui` : la Terre entière à 305 m, pour le fond et la teinte.
+`<travail>/catalogue.tsv`, fait par `cataloguer.py` : les réponses déjà reçues par le jeu web, lues seulement (`KERR_CACHE`). `<travail>/recolte` : ce que `recolter.py` a ajouté. `<travail>/terre-relief.ktui` et `terre-jour.ktui` : la Terre entière à 305 m, pour le fond et la teinte.
 
 Sources, de la meilleure à la plus large :
 - IGN LiDAR HD, modèle de terrain, et RGE ALTI ; IGN BD ORTHO. Licence Ouverte 2.0, © IGN.
+- swisstopo SWISSIMAGE, source à citer ; Administration du cadastre et de la topographie du Luxembourg, CC0 ; USGS, domaine public.
 - Mapterhorn, relevés nationaux des pays voisins. https://mapterhorn.com/attribution
 - Copernicus WorldDEM-90, le fond.
 Hauteurs normales de chaque pays, non ramenées à un même géoïde : quelques décimètres d'écart d'un pays à l'autre.
@@ -31,8 +31,11 @@ from tuiles import COTE, FACES, GRAND, MARGE, grille, jpeg, srgb  # noqa: E402
 
 TOUR = 40075016.7
 LIDAR, RGE = "IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.WGS84G", "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES"
-MONDE, PHOTO = "tiles.mapterhorn.com", "ORTHOIMAGERY.ORTHOPHOTOS"
-HOTES = {MONDE: MONDE}
+MONDE = "tiles.mapterhorn.com"
+# Photographies, de la meilleure à la plus large là où deux se croisent.
+PHOTOS = ["ch.swisstopo.swissimage", "ortho_latest", "ORTHOIMAGERY.ORTHOPHOTOS", "USGSImageryOnly"]
+IGN = "ORTHOIMAGERY.ORTHOPHOTOS"
+HOTES = {MONDE: MONDE, "ch.swisstopo.swissimage": "wmts.geo.admin.ch", "ortho_latest": "wmts1.geoportail.lu", "USGSImageryOnly": "basemap.nationalmap.gov"}
 # Relief : niveaux 7 à 15, 153 m à 0,6 m. Couleur : un niveau de plus.
 NIVEAUX = {"relief": (7, 15), "couleur": (7, 16)}
 # Mètres de fondu au bord du lieu.
@@ -47,11 +50,11 @@ def lire_catalogue():
     c = {}
     for l in open(TRAVAIL / "catalogue.tsv"):
         couche, z, x, y, taille, _, f = l.rstrip("\n").split("\t")
-        if couche in (LIDAR, RGE, MONDE, PHOTO) and (taille in ("0", "256")):
+        if couche in (LIDAR, RGE, MONDE, *PHOTOS) and (taille in ("0", "256")):
             c[couche, int(z), int(x), int(y)] = f
     for f in (TRAVAIL / "recolte" / "photo").glob("*/[0-9]*"):
         x, y = f.name.split("-")
-        c[PHOTO, int(f.parent.name), int(x), int(y)] = f
+        c[IGN, int(f.parent.name), int(x), int(y)] = f
     return c
 
 
@@ -152,19 +155,21 @@ def lire(couche, z, lon, lat):
     Y = (.5 - np.log((1 + s) / (1 - s)) / (4 * np.pi)) * n * t - .5
     x0, y0 = np.floor(X).astype(np.int64), np.floor(Y).astype(np.int64)
     fx, fy = (X - x0).astype(np.float32), (Y - y0).astype(np.float32)
-    canaux = 3 if couche == PHOTO else 1
-    r = np.zeros((*X.shape, canaux), np.float32)
-    for dx, dy, p in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
-        x, y = x0 + dx, y0 + dy
-        tx, ty = x // t, y // t
-        v = np.full((*X.shape, canaux), np.nan, np.float32)
-        for k in np.unique(ty * n + tx):
-            a = source(couche, z, int(k % n), int(k // n))
+    canaux = 3 if couche in PHOTOS else 1
+    # Le morceau d'image utile s'assemble d'abord : lire dedans ne demande plus aucune recherche.
+    gx, gy = int(x0.min()) // t, int(y0.min()) // t
+    large, haut = int(x0.max() + 1) // t + 1 - gx, int(y0.max() + 1) // t + 1 - gy
+    carte, vu = np.full((haut * t, large * t, canaux), np.nan, np.float32), False
+    for j in range(haut):
+        for i in range(large):
+            a = source(couche, z, (gx + i) % n, gy + j)
             if a is not None:
-                ici = (ty * n + tx) == k
-                v[ici] = a[y[ici] % t, x[ici] % t].reshape(-1, canaux)
-        r += v * p[..., None]
-    return r
+                carte[j * t:(j + 1) * t, i * t:(i + 1) * t] = a.reshape(t, t, canaux)
+                vu = True
+    if not vu:
+        return np.full((*X.shape, canaux), np.nan, np.float32)
+    x0, y0, fx, fy = x0 - gx * t, y0 - gy * t, fx[..., None], fy[..., None]
+    return (carte[y0, x0] * (1 - fx) + carte[y0, x0 + 1] * fx) * (1 - fy) + (carte[y0 + 1, x0] * (1 - fx) + carte[y0 + 1, x0 + 1] * fx) * fy
 
 
 def niveau_source(couche, metres, lat):
@@ -243,7 +248,7 @@ def couvert(carte, n, f, y, x):
     a, b, c = {"xp": (u, -t, -s), "xm": (-u, -t, s), "yp": (s, u, t), "ym": (s, -u, -t), "zp": (s, -t, u), "zm": (-s, -t, -u)}[FACES[f]]
     lon, lat = np.arctan2(b, a), np.arcsin(c / np.sqrt(a * a + b * b + c * c))
     metres = TOUR / 4 / (COTE << n)
-    for couche in [PHOTO] if carte == "couleur" else [LIDAR, RGE, MONDE]:
+    for couche in PHOTOS if carte == "couleur" else [LIDAR, RGE, MONDE]:
         z = niveau_source(couche, metres, float(np.degrees(lat.mean())))
         if couche in NATIF_MAX:
             for w in (z, z - 1):
@@ -261,8 +266,9 @@ def couvert(carte, n, f, y, x):
 
 
 def assez_fin(couche, w, metres):
-    """Vrai si ce niveau du relevé apprend quelque chose à une tuile de cette maille : un point pour trois au moins, en long."""
-    return TOUR / 2 / 256 / 2 ** w < 3 * metres
+    """Vrai si ce niveau du relevé apprend quelque chose à une tuile de cette maille. Plus fine que lui, elle ne porterait que des
+    points inventés : le programme les interpole aussi bien, sans rien peser."""
+    return TOUR / 2 / 256 / 2 ** w < 1.5 * metres
 
 
 def poser(r, neuf):
@@ -286,7 +292,7 @@ def fabriquer(t):
     lon, lat = places(n, f, y, x, bord, 0, 0)
     metres = TOUR / 4 / (COTE << n)
     milieu = float(lat[GRAND // 2, GRAND // 2])
-    couches = [PHOTO] if couleur else [MONDE, RGE, LIDAR]
+    couches = PHOTOS[::-1] if couleur else [MONDE, RGE, LIDAR]
     # Quatre prises par point : le relevé est au moins aussi fin que la tuile, il se moyenne.
     prises = [(-.25, -.25), (.25, -.25), (-.25, .25), (.25, .25)]
     # De la meilleure source à la plus large, jusqu'à tout couvrir : ce qui serait recouvert ne se calcule pas.
@@ -302,7 +308,7 @@ def fabriquer(t):
             vu = np.isfinite(neuf).all(-1)
             if vu.any():
                 if couleur:
-                    neuf = teinter(neuf)
+                    neuf = teinter(neuf, q)
                 pile.append(neuf)
                 fin |= q >= z - 1 and (not natif or assez_fin(couche, q, metres)) and vu[bord:-bord, bord:-bord].mean() > .02
             trous = not vu.all()
@@ -326,7 +332,7 @@ def fabriquer(t):
         return jpeg(srgb(r), 90)
     h = r[..., 0]
     base = float(np.float32((h.max() + h.min()) / 2))
-    pas = float(np.float32(max((h.max() - h.min()) / 65000, min(.02, metres / 50))))
+    pas = float(np.float32(max((h.max() - h.min()) / 65000, metres / 400)))
     v = np.rint((h - base) / pas).astype(np.int16)
     d = np.diff(np.diff(v, axis=1, prepend=np.int16(0)), axis=0, prepend=np.zeros((1, GRAND), np.int16)).astype("<i2")
     o = np.frombuffer(d.tobytes(), np.uint8).reshape(-1, 2)
@@ -337,31 +343,38 @@ def fabriquer(t):
 BLANC = .8
 
 
-def teinter(c):
-    """Photo vers la teinte de la Terre à 305 m : la brume ôtée, puis une même courbe pour les trois couleurs. Un blanc reste blanc."""
-    brume, e = GAINS
+def teinter(c, z):
+    """Photo vers la teinte de la Terre à 305 m : la brume ôtée, puis une courbe par couleur. Un blanc reste blanc, un noir reste noir."""
+    brume, e = GAINS[min(GAINS, key=lambda q: abs(q - z))]
     return BLANC * np.clip((c - brume) / (1 - brume), 1e-3, 1) ** e
 
 
-def accorder():
-    """Brume, couleur par couleur, et exposant commun qui donnent aux photos la teinte de la Terre à 305 m."""
-    a, b = [], []
-    for f, y, x in sorted({(f, y >> 3, x >> 3) for f, y, x in tuiles_du_lieu(9)}):
-        lon, lat = places(6, f, y, x, 0, 0, 0)
-        photo = lire(PHOTO, 11, lon, lat)
-        fond = FOND_COULEUR.fond(6, f, y, x, 0, True)
+def accorder(z):
+    """Brume et exposant, couleur par couleur, qui donnent aux photos de ce niveau la teinte de la Terre à 305 m. `None` : trop
+    peu de photos. Chaque niveau a les siens : le service en change la source en chemin, et les couleurs avec."""
+    a, b, sombres = [], [], []
+    for f, y, x in tuiles_du_lieu(9):
+        lon, lat = places(9, f, y, x, 0, 0, 0)
+        photo = np.full((*lon.shape, 3), np.nan, np.float32)
+        for couche in PHOTOS:
+            photo = np.where(np.isfinite(photo), photo, lire(couche, z, lon, lat))
+        sombres.append(photo[np.isfinite(photo).all(-1)][::7])
+        # Une moyenne sur 305 m, comme la Terre d'en face.
+        carres = lambda c: c[MARGE:-MARGE, MARGE:-MARGE].reshape(COTE // 8, 8, COTE // 8, 8, 3).mean((1, 3))
+        photo, fond = carres(photo), carres(FOND_COULEUR.fond(9, f, y, x, 0, True))
         # Ni neige ni eau : elles changent d'une année à l'autre.
         bon = np.isfinite(photo).all(-1) & (photo.max(-1) < .35) & (fond.max(-1) < .35) & (photo.min(-1) > .004)
         a.append(photo[bon])
         b.append(np.maximum(fond[bon], 1e-3))
     a, b = np.concatenate(a), np.concatenate(b)
-    ma, mb, e = np.median(a, 0), np.median(b, 0), 1.0
-    # L'exposant d'après la clarté moyenne, puis la brume qui rend à chaque couleur la sienne. Quelques tours suffisent.
-    for _ in range(20):
-        brume = np.clip(ma - (mb / BLANC) ** (1 / e), 0, .6 * ma)
-        e = float(np.clip(np.log(mb.mean() / BLANC) / np.log((ma - brume).mean()), .6, 2.0))
-    print("accord des photos : brume", brume.round(4), "exposant", round(e, 3), "sur", len(a), "points ; médianes", ma.round(3), mb.round(3), flush=True)
-    return brume.astype(np.float32), e
+    if len(a) < 500:
+        return None
+    ma, mb = np.median(a, 0), np.median(b, 0)
+    # Ce que même le point le plus sombre renvoie : l'air entre l'avion et lui.
+    brume = np.minimum(.9 * np.percentile(np.concatenate(sombres), 1, 0), .8 * ma)
+    e = np.clip(np.log(mb / BLANC) / np.log((ma - brume) / (1 - brume)), .6, 2.0)
+    print("photos de niveau", z, ": brume", brume.round(4), "exposants", e.round(3), "sur", len(a), "carrés ; médianes", ma.round(3), mb.round(3), flush=True)
+    return brume.astype(np.float32), e.astype(np.float32)
 
 
 def tuiles_du_lieu(n):
@@ -382,16 +395,25 @@ def tuiles_du_lieu(n):
     return o
 
 
+def presente(couche):
+    """Vrai si cette couche a une tuile au moins dans le lieu."""
+    y = lambda la, n: int((.5 - np.arctanh(np.sin(np.radians(la))) / (2 * np.pi)) * n)
+    return any(c == couche and int((OUEST / 360 + .5) * (1 << z)) <= i <= int((EST / 360 + .5) * (1 << z)) and y(NORD, 1 << z) <= j <= y(SUD, 1 << z)
+               for c, z, i, j in CATALOGUE if z >= 12)
+
+
 def preparer(gains=None):
     global CATALOGUE, FOND_RELIEF, FOND_COULEUR, GAINS
     CATALOGUE = lire_catalogue()
+    # Chercher partout les photos d'un autre pays coûterait plus que la fabrique.
+    PHOTOS[:] = [c for c in PHOTOS if presente(c)]
     FOND_RELIEF, FOND_COULEUR, GAINS = Monde("terre-relief.ktui", 3, 4), Monde("terre-jour.ktui", 4, 3), gains
 
 
 if __name__ == "__main__":
     SORTIE.mkdir(parents=True, exist_ok=True)
     preparer()
-    gains = accorder()
+    gains = {z: g for z in range(9, 19) if (g := accorder(z))} if "couleur" in (sys.argv[8:] or NIVEAUX) else None
     for carte in sys.argv[8:] or NIVEAUX:
         premier, dernier = NIVEAUX[carte]
         faites = []

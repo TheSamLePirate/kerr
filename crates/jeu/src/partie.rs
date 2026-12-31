@@ -20,6 +20,9 @@ use kerr_vue::point::{ErreurVue, Point};
 
 use crate::commande::{Commande, VITESSES};
 
+/// Hauteur au-dessus du sol sous laquelle la caméra tourne avec lui [m].
+const ATTACHE: f64 = 50_000.0;
+
 /// Version du document d'une partie, qui contient celui de la session.
 const VERSION: u32 = 1;
 /// Marge gardée au bord des dates couvertes : la lumière du Soleil et des planètes part avant.
@@ -307,11 +310,26 @@ impl Partie {
         }
     }
 
+    /// Hauteur de la caméra au-dessus du sol sur la dernière image [m]. Près du sol, la caméra s'y attache : fixe par rapport aux
+    /// étoiles, elle le verrait filer à la vitesse de la rotation, 465 m/s à l'équateur.
+    pub fn survoler(&mut self, hauteur: f64) {
+        self.pilote.survoler(&self.systeme, hauteur);
+        if hauteur < ATTACHE && !self.pilote.en_passage() && !self.point().solidaire {
+            // Un refus laisse la vue comme elle est : rien d'autre à faire.
+            let _ = self.pilote.solidariser(&self.systeme, self.date(), true);
+        }
+    }
+
     /// Cliché à dessiner. `dt` : temps réel depuis le précédent, pour la caméra.
     pub fn cliche(&mut self, dt: Duree) -> Result<Cliche, ErreurVue> {
         let t = self.date();
         let camera = self.pilote.camera(&self.systeme, t, dt)?;
         Cliche::prendre(&self.systeme, &camera, self.pilote.correction(), t)
+    }
+
+    /// Rang, dans un cliché, du corps auquel la caméra est attachée.
+    pub fn rang_ancre(&self) -> usize {
+        self.systeme.rang(&self.point().ancre).unwrap_or(0)
     }
 
     pub fn tableau(&self, c: &Cliche) -> Tableau {

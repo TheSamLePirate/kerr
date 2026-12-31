@@ -105,6 +105,11 @@ impl Champ {
         self.horizon
     }
 
+    /// Distance au centre, en rayons.
+    pub fn rayon(&self) -> f64 {
+        self.rayon
+    }
+
     fn octets(&self) -> Vec<u8> {
         let v = |v: Vec3, w: f64| [v.x, v.y, v.z, w];
         octets(

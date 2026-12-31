@@ -12,7 +12,8 @@ use kerr_mesures::repere::Vec3;
 
 use crate::bornes::{self, Niveau};
 use crate::moteur::{
-    Lien, Vue, calcul_lie, disposition, disposition_depuis, groupe, groupe_depuis, image, module,
+    Lien, Vue, calcul_lie, calcul_regle, disposition, disposition_de, disposition_depuis, groupe,
+    groupe_depuis, image, module,
 };
 use crate::peripherique::Peripherique;
 use crate::tables::octets;
@@ -26,11 +27,13 @@ const TRANCHES: u32 = 64;
 const NIVEAUX: u32 = 5;
 /// Demi-côtés [m] : cases de forme de 42, 146 et 500 mètres.
 const DEMIS: [f64; ETAGES] = [4.0e3, 14.0e3, 48.0e3];
-/// Images pour la forme, la matière, puis la lumière.
-const ETAPES: [u32; 3] = [16, 1, 8];
+/// Images pour la forme, la matière, le vide sûr, puis la lumière.
+const ETAPES: [u32; 4] = [16, 1, 2, 8];
 /// Au-dessus des nuages de cette hauteur [m], le grand cache suffit.
 const PORTEE: f64 = 45.0e3;
 const PLAFOND: f64 = 18.0e3;
+/// Plus haut que cette altitude [m], aucun volume n'est jamais prêt.
+pub(crate) const JAMAIS: f64 = PORTEE + PLAFOND + 1.0e3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Repere {
@@ -108,9 +111,10 @@ struct Etage {
     formes: [wgpu::TextureView; 2],
     eclats: [wgpu::TextureView; 2],
     boite: wgpu::Buffer,
-    /// Écriture de la forme, de la matière puis de la lumière de chaque double.
+    /// Écriture du brouillon de forme, de la matière, puis de la forme et de la lumière de chaque double.
+    g_brouillon: wgpu::BindGroup,
+    g_matiere: wgpu::BindGroup,
     g_forme: [wgpu::BindGroup; 2],
-    g_matiere: [wgpu::BindGroup; 2],
     g_lumiere: [wgpu::BindGroup; 2],
     /// Niveaux réduits : matière, puis chaque double.
     g_reduire: [Vec<wgpu::BindGroup>; 3],
@@ -128,8 +132,10 @@ pub(crate) struct Pres {
     g_lire: Vec<wgpu::BindGroup>,
     sculpter: wgpu::ComputePipeline,
     remplir: wgpu::ComputePipeline,
+    vider: wgpu::ComputePipeline,
     eclairer: wgpu::ComputePipeline,
-    reduire: wgpu::ComputePipeline,
+    /// Moyenne de la matière, où une case reste occupée si l'une des siennes l'est, puis de la lumière.
+    reduire: [wgpu::ComputePipeline; 2],
 }
 
 /// Une étape à encoder pour un volume.
@@ -154,26 +160,39 @@ fn passe_de(etape: u32) -> (usize, u32, u32, bool) {
     unreachable!("étape au-delà de la dernière")
 }
 
+struct Dispositions {
+    brouillon: wgpu::BindGroupLayout,
+    ecrire: wgpu::BindGroupLayout,
+    vider: wgpu::BindGroupLayout,
+    reduire: wgpu::BindGroupLayout,
+}
+
+fn texture(p: &Peripherique, format: wgpu::TextureFormat, cote: u32, niveaux: u32) -> wgpu::Texture {
+    p.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("nuages proches"),
+        size: wgpu::Extent3d {
+            width: cote,
+            height: cote,
+            depth_or_array_layers: TRANCHES,
+        },
+        mip_level_count: niveaux,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format,
+        usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+fn forme(p: &Peripherique) -> wgpu::Texture {
+    texture(p, wgpu::TextureFormat::Rgba16Float, FORME, 1)
+}
+fn entiere(t: &wgpu::Texture) -> wgpu::TextureView {
+    t.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
 impl Etage {
-    fn new(p: &Peripherique, d: [&wgpu::BindGroupLayout; 3], d_reduire: &wgpu::BindGroupLayout) -> Self {
-        let texture = |format, cote, niveaux| {
-            p.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("nuages proches"),
-                size: wgpu::Extent3d {
-                    width: cote,
-                    height: cote,
-                    depth_or_array_layers: TRANCHES,
-                },
-                mip_level_count: niveaux,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D3,
-                format,
-                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-        };
-        let entiere = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
+    fn new(p: &Peripherique, d: &Dispositions, brouillon: &wgpu::TextureView) -> Self {
         let niveaux = |t: &wgpu::Texture| -> Vec<_> {
             (0..NIVEAUX)
                 .map(|n| {
@@ -185,29 +204,41 @@ impl Etage {
                 })
                 .collect()
         };
-        let formes = [(); 2].map(|()| entiere(&texture(wgpu::TextureFormat::Rgba16Float, FORME, 1)));
-        let lumieres = [(); 3].map(|()| texture(wgpu::TextureFormat::Rgba8Unorm, COTE, NIVEAUX));
+        let formes = [(); 2].map(|()| entiere(&forme(p)));
+        let lumieres = [(); 3].map(|()| texture(p, wgpu::TextureFormat::Rgba8Unorm, COTE, NIVEAUX));
         let boite = p.tampon(&[0; 80], wgpu::BufferUsages::UNIFORM);
-        let ecrire = |quoi: usize, vers: &wgpu::Texture, lu: &wgpu::TextureView| {
+        let ecrire = |vers: &wgpu::Texture, lu: &wgpu::TextureView| {
             let vers = &niveaux(vers)[0];
             groupe_depuis(
                 p,
-                d[quoi],
+                &d.ecrire,
                 1,
                 &[boite.as_entire_binding(), image(vers), image(lu)],
             )
         };
         let [matiere, a, b] = &lumieres;
         Self {
-            g_forme: formes
-                .each_ref()
-                .map(|f| groupe(p, d[0], &[image(f), boite.as_entire_binding()])),
-            g_matiere: formes.each_ref().map(|f| ecrire(1, matiere, f)),
-            g_lumiere: [a, b].map(|t| ecrire(2, t, &entiere(matiere))),
+            g_brouillon: groupe(p, &d.brouillon, &[image(brouillon), boite.as_entire_binding()]),
+            g_matiere: ecrire(matiere, brouillon),
+            g_forme: formes.each_ref().map(|f| {
+                // La liaison 2 ne sert pas ici : `vider` n'écrit que la forme.
+                p.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("vide sûr"),
+                    layout: &d.vider,
+                    entries: &[
+                        (0, image(f)),
+                        (1, boite.as_entire_binding()),
+                        (3, image(&entiere(matiere))),
+                        (4, image(brouillon)),
+                    ]
+                    .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource }),
+                })
+            }),
+            g_lumiere: [a, b].map(|t| ecrire(t, &entiere(matiere))),
             g_reduire: lumieres.each_ref().map(|t| {
                 niveaux(t)
                     .windows(2)
-                    .map(|v| groupe(p, d_reduire, &[image(&v[1]), image(&v[0])]))
+                    .map(|v| groupe(p, &d.reduire, &[image(&v[1]), image(&v[0])]))
                     .collect()
             }),
             eclats: [entiere(a), entiere(b)],
@@ -232,19 +263,33 @@ impl Pres {
         let mut lus = vec![Lien::Volume; 2 * ETAGES];
         lus.push(Lien::Uniforme);
         let d_lire = disposition_depuis(p, "proche", etapes, 8, &lus);
-        let d_forme = disposition(p, "forme proche", calcul, &[Lien::EcritureFine, Lien::Uniforme]);
-        let d_ecrire = disposition_depuis(
-            p,
-            "proche écrit",
-            calcul,
-            1,
-            &[Lien::Uniforme, Lien::Ecriture, Lien::Volume],
-        );
-        let d_reduire = disposition(p, "proche réduit", calcul, &[Lien::Ecriture, Lien::Volume]);
+        let d = Dispositions {
+            brouillon: disposition(p, "forme proche", calcul, &[Lien::EcritureFine, Lien::Uniforme]),
+            ecrire: disposition_depuis(
+                p,
+                "proche écrit",
+                calcul,
+                1,
+                &[Lien::Uniforme, Lien::Ecriture, Lien::Volume],
+            ),
+            vider: disposition_de(
+                p,
+                "vide sûr",
+                calcul,
+                &[
+                    (0, Lien::EcritureFine),
+                    (1, Lien::Uniforme),
+                    (3, Lien::Volume),
+                    (4, Lien::Volume),
+                ],
+            ),
+            reduire: disposition(p, "proche réduit", calcul, &[Lien::Ecriture, Lien::Volume]),
+        };
         let m = module(p, "proche", &[terre, include_str!("shaders/pres.wgsl")]);
         let r = module(p, "proche réduit", &[include_str!("shaders/reduire.wgsl")]);
-        let etages: [Etage; ETAGES] =
-            [(); ETAGES].map(|()| Etage::new(p, [&d_forme, &d_ecrire, &d_ecrire], &d_reduire));
+        // Un seul volume se calcule à la fois : le brouillon sert à tous.
+        let brouillon = entiere(&forme(p));
+        let etages: [Etage; ETAGES] = [(); ETAGES].map(|()| Etage::new(p, &d, &brouillon));
         let boites = p.tampon(&[0; 80 * ETAGES], wgpu::BufferUsages::UNIFORM);
         let g_lire = (0..1usize << ETAGES)
             .map(|choix| {
@@ -266,10 +311,12 @@ impl Pres {
             .collect();
         let liens = |d| [None, Some(d_terre), Some(d_lueur), Some(d)];
         Self {
-            sculpter: calcul_lie(p, &m, "sculpter_pres", &liens(&d_forme)),
-            remplir: calcul_lie(p, &m, "remplir", &liens(&d_ecrire)),
-            eclairer: calcul_lie(p, &m, "eclairer_pres", &liens(&d_ecrire)),
-            reduire: calcul_lie(p, &r, "reduire", &[Some(&d_reduire)]),
+            sculpter: calcul_lie(p, &m, "sculpter_pres", &liens(&d.brouillon)),
+            remplir: calcul_lie(p, &m, "remplir", &liens(&d.ecrire)),
+            vider: calcul_lie(p, &m, "vider", &liens(&d.vider)),
+            eclairer: calcul_lie(p, &m, "eclairer_pres", &liens(&d.ecrire)),
+            reduire: [1.0, 0.0]
+                .map(|plein| calcul_regle(p, &r, "reduire", &[Some(&d.reduire)], &[("PLEIN", plein)])),
             d_lire,
             etages,
             boites,
@@ -353,7 +400,7 @@ impl Pres {
             let etage = &self.etages[t.etage];
             let double = if t.tout { etage.avant } else { 1 - etage.avant };
             let passes = if t.tout {
-                vec![(0, TRANCHES, true), (1, TRANCHES, true), (2, TRANCHES, true)]
+                (0..ETAPES.len()).map(|i| (i, TRANCHES, true)).collect()
             } else {
                 let (i, _, tranches, finit) = passe_de(t.etape);
                 vec![(i, tranches, finit)]
@@ -364,13 +411,9 @@ impl Pres {
                     timestamp_writes: None,
                 });
                 let (programme, g, cote, reduits) = match genre {
-                    0 => (&self.sculpter, &etage.g_forme[double], FORME, &[][..]),
-                    1 => (
-                        &self.remplir,
-                        &etage.g_matiere[double],
-                        COTE,
-                        &etage.g_reduire[0][..],
-                    ),
+                    0 => (&self.sculpter, &etage.g_brouillon, FORME, &[][..]),
+                    1 => (&self.remplir, &etage.g_matiere, COTE, &etage.g_reduire[0][..]),
+                    2 => (&self.vider, &etage.g_forme[double], FORME, &[][..]),
                     _ => (
                         &self.eclairer,
                         &etage.g_lumiere[double],
@@ -384,7 +427,7 @@ impl Pres {
                 q.set_bind_group(3, g, &[]);
                 q.dispatch_workgroups(cote / 8, cote / 8, tranches);
                 if finit && !reduits.is_empty() {
-                    q.set_pipeline(&self.reduire);
+                    q.set_pipeline(&self.reduire[usize::from(genre != 1)]);
                     for (n, g) in reduits.iter().enumerate() {
                         let c = (COTE >> (n + 1)).div_ceil(8);
                         q.set_bind_group(0, g, &[]);
