@@ -128,22 +128,25 @@ fn eclairee(p: vec3f) -> vec3f {
     return vec3f(direct) + mix(penombre[i].rgb, penombre[i + 1u].rgb, x - f32(i));
 }
 
+// Le sol que montre ce point : en triangles de près, parcouru à distance, une sphère de très loin.
+fn surface_vue(r: Rayon, place: vec2f) -> Contact {
+    if corps.aplati.w > 0.0 {
+        return lire_maillage(r, place);
+    }
+    if corps.b.x > 0.0 {
+        return parcourir(r);
+    }
+    let s = -sqrt(max(1.0 - r.b2, 0.0));
+    return Contact(clamp(0.5 + (1.0 - sqrt(r.b2)) / max(point_a(r, 0.0), 1e-9), 0.0, 1.0), s, s - r.camera);
+}
+
 @fragment
 fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let r = rayon(place.xy);
     if r.camera > 0.0 && r.b2 > 1.0 {
         discard;
     }
-    let maille = corps.aplati.w > 0.0;
-    var c: Contact;
-    if maille {
-        c = lire_maillage(r, place.xy);
-    } else if corps.b.x > 0.0 {
-        c = parcourir(r);
-    } else {
-        let s = -sqrt(max(1.0 - r.b2, 0.0));
-        c = Contact(clamp(0.5 + (1.0 - sqrt(r.b2)) / max(point_a(r, 0.0), 1e-9), 0.0, 1.0), s, s - r.camera);
-    }
+    var c = surface_vue(r, place.xy);
     c.part *= corps.d0.w;
     if c.part <= 0.0 {
         discard;

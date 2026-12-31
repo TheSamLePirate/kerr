@@ -31,9 +31,12 @@ const DEMIS: [f64; ETAGES] = [4.0e3, 14.0e3, 48.0e3];
 const ETAPES: [u32; 4] = [16, 1, 2, 8];
 /// Étapes qui se servent du brouillon : la lumière n'en a plus besoin.
 const BROUILLON: u32 = ETAPES[0] + ETAPES[1] + ETAPES[2];
-/// Au-dessus des nuages de cette hauteur [m], le grand cache suffit.
-const PORTEE: f64 = 45.0e3;
+/// Au-dessus des nuages de cette hauteur [m], le calcul lointain suffit. Vu d'en haut, il montre mieux les bosses et leurs ombres : à
+/// 45 km, le ciel s'aplatissait en approchant. Il coûte alors 0,6 ms de plus sur M1 Max.
+const PORTEE: f64 = 10.0e3;
 const PLAFOND: f64 = 18.0e3;
+/// Ils prennent la place du calcul lointain peu à peu, sur cette descente [m]. D'un coup, tout le ciel changeait.
+const FONDU: f64 = 8.0e3;
 /// Plus haut que cette altitude [m], aucun volume n'est jamais prêt.
 pub(crate) const JAMAIS: f64 = PORTEE + PLAFOND + 1.0e3;
 
@@ -76,7 +79,13 @@ impl Repere {
             && (self.sommet - autre.sommet).abs() < 600.0
     }
 
-    fn nombres(&self, tranche: u32, pret: bool) -> [f64; 20] {
+    /// Part de ces volumes dans l'image, vue de cette altitude [m].
+    fn part(&self, altitude: f64) -> f64 {
+        let x = ((self.sommet + PORTEE - altitude) / FONDU).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    }
+
+    fn nombres(&self, tranche: u32, part: f64) -> [f64; 20] {
         let h = self.haut;
         let est = Vec3::new(-h.y, h.x, 0.0)
             .unitaire()
@@ -100,7 +109,7 @@ impl Repere {
             s.y,
             s.z,
             f64::from(tranche),
-            f64::from(u8::from(pret)),
+            part,
             2.0e-3 * self.metres / f64::from(FORME),
             0.0,
             0.0,
@@ -424,17 +433,18 @@ impl Pres {
         let voulus = DEMIS.map(|demi| vue.and_then(|(v, rayon, nuages)| Repere::new(v, rayon, demi, nuages)));
         let mut suivis = self.etages.each_ref().map(|e| e.suivi);
         let travaux = prevoir(&mut suivis, voulus, coupe);
+        let altitude = vue.map_or(0.0, |(v, rayon, _)| (v.o.norme() - 1.0) * rayon);
         let mut nombres = Vec::with_capacity(20 * ETAGES);
         for (e, suivi) in self.etages.iter_mut().zip(suivis) {
             e.suivi = suivi;
-            nombres.extend(suivi.fait.map_or([0.0; 20], |r| r.nombres(0, true)));
+            nombres.extend(suivi.fait.map_or([0.0; 20], |r| r.nombres(0, r.part(altitude))));
         }
         for t in &travaux {
             let premiere = if t.tout { 0 } else { passe_de(t.etape).1 };
             p.queue.write_buffer(
                 &self.etages[t.etage].boite,
                 0,
-                &octets(&t.repere.nombres(premiere, true)),
+                &octets(&t.repere.nombres(premiere, 1.0)),
             );
         }
         p.queue.write_buffer(&self.boites, 0, &octets(&nombres));
@@ -523,6 +533,30 @@ mod essais {
             }
         }
         Ok(())
+    }
+
+    /// Ces volumes entrent dans l'image par rien, et finissent par la faire seuls. Prêts d'un coup, ils changeaient tout le ciel à la fois.
+    #[test]
+    fn les_volumes_proches_entrent_peu_a_peu() {
+        const RAYON: f64 = 6.378e6;
+        let nuages: [Niveau; 1] = [vec![vec![[200, 60]; 64]; 6]];
+        let a = |altitude: f64| {
+            let vue = Vue {
+                o: Vec3::new(1.0 + altitude / RAYON, 0.0, 0.0),
+                soleil: Vec3::new(1.0, 0.0, 0.0),
+                second: None,
+            };
+            Repere::new(vue, RAYON, DEMIS[2], &nuages).map_or(0.0, |r| r.part(altitude))
+        };
+        let mut avant = a(80.0e3);
+        assert_eq!(avant, 0.0);
+        // Un centième du chemin par image : une descente rapide.
+        for i in (0..8_000).rev() {
+            let ici = a(f64::from(i) * 10.0);
+            assert!((ici - avant).abs() < 0.01, "{} m : {avant} puis {ici}", i * 10);
+            avant = ici;
+        }
+        assert_eq!((a(JAMAIS), avant), (0.0, 1.0));
     }
 
     /// Un nuage peut entrer à portée du petit volume pendant que le grand se calcule sur vingt-sept images. Chacun ne lit

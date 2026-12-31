@@ -20,11 +20,14 @@ kerr-monde = { path = "crates/monde" }
 kerr-rendu = { path = "crates/rendu" }
 kerr-services = { path = "crates/services" }
 kerr-session = { path = "crates/session" }
+kerr-suite = { path = "crates/suite" }
 kerr-simulation = { path = "crates/simulation" }
 # Fonctions mathématiques en Rust pur : mêmes bits sur Mac et Windows (docs/DECISIONS.md, D-003).
 libm = { version = "=0.2.16", default-features = false }
 # Texte de l'interface.
 fontdue = { version = "=0.9.5", default-features = false, features = ["std"] }
+# Suites d'images des outils : OpenEXR sans perte, en Rust sans code non sûr. Jamais lié au jeu.
+exr = { version = "=1.74.3", default-features = false }
 # Captures d'image.
 png = "=0.18.1"
 pollster = "=1.0.3"

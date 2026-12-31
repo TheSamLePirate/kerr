@@ -7,6 +7,7 @@ use std::time::Duration;
 use kerr_hote::disque::Dossier;
 use kerr_hote::horloge::Horloge;
 use kerr_jeu::commande::{Commande, lire_date};
+use kerr_jeu::parcours::Etape;
 use kerr_jeu::partie::{Partie, RefusPartie};
 use kerr_mesures::identite::Nom;
 use kerr_mesures::math::hypot;
@@ -14,6 +15,7 @@ use kerr_mesures::temps::{Duree, Instant, Monotone};
 use kerr_rendu::fenetre::{Prise, Surface};
 use kerr_rendu::moteur::{Demande, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, ErreurGpu, Peripherique};
+use kerr_rendu::reglages::{self, Reglages};
 use kerr_rendu::texte::{Page, Plume};
 use kerr_services::stockage::{self, Source};
 use kerr_session::{Champ, IdSession, Refus};
@@ -32,9 +34,7 @@ use crate::endurance::Endurance;
 use crate::interface::{self, Bandeau, Contexte, chrono};
 use crate::lancement::Options;
 use crate::mesures::{Image, Mesures};
-use crate::parcours::Etape;
 use crate::pertes::Pertes;
-use crate::reglages::{self, Reglages};
 
 const FICHIER: &str = "partie.kerr";
 /// Cadence la plus haute, décidée par Sam.

@@ -77,14 +77,21 @@ const AUTORISEES: &[(&str, &[&str])] = &[
         &[
             "kerr-contenu",
             "kerr-hote",
+            "kerr-jeu",
             "kerr-mesures",
             "kerr-monde",
             "kerr-rendu",
+            "kerr-session",
+            "kerr-suite",
             "kerr-vue",
             "png",
             "wgpu",
         ],
     ),
+    // Suites d'images des outils. Le jeu n'en dépend pas.
+    ("kerr-suite", &["exr", "kerr-mesures", "kerr-vue"]),
+    // L'examen ne dessine rien : il se passe de carte graphique et de file d'attente.
+    ("kerr-examen", &["kerr-mesures", "kerr-suite", "png"]),
     ("kerr-controle", &["kerr-contenu", "kerr-mesures"]),
 ];
 

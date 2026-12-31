@@ -105,6 +105,8 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-041 · Scène Terre et Lune validée, J03 clos avant J01 et J02.** Accord de Sam, 31 décembre 2026, en réponse à deux questions posées ensemble : valider la scène de D-033, et accepter de clore J03 alors que J01 et J02 sont encore ouverts, contre l'ordre du plan. J01 et J02 restent ouverts et dus : cet accord ne les valide pas.
 
+**D-042 · Suites d'images en OpenEXR, pour les outils.** 31 décembre 2026, choix technique. Sans perte, lu par les logiciels d'image courants, une note et une empreinte par fichier. Paquet `exr` 1.74.3, sans code non sûr. Le jeu n'en dépend pas.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

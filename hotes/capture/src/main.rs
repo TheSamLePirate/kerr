@@ -10,8 +10,13 @@
 //! relief, halo>, maille-nuages=1 à 4, contraste=1.25, couleur=1.15,
 //! definition=0.5 à 1 : part du côté de l'image réellement calculée, le reste est agrandi.
 //!
+//! Suite : parcours=<fichier>. La sortie est alors un dossier : la vraie partie joue ce trajet à pas exact, et chaque image est gardée avec
+//! ses canaux, pour `kerr-examen`. `suite.rs`. Clés : taille, finesse, adaptateur, contenu, cadence=60 ou 24000/1001, de et a en secondes
+//! du trajet, canaux=non, vues=non, tuiles=jeu (en retard, comme dans le jeu), un réglage de l'image par sa clé (definition=1), et
+//! defaut=scintillement:<image>:<part>, saut:<image> ou partie:<image>, mis exprès.
+//!
 //! Film : film=<images> et fin-longitude, fin-latitude, fin-distance, fin-haut, fin-droite, fin-cap, fin-champ. La sortie est alors une
-//! suite d'images brutes RGBA, à donner à ffmpeg. En attendant l'outil vidéo de J04.
+//! suite d'images brutes RGBA, à donner à ffmpeg.
 //! rythme=<images par seconde> : les tuiles arrivent comme dans le jeu, en retard et quelques-unes par image, et le flou qui en
 //! résulte se mesure. Sans lui, chaque image attend toutes les siennes, à soixante par seconde.
 
@@ -33,6 +38,8 @@ use kerr_rendu::peripherique::{Adaptateur, Peripherique};
 use kerr_rendu::tuiles::DemandeTuile;
 use kerr_vue::cliche::Cliche;
 use kerr_vue::point::Point;
+
+mod suite;
 
 type Resultat<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -68,6 +75,9 @@ fn executer(args: &[String]) -> Resultat<()> {
     for a in reste {
         let (k, v) = a.split_once('=').ok_or("clé=valeur attendu")?;
         cles.insert(k, v);
+    }
+    if let Some(trajet) = cles.remove("parcours") {
+        return suite::filmer(nom, sortie, trajet, cles);
     }
     let racine = PathBuf::from(cles.remove("contenu").unwrap_or("contenu"));
     let lire = |f: &str| std::fs::read(racine.join(f));
@@ -357,21 +367,24 @@ fn executer(args: &[String]) -> Resultat<()> {
     let octets = gpu.lire_image(&image).map_err(|e| e.to_string())?;
     let (facteur, mesure) = moteur.exposition(&gpu).map_err(|e| e.to_string())?;
     println!("exposition {facteur:.3e}, luminance de référence {mesure:.3e} cd/m²");
+    // D'un bloc : un disque plein se voit ici, pas à la fermeture silencieuse d'un tampon.
+    std::fs::write(sortie, png(&octets, taille)?)?;
+    println!("{sortie} en {:.2} s", depuis());
+    Ok(())
+}
+
+fn png(octets: &[u8], taille: (u32, u32)) -> Resultat<Vec<u8>> {
     let mut fichier = Vec::new();
     let mut e = png::Encoder::new(&mut fichier, taille.0, taille.1);
     e.set_color(png::ColorType::Rgba);
     e.set_depth(png::BitDepth::Eight);
     e.set_source_srgb(png::SrgbRenderingIntent::RelativeColorimetric);
     let mut w = e.write_header()?;
-    w.write_image_data(&octets)?;
+    w.write_image_data(octets)?;
     w.finish()?;
-    // D'un bloc : un disque plein se voit ici, pas à la fermeture silencieuse d'un tampon.
-    std::fs::write(sortie, fichier)?;
-    println!("{sortie} en {:.2} s", depuis());
-    Ok(())
+    Ok(fichier)
 }
 
-/// Lit les tuiles que cette vue demande, jusqu'à la dernière.
 type Lue = (DemandeTuile, Option<Tuile>);
 
 /// Tuiles posées par une image du jeu, au plus. La même que dans `application.rs`.
@@ -407,6 +420,7 @@ fn lire_tuiles(racine: &std::path::Path, demandes: Vec<DemandeTuile>) -> Resulta
         .collect()
 }
 
+/// Lit les tuiles que cette vue demande, jusqu'à la dernière.
 fn garnir(
     gpu: &Peripherique,
     s: &mut SceneGpu,

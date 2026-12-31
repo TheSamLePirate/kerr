@@ -75,6 +75,13 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Relevé de référence sur M1 Max | Fait, 1 920 × 1 080 à 66 % : 119 à 120 images par seconde sur les cinq phases, 5 images manquées à 60 par seconde sur 11 105 |
 | Revue indépendante | Trois relectures. La dernière, sur `e496d70`, refusait la clôture : ses sept constats sont corrigés, chacun avec son essai |
 
+## J04 · Hôtes et outils — ouvert le 31 décembre 2026
+
+| Lot | État |
+|---|---|
+| Suites d'images, canaux d'analyse, examen, comparaison (C06, premier lot) | Écrit, prouvé sur un monde calculé et sur le moteur. Trois défauts anciens trouvés et corrigés. Le trajet de J03 n'est pas encore sans reproche : [détail](JOURNAL.md) |
+| Enregistrement en direct pendant le jeu (C06, deuxième lot) | Non commencé |
+
 ## Limites connues
 
 - Windows : exécuté sur une machine hébergée, sans écran, avec un rendu logiciel. Un seul GPU réel essayé, une NVIDIA L4 hébergée, 36 minutes, avant les nuages en volume et le relief. Aucun poste Windows de joueur.

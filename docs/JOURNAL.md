@@ -2,6 +2,17 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Suites d'images et examen du mouvement, et ce qu'ils ont trouvé
+
+- **Contribution.** Premier lot de C06, écrit. `kerr-capture <scène> <dossier> parcours=<fichier>` joue un trajet écrit avec la vraie partie, à pas exact (60 ou 24000/1001), et garde pour chaque image la lumière linéaire, la distance en mètres, le corps, la part des nuages, la finesse montrée et possible. `kerr-examen <suite>` cherche seul scintillements, sauts, images perdues ou répétées ; `kerr-examen <a> <b>` compare deux suites. `outils/suite.sh` écrit le trajet de J03.
+- **Choix.** OpenEXR sans perte (paquet `exr`, Rust sans code non sûr, BSD), lié aux outils seulement. Chaque point du monde est retrouvé d'une image à l'autre par sa distance exacte, donc sans deviner son mouvement. Les mesures de vidéo récentes comparent à une référence (ColorVideoVDP, CGVQM) ou estiment le mouvement d'après les couleurs : ici le moteur le connaît.
+- **Preuve.** `crates/suite/tests/suite.rs`, sur un monde calculé sans carte graphique : 1 % de battement est trouvé, à son image et à sa place ; un niveau de tuile, une marche de lumière, une image perdue, doublée, échangée ou répétée aussi ; une suite saine ne dit rien, une date choisie non plus. `les_canaux_disent_vrai_et_ne_coutent_rien_fermes` : 117 000 distances relues à huit millionièmes de la distance calculée au processeur, un décalage d'un demi-point se verrait 3 500 fois plus ; canaux fermés, ni mémoire ni image changée.
+- **Trouvé et corrigé, KR-16.** De plus de 12 000 km, le voile d'air changeait de moitié toutes les seize images. L'air du sol prenait la distance du milieu d'un point pour un rayon qui passe à côté : un tiers de point sur une planète vue en biais fait plusieurs kilomètres.
+- **Trouvé et corrigé, KR-17.** Vers cinquante kilomètres, les volumes proches prenaient la place du calcul lointain d'un coup, et le ciel perdait bosses et ombres en approchant. Le calcul lointain est plus beau à 20, 28 et 40 km : il va maintenant jusqu'à dix kilomètres au-dessus des nuages, puis cède peu à peu. Jusqu'à 0,6 ms de plus sur M1 Max en 1 280 × 720 à cette hauteur. Mac mini non mesuré.
+- **Trouvé et corrigé, KR-18.** Après une coupe, l'exposition partait de celle de la vue d'avant : la même vue finissait à un niveau près.
+- **Trouvé, reste ouvert.** Mont-Blanc, vers 25 km : le passage d'un niveau de tuile au suivant traverse le massif comme une onde, KR-19, transmis à la session du sol. Battements de 3 à 10 % sur de petits carrés dans les nuages vus de l'orbite, et sur les ombres rasantes de la Lune. Petites reprises près du limbe et dans le ciel étoilé pendant les voyages.
+- **Le contrat du lot n'est donc pas tenu** : « ne rien signaler sur le trajet sain » demande de corriger d'abord ces défauts. `outils/preuves-suite.sh`, qui rejoue ces preuves sur le vrai moteur, est écrit et n'a pas encore tourné.
+
 ## 2026-12-31 · J03 · Clôture
 
 - **Validé par Sam**, avec trois choix : 66 % de définition au premier lancement (D-039), publication du Mont-Blanc (D-040), clôture de J03 avant J01 et J02 (D-041). Le niveau « équilibré » est confirmé (D-038).

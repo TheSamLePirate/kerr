@@ -1,11 +1,9 @@
-//! Suite de gestes datés, pour rejouer un trajet et le mesurer sur la vraie application.
+//! Suite de gestes datés, pour rejouer un trajet : dans la vraie application, ou image par image sans fenêtre.
 //!
 //! Un parcours se regarde : il dit ce qu'il essaie, ce qu'on doit voir et combien de temps il prend. Sans cela, il est
 //! refusé (demande de Sam, 31 décembre 2026).
 
-use kerr_jeu::commande::Commande;
-
-use crate::reglages::Reglages;
+use crate::commande::Commande;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Etape {
@@ -64,8 +62,8 @@ impl Parcours {
 
 /// Lignes « seconde geste », après une ligne « titre … » et, si la fin dépend de la machine, une ligne « duree … » en
 /// secondes. Les secondes comptent depuis la première image de la scène. « etape fait | à voir » explique la suite à
-/// l'écran et précède tout geste. `#` commence un commentaire.
-pub fn lire(texte: &str) -> Result<Parcours, String> {
+/// l'écran et précède tout geste. `#` commence un commentaire. `reglage` : ce réglage de l'image existe-t-il, avec cette valeur ?
+pub fn lire(texte: &str, reglage: &dyn Fn(&str, &str) -> bool) -> Result<Parcours, String> {
     let mut p = Parcours::default();
     let mut avant = 0.0;
     for (i, l) in texte.lines().enumerate() {
@@ -115,7 +113,7 @@ pub fn lire(texte: &str) -> Result<Parcours, String> {
             },
             ("effet", e) => {
                 let (cle, valeur) = e.split_once(' ').ok_or_else(faute)?;
-                if !Reglages::default().poser(cle, valeur.trim()) {
+                if !reglage(cle, valeur.trim()) {
                     return Err(faute());
                 }
                 Etape::Effet(cle.into(), valeur.trim().into())
@@ -143,6 +141,10 @@ pub fn lire(texte: &str) -> Result<Parcours, String> {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    fn lire(texte: &str) -> Result<Parcours, String> {
+        super::lire(texte, &|cle, valeur| cle == "nuages" && valeur == "non")
+    }
 
     #[test]
     fn parcours_lisibles_et_fautifs() {
@@ -179,6 +181,7 @@ mod essais {
             "0 sauver ici",
             "0 effet nuages",
             "0 effet nuages parfois",
+            "0 effet brouillard non",
             "0 etape sans rien à voir",
             "0 etape | rien",
             "duree demain",

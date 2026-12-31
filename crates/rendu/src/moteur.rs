@@ -18,6 +18,7 @@ use kerr_vue::cliche::{Cliche, CorpsVu};
 
 use crate::aerien::{Aerien, Champ};
 use crate::bornes;
+use crate::canaux::{Canaux, Releve};
 use crate::cartes::{Carte, FORMES, Pret, depuis_demi, envoyer, envoyer_bornes, envoyer_relief};
 use crate::cretes::{Cretes, Tri};
 use crate::formes::{self, Formes};
@@ -75,6 +76,9 @@ fn trame(rang: u32, maille: u32) -> (u32, u32) {
 }
 /// Exposition de départ : plein soleil.
 const DEPART: f32 = 5.0e-5;
+fn depart_exposition() -> Vec<u8> {
+    [DEPART.to_le_bytes(), [0; 4], [0; 4], [0; 4]].concat()
+}
 const TAILLE_ETOILE: usize = 48;
 /// Points ajoutés aux étoiles : planètes hors de la scène, puis corps de la scène trop petits pour un disque.
 const PLANETES_MAX: usize = 16;
@@ -82,6 +86,40 @@ const PLANETES_MAX: usize = 16;
 const PREMIER_NIVEAU_FIN: u8 = 4;
 /// Rayon à l'image [points] où un corps cesse d'être un point, et où il n'est plus qu'un disque.
 const DISQUE: (f64, f64) = (2.0, 4.0);
+
+const SOURCES_ETOILE: [&str; 4] = [
+    include_str!("shaders/constantes.wgsl"),
+    include_str!("shaders/commun.wgsl"),
+    include_str!("shaders/corps.wgsl"),
+    include_str!("shaders/etoile.wgsl"),
+];
+const SOURCES_ROCHE: [&str; 9] = [
+    include_str!("shaders/constantes.wgsl"),
+    include_str!("shaders/commun.wgsl"),
+    include_str!("shaders/corps.wgsl"),
+    include_str!("shaders/cartes.wgsl"),
+    include_str!("shaders/tuiles.wgsl"),
+    include_str!("shaders/relief.wgsl"),
+    include_str!("shaders/relief_lu.wgsl"),
+    terrain::REGOLITHE,
+    include_str!("shaders/roche.wgsl"),
+];
+const SOURCES_TERRE: [&str; 14] = [
+    include_str!("shaders/constantes.wgsl"),
+    include_str!("shaders/commun.wgsl"),
+    include_str!("shaders/corps.wgsl"),
+    include_str!("shaders/cartes.wgsl"),
+    include_str!("shaders/tuiles.wgsl"),
+    include_str!("shaders/relief.wgsl"),
+    AIR,
+    include_str!("shaders/terre_liens.wgsl"),
+    include_str!("shaders/pres_liens.wgsl"),
+    include_str!("shaders/aerien_lire.wgsl"),
+    include_str!("shaders/terre.wgsl"),
+    include_str!("shaders/relief_lu.wgsl"),
+    include_str!("shaders/sol.wgsl"),
+    include_str!("shaders/nuages.wgsl"),
+];
 
 pub(crate) fn module(p: &Peripherique, nom: &str, sources: &[&str]) -> wgpu::ShaderModule {
     let module = p.device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -670,6 +708,8 @@ pub struct Moteur {
     terrain: Terrain,
     cible: Option<Cible>,
     chrono: Option<Chrono>,
+    /// Seulement pendant une analyse.
+    canaux: Option<Canaux>,
 }
 
 /// Étapes chronométrées sur le GPU, dans l'ordre.
@@ -1015,49 +1055,18 @@ impl Moteur {
         let d_halo = disposition(p, "halo", points, &[Image, Filtre]);
         let d_sortie = disposition(p, "sortie", points, &[Image, Image, Filtre, Uniforme, Stockage]);
 
-        let m_etoile = module(
-            p,
-            "etoile",
-            &[constantes, commun, corps, include_str!("shaders/etoile.wgsl")],
-        );
+        let m_etoile = module(p, "etoile", &SOURCES_ETOILE);
         let m_roche = module(
             p,
             "roche",
-            &[
-                constantes,
-                commun,
-                corps,
-                cartes,
-                tuiles,
-                relief,
-                include_str!("shaders/relief_lu.wgsl"),
-                terrain::REGOLITHE,
-                include_str!("shaders/roche.wgsl"),
-                include_str!("shaders/lisser.wgsl"),
-            ],
+            &[&SOURCES_ROCHE[..], &[include_str!("shaders/lisser.wgsl")]].concat(),
         );
-        let sources_terre = [
-            constantes,
-            commun,
-            corps,
-            cartes,
-            tuiles,
-            relief,
-            AIR,
-            include_str!("shaders/terre_liens.wgsl"),
-            include_str!("shaders/pres_liens.wgsl"),
-            include_str!("shaders/aerien_lire.wgsl"),
-            include_str!("shaders/terre.wgsl"),
-            include_str!("shaders/relief_lu.wgsl"),
-            include_str!("shaders/sol.wgsl"),
-            include_str!("shaders/nuages.wgsl"),
-        ];
-        let m_terre = module(p, "terre", &sources_terre);
-        let lueur = Lueur::new(p, &sources_terre.concat(), &d_terre);
-        let pres = Pres::new(p, &sources_terre.concat(), &d_terre, &lueur.d_lire);
+        let m_terre = module(p, "terre", &SOURCES_TERRE);
+        let lueur = Lueur::new(p, &SOURCES_TERRE.concat(), &d_terre);
+        let pres = Pres::new(p, &SOURCES_TERRE.concat(), &d_terre, &lueur.d_lire);
         let aerien = Aerien::new(
             p,
-            &sources_terre.concat(),
+            &SOURCES_TERRE.concat(),
             &d_terre,
             [&lueur.d_lire, &pres.d_lire],
         );
@@ -1148,7 +1157,7 @@ impl Moteur {
         let vide = |taille: usize, usage| p.tampon(&vec![0; taille], usage);
         let image = vide(96, wgpu::BufferUsages::UNIFORM);
         let etat = p.tampon(
-            &[DEPART.to_le_bytes(), [0; 4], [0; 4], [0; 4]].concat(),
+            &depart_exposition(),
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         );
         let bruit = crate::bruit::niveaux();
@@ -1350,6 +1359,7 @@ impl Moteur {
             d_sortie,
             cible: None,
             chrono: Chrono::new(p),
+            canaux: None,
         })
     }
 
@@ -1626,6 +1636,8 @@ impl Moteur {
             .map(|l| scene.corps[l.corps].reprojection);
         if d.coupe {
             self.precedente = None;
+            // Rien de la vue d'avant : reprise d'une autre exposition, la même vue finissait à un niveau près, tantôt l'un, tantôt l'autre.
+            p.queue.write_buffer(&self.etat, 0, &depart_exposition());
             // Un cycle entier de la trame : la première image montrée est déjà nette.
             let cycle = self
                 .cible
@@ -1692,6 +1704,7 @@ impl Moteur {
         self.accommoder(p, &mut e);
         self.halo(&mut e);
         self.sortir(&mut e, d.vers);
+        self.noter(&mut e, p, scene, &lots);
         if let Some(c) = &mut self.chrono {
             c.relever();
         }
@@ -1964,8 +1977,10 @@ impl Moteur {
         let cible = self.cible.as_ref().map_or(0, |c| {
             // Plusieurs vues peuvent montrer la même texture : chacune compte une fois.
             let mut vues: Vec<&wgpu::Texture> = Vec::new();
+            let canaux = self.canaux.as_ref().and_then(|c| c.images.as_ref());
             for v in [&c.sol, &c.profondeur, &c.lumiere]
                 .into_iter()
+                .chain(canaux.into_iter().flatten())
                 .chain(&c.halo)
                 .chain(&c.volume)
                 .chain(&c.histoire)
@@ -2205,6 +2220,82 @@ impl Moteur {
         r.set_pipeline(&self.agrandir);
         r.set_bind_group(0, g_agrandir, &[]);
         r.draw(0..3, 0..1);
+    }
+
+    /// Prépare les canaux d'analyse. Dès lors, chaque image dessinée les écrit aussi, dans une passe hors du chronomètre.
+    pub fn ouvrir_canaux(&mut self, p: &Peripherique, executer: Executer<'_>) -> Result<(), ErreurGpu> {
+        let a = &self.atelier;
+        self.canaux = Some(Canaux::new(
+            p,
+            executer,
+            [
+                (&SOURCES_ETOILE, &[&self.d_image, &a.d_etoile]),
+                (&SOURCES_ROCHE, &[&self.d_image, &a.d_roche]),
+                (
+                    &SOURCES_TERRE,
+                    &[&self.d_image, &a.d_terre, &self.d_volume, &self.pres.d_lire],
+                ),
+            ],
+        )?);
+        Ok(())
+    }
+    /// Rend toute leur mémoire. Les images suivantes ne les écrivent plus.
+    pub fn fermer_canaux(&mut self) {
+        self.canaux = None;
+    }
+    /// Lumière et canaux de la dernière image dessinée. `None` : canaux fermés, ou aucune image depuis leur ouverture.
+    pub fn relever(&self, p: &Peripherique) -> Result<Option<Releve>, ErreurGpu> {
+        let (Some(c), Some(canaux)) = (&self.cible, &self.canaux) else {
+            return Ok(None);
+        };
+        let o = self.copier_tampon(p, &c.appliquee, 16)?;
+        canaux.relire(
+            p,
+            c.lumiere.texture(),
+            f32::from_le_bytes([o[0], o[1], o[2], o[3]]),
+        )
+    }
+
+    fn noter(&mut self, e: &mut wgpu::CommandEncoder, p: &Peripherique, scene: &SceneGpu, lots: &[Lot]) {
+        let (Some(c), Some(canaux)) = (&self.cible, &mut self.canaux) else {
+            return;
+        };
+        canaux.preparer(p, c.taille);
+        let Some(images) = &canaux.images else { return };
+        let attaches = images.each_ref().map(|view| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })
+        });
+        let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("canaux"),
+            color_attachments: &attaches,
+            ..Default::default()
+        });
+        r.set_bind_group(0, &c.g_image, &[]);
+        r.set_bind_group(2, &c.g_volume[c.neuve][self.lueur.avant()], &[]);
+        r.set_bind_group(3, self.pres.lire(), &[]);
+        for l in lots {
+            let corps = &scene.corps[l.corps];
+            let (x, y, largeur, hauteur) = l.rectangle;
+            r.set_scissor_rect(x, y, largeur, hauteur);
+            r.set_bind_group(1, &corps.groupe, &[]);
+            r.set_pipeline(
+                &canaux.programmes[match corps.genre {
+                    Genre::Etoile { .. } => 0,
+                    Genre::Roche { .. } => 1,
+                    Genre::Terre { .. } => 2,
+                }],
+            );
+            let rang = l.corps as u32 + 1;
+            r.draw(0..3, rang..rang + 1);
+        }
     }
 
     /// Durées GPU les plus récentes. `None` : pas encore arrivées, ou adaptateur sans chronomètre.

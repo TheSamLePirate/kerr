@@ -1,0 +1,18 @@
+[package]
+name = "kerr-suite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+exr.workspace = true
+kerr-mesures.workspace = true
+kerr-vue.workspace = true
+
+[dev-dependencies]
+exr.workspace = true

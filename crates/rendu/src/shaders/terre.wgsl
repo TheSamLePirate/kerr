@@ -239,11 +239,20 @@ fn sol_ici(r: Rayon, place: vec2f) -> SolVu {
     let t2 = select(t1, dot(t, deux) / max(n2, 1.0), n2 > 0.0);
     return SolVu(0.25 * (n1 + n2), r.camera + t1, r.camera + t2, n2 / (n1 + n2), t1, t2);
 }
+// Distance du sol au centre d'un point, ramenée à ce rayon, qui passe à côté. De l'espace, un tiers de point sur une planète vue en
+// biais fait plusieurs kilomètres : tout l'air bas. Là-haut, la sphère dit la pente mieux que ses voisins.
+fn ramener_au_rayon(r: Rayon, place: vec2f, t: f32) -> f32 {
+    let c = rayon(floor(place) + 0.5);
+    if dot(corps.o.xyz, corps.o.xyz) < air.bornes.x * air.bornes.x || !touche_le_sol(r) || !touche_le_sol(c) {
+        return t;
+    }
+    return t + (sqrt(1.0 - c.b2) + c.camera) - (sqrt(1.0 - r.b2) + r.camera);
+}
 // Abscisse du sol en ce point, une seule prise : pour ce qui varie doucement. Après la caméra, ou rien : la sortie `sinon`.
 fn bout_au_sol(r: Rayon, place: vec2f, sinon: f32) -> f32 {
     let t = prise_du_sol(place, 0);
     if t > 0.0 {
-        return r.camera + t;
+        return r.camera + ramener_au_rayon(r, place, t);
     }
     return select(sinon, -sqrt(max(1.0 - r.b2, 0.0)), touche_le_sol(r));
 }
