@@ -64,7 +64,8 @@ const SOMMET_TERRE: f64 = 8900.0;
 pub enum Pret {
     Texture(Texture),
     Albedo(Texture, f64),
-    Nuages(Texture, Extremes),
+    /// Carte, extrêmes par région et, pour la forme, plus bas et plus haut sommet autour de chaque point.
+    Nuages(Texture, Extremes, Option<Texture>),
     /// Hauteurs, et plus haut sol de chaque région.
     Relief(Relief, Vec<bornes::Niveau>),
     Etoiles(Vec<Etoile>),
@@ -150,13 +151,17 @@ impl Tache {
                 } else {
                     bornes::bases(&i)
                 };
-                match comprimer(i, Codage::Lineaire, 0) {
-                    Some(t) => Ok(Pret::Nuages(t, bornes)),
-                    None => Err(ErreurContenu {
-                        lieu: self.fichier.clone(),
-                        motif: "côtés attendus : puissances de deux".into(),
-                    }),
-                }
+                let motif = || ErreurContenu {
+                    lieu: self.fichier.clone(),
+                    motif: "côtés attendus : puissances de deux".into(),
+                };
+                let nappes = if self.genre == Genre::Forme {
+                    Some(comprimer(bornes::nappes(&i), Codage::Lineaire, 0).ok_or_else(motif)?)
+                } else {
+                    None
+                };
+                let t = comprimer(i, Codage::Lineaire, 0).ok_or_else(motif)?;
+                Ok(Pret::Nuages(t, bornes, nappes))
             }
             Genre::Albedo => {
                 let i = jpeg(&self.fichier, octets, Canaux::Rgba)?;

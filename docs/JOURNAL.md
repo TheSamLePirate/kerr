@@ -2,6 +2,18 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Deux nappes de nuages l'une sur l'autre
+
+- **Avant.** Là où une nappe basse touche une nappe haute, la carte passe de l'une à l'autre en pente. Le moteur y tendait un rideau : arches, filets verticaux, plafonds affaissés. C'est aussi l'origine des filets du cirrus que je cherchais.
+- **Changé.** Une petite carte dit, autour de chaque point, le plus bas et le plus haut sommet (`bornes::nappes`, une lecture de plus). Quand ils s'écartent plus que l'épaisseur du nuage, chaque nappe garde sa hauteur, se prolonge au-dessus ou au-dessous de l'autre, puis s'efface. Ailleurs, rien ne change.
+- **Résultat.** Orages avec de vraies tours, ciels couverts à plusieurs étages, reliefs lisibles de l'orbite. Au raccord entre orbite et volume, l'écart de lumière passe de 2, 12, 5 et 5 % à 1, 10, 0 et 3 % : la vue qui passait de justesse ne le fait plus.
+- **Coût, M1 Max, 1 920 × 1 080, image entière, au plus court, A B B A.** Avion 18,6 et 18,7 ms avant, 18,9 et 18,8 après. Sol 18,5 et 18,7, puis 18,5 et 18,7. Orbite 12,5 et 13,9, puis 13,4 et 13,3. Ciel à deux nappes serrées 20,7 et 21,5, puis 27,4 deux fois.
+- **Trouvé en chemin.** Une ligne droite de lumière au milieu du ciel au couchant : le dernier demi-pas vers le Soleil était oublié en sortant d'un petit volume. Le défaut existait avant.
+- **Mes erreurs.** Un saut d'une nappe enjambait l'autre : jusqu'à 18 % de lumière perdue, vu par l'essai du raccord. Une nappe d'épaisseur nulle au ras de la mer rendait des points indéfinis, vus à l'œil et non par les essais : leurs cartes réduites n'ont pas de tels bords.
+- **Essais.** `deux_nappes_restent_dans_les_bornes` échoue sans l'élargissement des bornes. `les_bords_de_nappes_restent_definis` compte 2 593 points fautifs avec le défaut, zéro sans. Lui et `les_sauts_ne_ratent_aucun_nuage` lisent maintenant les vraies cartes fines. `le_ciel_tient_du_sol_a_l_orbite` refuse une image noire.
+- **Essayé et écarté.** Pencher les colonnes avec le vent : presque rien ne change. Effacer la pente : la moitié du ciel couvert disparaît. Couper net au milieu : des bords carrés et des orages en miettes.
+- **Limites.** Le ciel à deux nappes serrées coûte 6 ms de plus sur M1 Max. Mac mini pas mesuré : cette vue y dépasse sans doute 33,3 ms, et les dépassait sans doute déjà. En finesse basse, celle des essais, des trous régulièrement espacés se voient dans les nappes ; ils existaient avant.
+
 ## 2026-12-31 · J03 · Clair de Lune éclipsé, essais près du sol partout, registre des preuves
 
 - **Défaut trouvé.** Pendant une éclipse totale, la Lune était rouge dans le ciel mais n'éclairait plus rien : sol et nuages de la Terre à zéro. Le calcul ne gardait que la lumière directe du Soleil, prise au centre de la Lune.

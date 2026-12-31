@@ -120,7 +120,10 @@ fn eclairer_pres(@builtin(global_invocation_id) id0: vec3u) {
             break;
         }
         if any(abs(v.xy - 0.5) > vec2f(0.49)) {
-            // Au-delà du volume, le grand cache prend la suite.
+            // La fin du trajet dans le volume compte aussi : l'oublier faisait un cran de lumière droit à travers le ciel, là où
+            // le nombre de pas change. Au-delà, le grand cache prend la suite.
+            let bout = place_pres(ici, q + u * (0.245 * s * m));
+            tau += 0.49 * s * DENSE * textureSampleLevel(lu, lisse, clamp(bout.xyz, vec3f(0.0), vec3f(1.0)), max(log2(0.5 * s / case_ici), 0.0)).r;
             let loin = place_lueur(milieu_ici);
             if loin.w > 0.5 {
                 tau += tau_lueur(textureSampleLevel(lueur, lisse, loin.xyz, 0.0).r);

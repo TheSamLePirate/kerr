@@ -37,3 +37,5 @@ struct Formes {
 @group(1) @binding(24) var<uniform> formes: Formes;
 // Matière du sol sous la mesure : formes mêlées de quatre tailles. `bruit.rs`.
 @group(1) @binding(25) var bruit: texture_3d<f32>;
+// Plus bas et plus haut sommet des nuages autour de chaque point. `bornes.rs`.
+@group(1) @binding(26) var nappes: texture_cube<f32>;

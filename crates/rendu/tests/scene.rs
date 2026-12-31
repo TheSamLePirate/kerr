@@ -144,6 +144,36 @@ impl Banc {
         self.p.fiche().logiciel || std::env::var_os("KERR_LENT").is_some()
     }
 
+    /// Charge les cartes de nuages en pleine finesse, et rend la scène d'avant.
+    fn nuages_fins(&mut self) -> SceneGpu {
+        let mut prets = self.prets.clone();
+        let taches: Vec<_> = taches(&self.scene)
+            .into_iter()
+            .filter(|t| t.fichier.contains("nuages/"))
+            .collect();
+        assert_eq!(taches.len(), 12);
+        std::thread::scope(|s| {
+            let fils: Vec<_> = taches
+                .iter()
+                .map(|t| s.spawn(|| t.preparer(&lire(&t.fichier).unwrap(), Finesse::Haute).unwrap()))
+                .collect();
+            for (t, f) in taches.iter().zip(fils) {
+                prets.insert(t.fichier.clone(), Arc::new(f.join().unwrap()));
+            }
+        });
+        let fine = self
+            .moteur
+            .atelier()
+            .charger(
+                &self.p,
+                &self.scene,
+                &|f| prets.get(f).cloned(),
+                &Archives::default(),
+            )
+            .unwrap();
+        std::mem::replace(&mut self.gpu, fine)
+    }
+
     /// Pas d'un volume calculé de référence. Quatre cents bloquent un rendu logiciel au point d'expirer.
     fn dense(&self) -> u32 {
         if self.lent() { 90 } else { 400 }
@@ -514,8 +544,8 @@ fn un_corps_lointain_garde_son_flux() {
                 };
                 let reduit = e * v.vers.scalaire(v.vers) / loi;
                 let r = *reference.get_or_insert(reduit);
-                // Le disque montre la face du moment, le point la moyenne d'un jour : jusqu'à 18 % de moins pour la Terre,
-                // voir l'essai de l'éclat moyen. Entre points, l'écart reste petit.
+                // Le disque montre la face du moment, le point la moyenne d'un jour : jusqu'à 18 % de moins pour la Terre
+                // selon l'essai de l'éclat moyen, soit 1,22, plus 5 % de marge. Entre points, l'écart reste petit.
                 let large = if i == 0 { 1.28 } else { 1.13 };
                 if !(0.87..large).contains(&(reduit / r)) {
                     fautes.push(format!(
@@ -619,6 +649,26 @@ fn aucune_vue_ne_casse_l_image() {
             "vue {i} : {facteur} {mesure}"
         );
     }
+}
+
+/// Au bord de deux nappes de nuages, l'une au ras de la mer, une épaisseur nulle rendait des points indéfinis. Seules les
+/// cartes fines ont de tels bords.
+#[test]
+fn les_bords_de_nappes_restent_definis() {
+    let mut b = banc();
+    let grossiers = b.nuages_fins();
+    let combien = if b.lent() { 3 } else { 24 };
+    for i in 0..combien {
+        let mut p = point("terre", "terre", (60.0 + 15.0 * f64::from(i), -50.0), 6.7e6, 19.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(36.0);
+        // Neuf heures au soleil, partout.
+        let c = b.cliche(&p, date(2026, 10, 2, ((29 - i % 24) % 24) as u8, 0));
+        let l = b.rendre(&c).0;
+        let faux = l.iter().flatten().filter(|v| !(0.0..1.0e5).contains(*v)).count();
+        assert_eq!(faux, 0, "nappes, longitude {}", 60 + 15 * i);
+    }
+    b.gpu = grossiers;
 }
 
 /// Deux rendus du même cliché donnent la même image, au point près : une capture se compare.
@@ -1059,6 +1109,7 @@ fn carres(l: &[[f32; 3]]) -> Vec<f64> {
 #[test]
 fn les_sauts_ne_ratent_aucun_nuage() {
     let mut b = banc();
+    let grossiers = b.nuages_fins();
     let depart = b.moteur.effets;
     let oblique = |lon, lat, haut: f64| {
         let mut p = point("terre", "terre", (lon, lat), 6.75e6, 40.0);
@@ -1145,12 +1196,13 @@ fn les_sauts_ne_ratent_aucun_nuage() {
         let temoin = if i >= 3 {
             perdus > 2.0e-4
         } else {
-            faux.0 < 2.0 * ici.0
+            faux.1 < 2.0 * ici.1
         };
         if ici.0 > 0.015 || ici.1 > 0.12 || temoin {
             fautes.push((nom, ici, faux, perdus));
         }
     }
+    b.gpu = grossiers;
     assert!(fautes.is_empty(), "{fautes:?}");
 }
 
@@ -1297,6 +1349,8 @@ fn le_ciel_tient_du_sol_a_l_orbite() {
                     l.iter().flatten().all(|v| v.is_finite() && *v >= 0.0),
                     "{h} m, {haut}°"
                 );
+                // Une image noire se ressemble toujours.
+                assert!(moyenne(&l) > 0.0, "{h} m, {haut}° : image noire");
                 images.push(moyenne(&l));
             }
             let e = (images[1] / images[0] - 1.0).abs();

@@ -859,7 +859,7 @@ impl Moteur {
             &[
                 Uniforme, Uniforme, Image, Image, Image, Filtre, Filtre, Cube, Cube, Cube, Cube, Image,
                 Stockage, Pile, Pile, Pile, Volume, Filtre, Cube, Pile, Cube, Filtre, Cube, Volume, Uniforme,
-                Volume,
+                Volume, Cube,
             ],
         );
         let d_volume = disposition(p, "volume", points, &[Image, Image, Image, Volume, Uniforme]);
@@ -1911,10 +1911,27 @@ impl Atelier {
             let prets = noms.iter().map(|f| lire(f)).collect::<Result<Vec<_>, _>>()?;
             let mut t = Vec::new();
             for (f, p) in noms.iter().zip(&prets) {
-                let (Pret::Texture(x) | Pret::Nuages(x, _)) = &**p else {
+                let (Pret::Texture(x) | Pret::Nuages(x, ..)) = &**p else {
                     return Err(absent(f));
                 };
                 t.push(x);
+            }
+            envoyer(p, &t)
+        };
+        let nappes = |dossier: &str| {
+            let prets = faces(dossier)
+                .iter()
+                .map(|f| lire(f))
+                .collect::<Result<Vec<_>, _>>()?;
+            let t: Vec<_> = prets
+                .iter()
+                .filter_map(|p| match &**p {
+                    Pret::Nuages(_, _, Some(t)) => Some(t),
+                    _ => None,
+                })
+                .collect();
+            if t.len() < prets.len() {
+                return Err(absent(dossier));
             }
             envoyer(p, &t)
         };
@@ -1925,7 +1942,7 @@ impl Atelier {
                 .collect::<Result<Vec<_>, _>>()?;
             lus.iter()
                 .map(|p| match &**p {
-                    Pret::Nuages(_, e) => Ok(e.clone()),
+                    Pret::Nuages(_, e, _) => Ok(e.clone()),
                     _ => Err(absent(dossier)),
                 })
                 .collect::<Result<Vec<_>, _>>()
@@ -2055,6 +2072,7 @@ impl Atelier {
                     };
                     let sculptes = Ciel::new(p, f, grain);
                     let vue_bornes = noter(envoyer_bornes(p, &bornes));
+                    let nappes = noter(nappes(&forme)?);
                     let (carte, sommets, _) = relief(hauteurs)?;
                     let (carte, sommets) = (noter(carte), noter(sommets));
                     let g = groupe(
@@ -2087,6 +2105,7 @@ impl Atelier {
                             image(&sculptes.pave),
                             sculptes.seuils.as_entire_binding(),
                             image(&self.bruit),
+                            image(&nappes),
                         ],
                     );
                     terrain = Some(groupe(
