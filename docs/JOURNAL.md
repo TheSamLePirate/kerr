@@ -11,6 +11,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **La fabrique s'arrête et reprend** par lots de 480 tuiles, avec `KERR_MINUTES`, pour partager une machine.
 - **Vérifié** : huit vues regardées, de 250 km à 150 m, avec et sans nuages. Relief LiDAR au niveau 16 : 60 images absentes, dont 58 en mer. Les deux autres, au port, redemandées une fois : vides à l'IGN. Le niveau 15 y suffit.
 - **Mesures, Mac mini M1, descente jouée dans l'application, 1 920 × 1 080 à 66 %.** Images par seconde : 59,5 en orbite, 51,8 dans les nuages, 59,8 à l'arrivée, 53,8 en tournant au sol, 58,8 à la remontée.
+- **Rejouée sur M1 Max**, 3 024 × 1 890 à 66 %, le 21 juin à 9 h UTC : 71,6 en orbite, 64,1 dans les nuages, 103,1 à l'arrivée, 60,4 en tournant au sol, 52,8 à la remontée. Près du port, la photo est en gros carrés, sans doute le masquage de la base navale par l'IGN, à confirmer.
 - **Limites.** Pas de bâtiments en volume : la ville est une photo posée sur le relief, plate au ras des rues. Le contour de la mer garde un point tous les 305 m. Le relief n'a pas d'anneau. Le Mont-Blanc garde son bord droit au nord, jusqu'à ce que sa couleur soit refaite de la même façon.
 
 ## 2026-12-31 · J04 · Suites d'images et examen du mouvement, et ce qu'ils ont trouvé
