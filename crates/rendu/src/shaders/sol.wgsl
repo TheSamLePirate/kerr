@@ -49,8 +49,11 @@ fn lire_tuile_relief(p: PlaceTuile, uv: vec2f, couche: i32, echelle: f32, b: Bas
     }
     return vec4f(vec2f(dx, dy) * k, e.x * e.x * HORIZON_MAX, e.y);
 }
+// Une seule sortie, et la carte de base mesurée à un seul endroit : Direct3D traduisait mal la version à trois sorties, et le sol
+// proche était noir.
 fn relief_ici(l: Lieu, n: vec3f, b: Base, largeur: f32) -> ReliefIci {
-    let part = corps.fines[2].z * (1.0 - smoothstep(0.6, 1.0, largeur / maille()));
+    var o = ReliefIci(vec2f(0.0), -1.0, -1.0, maille());
+    var part = corps.fines[2].z * (1.0 - smoothstep(0.6, 1.0, largeur / maille()));
     if part > 0.0 {
         let p = placer(2u, l, n, largeur, corps.fines[2]);
         if p.presente {
@@ -58,13 +61,15 @@ fn relief_ici(l: Lieu, n: vec3f, b: Base, largeur: f32) -> ReliefIci {
             if p.part < 1.0 && p.couche.y >= 0 {
                 f = mix(lire_tuile_relief(p, p.b, p.couche.y, p.echelle.y, b, largeur), f, p.part);
             }
-            if part < 1.0 {
-                f = vec4f(mix(pente_mesuree(n, b, max(largeur, maille())), f.xy, part), f.zw);
-            }
-            return ReliefIci(f.xy, f.z, f.w, 0.5 * PI / TUILE_GRANDE / p.echelle.x);
+            o = ReliefIci(f.xy, f.z, f.w, 0.5 * PI / TUILE_GRANDE / p.echelle.x);
+        } else {
+            part = 0.0;
         }
     }
-    return ReliefIci(pente_mesuree(n, b, max(largeur, maille())), -1.0, -1.0, maille());
+    if part < 1.0 {
+        o.pente = mix(pente_de_base(n, b, max(largeur, maille())), o.pente, part);
+    }
+    return o;
 }
 
 // Matière sous la mesure : grain, mottes, éboulis. Inventée, et tenue à sa place : le même caillou au même endroit au retour.

@@ -438,15 +438,12 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let p = r.q + r.d * c.fin;
         var dessus: Trajet;
         var dessous = Trajet(vec3f(0.0), vec3f(1.0));
-        var ombre = 1.0;
+        // Celle de la passe réduite, toujours : la chercher ici aussi faisait un programme que le rendu logiciel de Windows ne
+        // finissait pas de traduire.
+        let ombre = doux(dessus_demi, place.xy).a;
         // Près du bord, tout change d'un point à l'autre : le calcul s'y refait en entier.
         let loin_du_bord = 1.0 - sqrt(r.b2) > 12.0 * point_a(r, 0.0);
         let demi = TRAJETS && c.sol >= 1.0 && loin_du_bord && dot(corps.o.xyz, corps.o.xyz) >= sommet * sommet && aerien.cote.w <= 0.0 && aerien.cote.w >= -1.0;
-        if !TRAJETS || (c.sol >= 1.0 && loin_du_bord) {
-            ombre = doux(dessus_demi, place.xy).a;
-        } else {
-            ombre = ombre_au_sol(r, c.fin, true);
-        }
         if demi {
             let a = doux(dessus_demi, place.xy);
             dessus = Trajet(a.rgb / exposition.facteur, montee(r.q + r.d * ici, r.d));

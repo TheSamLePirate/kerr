@@ -75,6 +75,13 @@ fn pente_mesuree(n: vec3f, b: Base, pas: f32) -> vec2f {
     return vec2f(x, y) / (2.0 * pas);
 }
 
+// La même sur la carte de base seule : à sa finesse ou plus large, aucune tuile n'y ajoute rien.
+fn pente_de_base(n: vec3f, b: Base, pas: f32) -> vec2f {
+    let x = hauteur_de_base(normalize(n + b.est * pas), pas) - hauteur_de_base(normalize(n - b.est * pas), pas);
+    let y = hauteur_de_base(normalize(n + b.nord * pas), pas) - hauteur_de_base(normalize(n - b.nord * pas), pas);
+    return vec2f(x, y) / (2.0 * pas);
+}
+
 // Hauteur [rayons] au-delà de laquelle le rayon n'a plus rien à rencontrer. `bornes` : plus bas et plus haut sol du corps.
 // Au Soleil bas, un point de mer n'a pas à chercher l'Everest : seul compte ce qui se dresse assez près pour le gêner.
 fn plafond_local(p: vec3f, u: vec3f, bornes: vec2f) -> f32 {

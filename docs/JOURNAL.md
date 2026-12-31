@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Sous Windows, le sol proche était noir
+
+- **Défaut.** Près du sol, le rendu logiciel de Windows (WARP) dessinait un ciel juste et un sol entièrement noir. Le Mac n'en montrait rien. Six machines hébergées, un réglage éteint à la fois, puis chaque valeur écrite une à une : les entrées de `relief_ici` étaient justes, sa sortie n'était pas un nombre. La même formule écrite de cinq autres façons donnait cinq nombres faux.
+- **Correction.** `relief_ici` n'a plus qu'une sortie, et la carte de base s'y mesure à un seul endroit (`pente_de_base`, sans chercher de tuile là où aucune n'ajoute rien). La recherche du niveau présent a un nombre de pas borné. Sur Mac, les valeurs contrôlées sont les mêmes au dernier chiffre ; sous Windows, elles s'en écartent de 2 % au plus. Quel passage le traducteur de Direct3D comprenait mal reste inconnu : c'est la réécriture entière qui a réglé le défaut.
+- **Première image qui ne finissait pas.** Mon entrée précédente disait la recherche d'ombre des nuages réduite à un seul appel : cela ne suffisait pas. La passe pleine n'en contient plus du tout et lit l'ombre de la passe réduite. L'ombre des nuages est un peu plus douce tout au bord de la Terre : `eclipse.png` refaite, 0,502 % des points au-delà de huit niveaux pour 0,5 permis, comparée à l'œil.
+- **Débordement.** `Regard::sous` décalait un rang de tuile de seize bits sur seize. Les essais de Windows l'ont arrêté, le calcul se fait en 32 bits.
+- **Mesure, Mac mini M1, 1 920 × 1 080, GPU, au plus court (médiane), deux passages.** Vallée 31,2 ms (31,6 à 32,0), orbite 24,3 à 24,9 (25,5), avion 31,3 à 31,7 (33,8 à 34,1). L'avion dépasse encore 33,3 ms en médiane.
+- **Limite.** WARP atteste un résultat, pas une vitesse. Aucune carte graphique de Windows n'a dessiné ce sol.
+
 ## 2026-12-31 · J03 · Ombres du relief à leur longueur, sol sous la mer, Windows
 
 - **Ombres trop courtes.** Aucun essai ne chargeait de tuile de relief sur le GPU, la contre-revue l'a relevé. Le premier (`l_ombre_d_un_relief_a_sa_longueur`, un mur de 500 m) a trouvé deux défauts. La recherche de l'horizon avançait de 39 % à chaque pas et enjambait une crête étroite : 590 m d'ombre pour 864 attendus, 834 maintenant qu'elle s'affine autour de la crête. Et aucune ombre du relief n'existait au-dessus de 37° de Soleil : l'horizon cuit va maintenant jusqu'à 86°.

@@ -139,7 +139,7 @@ fn placer(rang: u32, l: Lieu, d: vec3f, largeur: f32, reglage: vec4f) -> PlaceTu
         // Rien d'aussi fin ici. Les niveaux présents se suivent depuis le plus large : on coupe en deux.
         var bas = premier - 1;
         var haut = voulu;
-        while haut - bas > 1 {
+        for (var k = 0; k < 5 && haut - bas > 1; k++) {
             let m = (bas + haut) / 2;
             let e = chercher(rang, l.face, ranger(l, u32(m)).tuile, u32(m));
             if e != 0u {

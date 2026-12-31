@@ -159,8 +159,11 @@ impl Regard {
     /// Vrai si la tuile est sous la caméra : son sol l'arrête, même quand elle regarde ailleurs.
     pub fn sous(&self, c: Cle) -> bool {
         let ici = case(SousCamera::new(self.camera, self.rayons).verticale);
+        // En 32 bits : la tuile qui couvre toute une face est seize niveaux plus haut, plus que les 16 bits d'un rang.
         let k = ici.niveau - c.niveau;
-        (c.face, c.ligne, c.colonne) == (ici.face, ici.ligne >> k, ici.colonne >> k)
+        let la_haut = |rang: u16| u32::from(rang) >> k;
+        (c.face, u32::from(c.ligne), u32::from(c.colonne))
+            == (ici.face, la_haut(ici.ligne), la_haut(ici.colonne))
     }
 
     /// Coins et milieu d'une tuile, vus de la caméra.
