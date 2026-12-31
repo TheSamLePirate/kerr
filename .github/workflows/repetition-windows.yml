@@ -28,15 +28,19 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           Set-Location scripts\outils
+          # Empreinte du fichier que `sh outils/reference.sh /usr/bin/true ref1` écrit sur Mac. L'awk de Git Bash arrondit
+          # autrement : sa version n'est montrée que pour information.
+          $attendu = '42EDB5A68B0E65455C305382A91B4862C685BB8E96D58B238367B2633C6C3816'
           & 'C:\Program Files\Git\bin\bash.exe' -c 'sh reference.sh /usr/bin/true ref1 > /dev/null 2>&1; ls -l ref1/parcours.txt'
-          $attendu = (Get-FileHash ref1\parcours.txt).Hash
           $o = [IO.File]::ReadAllText("$PWD\windows\outils.ps1")
           [IO.File]::WriteAllText("$env:TEMP\outils.ps1", $o, (New-Object Text.UTF8Encoding $true))
           . "$env:TEMP\outils.ps1"
           [IO.File]::WriteAllText('C:\essai\parcours-traduit.txt', (Parcours-Reference 'ref1'), $sansBom)
           $lu = (Get-FileHash C:\essai\parcours-traduit.txt).Hash
           "$attendu`n$lu"
+          & 'C:\Program Files\Git\bin\bash.exe' -c 'diff ref1/parcours.txt /c/essai/parcours-traduit.txt | head -8'
           if ($lu -ne $attendu) { exit 1 }
+          exit 0
       - name: Séance
         shell: powershell
         env:
