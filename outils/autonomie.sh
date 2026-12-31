@@ -16,6 +16,12 @@ echec=0
 dire() { if [ "$1" = 0 ]; then echo "✓ $2"; else echo "✗ $2"; echec=1; fi; }
 
 cargo build -q --release --locked -p kerr
+cargo build -q --locked -p kerr-controle
+# Une fois construit, attendre son tour pour ouvrir la fenêtre. Le script reprend alors du début.
+if [ -z "${KERR_LAB_RUN:-}" ] && [ -x "$HOME/.kerr-lab/bin/file-labo" ]; then
+  rm -rf "$t"
+  exec sh "$depot/outils/file.sh" "autonomie" 20 -- sh "$depot/outils/autonomie.sh" "$@"
+fi
 cargo run -q --locked -p kerr-controle -- paquet "$scenes" target/release/kerr "$t/paquet"
 
 # 1. Le programme : bibliothèques du système seulement, aucun appel de réseau.

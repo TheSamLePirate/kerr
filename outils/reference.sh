@@ -3,6 +3,9 @@
 #   sh outils/reference.sh <programme kerr> <dossier de sortie> [images d'avance, 1 ou 2]
 # À lancer sur une machine calme, écran allumé. Ne construit rien. La fenêtre doit rester devant.
 set -eu
+if [ -z "${KERR_LAB_RUN:-}" ] && [ -x "$HOME/.kerr-lab/bin/file-labo" ]; then
+  exec sh "$(dirname "$0")/file.sh" "mesure de référence" 5 --calm -- sh "$0" "$@"
+fi
 programme=$1
 sortie=$2
 avance=${3:-2}

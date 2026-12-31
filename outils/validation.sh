@@ -2,6 +2,9 @@
 # Validation à l'œil : la Terre puis la Lune, chaque effet éteint puis rallumé. 52 s, dans la vraie fenêtre.
 #   sh outils/validation.sh <programme kerr> <dossier de sortie> [taille]
 set -eu
+if [ -z "${KERR_LAB_RUN:-}" ] && [ -x "$HOME/.kerr-lab/bin/file-labo" ]; then
+  exec sh "$(dirname "$0")/file.sh" "scène de validation" 3 -- sh "$0" "$@"
+fi
 programme=$1
 sortie=$2
 taille=${3:-1920x1080}

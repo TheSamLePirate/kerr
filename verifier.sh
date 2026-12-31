@@ -13,7 +13,12 @@ lancer() {
 }
 
 lancer format cargo fmt --all --check
-lancer essais cargo test -q --locked --workspace
+# Les essais du moteur dessinent : ils attendent leur tour dans la file du labo, une fois construits.
+dessiner() {
+  cargo test -q --locked -p kerr-rendu --no-run "$@" && sh outils/file.sh "essais du moteur" 5 -- cargo test -q --locked -p kerr-rendu "$@"
+}
+lancer essais cargo test -q --locked --workspace --exclude kerr-rendu
+lancer essais-moteur dessiner
 lancer clippy cargo clippy -q --locked --workspace --all-targets --target-dir target/clippy -- -D warnings
 # Ce que la CI Linux compile : du code propre à un système s'y voit autrement.
 if [ -d "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu" ]; then
@@ -22,9 +27,11 @@ fi
 # Construit à part : `cargo test` remplace le même exécutable pendant qu'il sert.
 cargo build -q --locked -p kerr-controle --target-dir target/controle || exit 1
 lancer frontieres target/controle/debug/kerr-controle frontieres
+lancer file target/controle/debug/kerr-controle file
 lancer origines target/controle/debug/kerr-controle origines
 if [ "${1:-}" = tout ]; then
-  lancer essais-x86_64 cargo test -q --locked --workspace --target x86_64-apple-darwin --target-dir target/x86
+  lancer essais-x86_64 cargo test -q --locked --workspace --exclude kerr-rendu --target x86_64-apple-darwin --target-dir target/x86
+  lancer moteur-x86_64 dessiner --target x86_64-apple-darwin --target-dir target/x86
   lancer construction-windows cargo build -q --locked --workspace --target x86_64-pc-windows-gnu --target-dir target/win
 fi
 if [ -d ../black-hole-gpu ]; then

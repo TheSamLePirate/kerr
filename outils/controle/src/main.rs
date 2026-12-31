@@ -4,10 +4,12 @@
 //!     kerr-controle verifier [--jeu <dépôt>]      registre cohérent, et conforme au jeu gelé
 //!     kerr-controle sortie-j00                    échoue tant qu'une entrée n'a pas de décision approuvée
 //!     kerr-controle frontieres                    dépendances entre paquets autorisées
+//!     kerr-controle file                          tout script qui dessine passe par la file du labo
 //!     kerr-controle origines                      provenance de chaque fichier de contenu/
 //!     kerr-controle licences <cible>              avis des bibliothèques liées au programme
 //!     kerr-controle paquet <scène,scène…> <programme> <dossier neuf>     tout ce qu'il faut à ces scènes, rien d'autre
 
+mod file;
 mod frontieres;
 mod importer;
 mod jeu;
@@ -32,13 +34,14 @@ fn main() -> ExitCode {
         ["verifier", "--jeu", depot] => registre::verifier(racine, Some(Path::new(depot))),
         ["sortie-j00"] => registre::sortie_j00(racine),
         ["frontieres"] => frontieres::verifier(racine),
+        ["file"] => file::verifier(racine),
         ["origines"] => origines::verifier(racine),
         ["licences", cible] => licences::rassembler(racine, cible),
         ["paquet", scene, programme, dossier] => {
             paquet::faire(racine, scene, Path::new(programme), Path::new(dossier))
         }
         _ => Err(vec![
-            "usage : importer <plan> | verifier [--jeu <dépôt>] | sortie-j00 | frontieres | origines | paquet <scène> <programme> <dossier>".into(),
+            "usage : importer <plan> | verifier [--jeu <dépôt>] | sortie-j00 | frontieres | file | origines | paquet <scène> <programme> <dossier>".into(),
         ]),
     };
     match resultat {

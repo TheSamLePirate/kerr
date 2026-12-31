@@ -30,6 +30,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo run -q --locked -p kerr-controle -- frontieres
+      - run: cargo run -q --locked -p kerr-controle -- file
       - run: cargo run -q --locked -p kerr-controle -- origines
       - run: cargo run -q --locked -p kerr-controle -- verifier --jeu jeu
 
