@@ -2,6 +2,14 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Ombres au Soleil bas, et le plancher du Mac mini
+
+- **Mac mini M1, 1 920 × 1 080, image entière, mesuré par la session Terre sur `450c478`.** Vallée de Chamonix 31,4 ms, avion à 11 km 34,6, orbite à 220 km 25,2. Avant les deux derniers lots : 30,8, 45 et 37. Trente images par seconde demandent 33,3 ms : il en manque 1,3 en avion.
+- **Défaut, venu de ma réécriture des ombres du matin.** Au Soleil bas, le trajet sous les nuages est long et les 32 pas s'épuisaient : l'ombre se trouait. Il en a maintenant 160, sans temps de plus sur M1 Max. Preuve : `les_ombres_vont_au_bout_au_soleil_bas`, 25,6 % de points faux avec 32 pas, 0,02 % avec 160.
+- **Allégé.** L'ombre d'un sol caché par un nuage se réduit à une lecture. Les petits bourgeons ne se calculent plus là où ils ne peuvent rien ajouter. Un rayon s'arrête quand il ne reste que 6 % à voir, au lieu de 3. M1 Max, passe des corps en 1 920 × 1 080 : avion 18,3 → 17,4 ms, sol 14,7 → 14,5, orbite 9,0 → 8,9.
+- **Essayé et écarté.** Pas plus longs au loin : deux fois plus de points faux vus de 17 km.
+- **Limites.** Mac mini à remesurer avec ce lot.
+
 ## 2026-12-31 · J03 · Filets verticaux du cirrus : une cause écartée
 
 - Je croyais qu'ils venaient du bruit qui décale la lecture de la carte. Lissé à 0,5 puis à 1,2 km, le filet reste au même endroit. Rien n'est changé. Il faut chercher dans les colonnes mesurées (sommet, base, part de glace), avec le vent.

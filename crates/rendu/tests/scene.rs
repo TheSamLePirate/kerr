@@ -1179,6 +1179,38 @@ fn les_nuages_tiennent_en_mouvement() {
     assert!(fautes.is_empty(), "{fautes:?}");
 }
 
+/// Au Soleil bas, une ombre traverse des dizaines de kilomètres de nuages avant de toucher le sol. Un trajet coupé trop tôt
+/// y laissait des trous de lumière.
+#[test]
+fn les_ombres_vont_au_bout_au_soleil_bas() {
+    let mut b = banc();
+    if b.lent() {
+        return;
+    }
+    let depart = b.moteur.effets;
+    let mut p = point("terre", "terre", (31.2, -4.6), 6.3793e6, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(62.0);
+    let c = b.cliche(&p, date(2026, 6, 21, 14, 45));
+    let vite = b.rendre(&c).0;
+    b.moteur.effets.pas_nuages = b.dense();
+    let dense = b.rendre(&c).0;
+    b.moteur.effets.ombres_nuages = false;
+    let sans = b.rendre(&c).0;
+    b.moteur.effets = depart;
+    // Le sol est sombre : chaque point se compare à lui-même.
+    let faux = |a: &[[f32; 3]]| {
+        let combien = a
+            .iter()
+            .zip(&dense)
+            .filter(|(x, y)| (x[1] / y[1] - 1.0).abs() > 0.15);
+        combien.count() as f64 / dense.len() as f64
+    };
+    let (ici, sans) = (faux(&vite), faux(&sans));
+    println!("ombres au Soleil bas : {ici:.4} de points faux ; sans ombre {sans:.3}");
+    assert!(ici < 0.01 && sans > 0.1, "{ici}, {sans}");
+}
+
 /// Une trouée d'un point ou deux entre deux nuages, à l'horizon, garde la lumière du ciel. Ramener vers le voisinage la
 /// transparence sans la lumière en faisait un point noir.
 #[test]

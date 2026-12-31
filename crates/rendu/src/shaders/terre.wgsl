@@ -177,7 +177,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, ombre_lue: f32) -> vec3f {
         }
         var ombre = ombre_lue;
         if ombre < 0.0 || j > 0 {
-            ombre = ombre_nuages(p, u, mu, largeur);
+            ombre = ombre_nuages(p, u, mu, largeur, true);
         }
         let cache = select(1.0, eclipse(p), j == 0);
         let direct = l.eclairement.rgb * vers_source(1.0, mu, l.direction.w) * (ombre * cache);
@@ -312,7 +312,7 @@ fn nuager(@builtin(position) place: vec4f) -> Doux {
     let mu = dot(ns, u);
     if mu > -0.12 {
         let es = empreinte(r, fin, ns);
-        o.dessus.a = ombre_nuages(p, u, mu, sqrt(length(es.x) * length(es.y)));
+        o.dessus.a = ombre_nuages(p, u, mu, sqrt(length(es.x) * length(es.y)), o.volume.a > 0.02);
     }
     return o;
 }

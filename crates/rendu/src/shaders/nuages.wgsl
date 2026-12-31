@@ -269,7 +269,8 @@ fn finir(f: vec4f, q: vec3f, large: f32, garde: f32) -> vec3f {
         d += taille * bourgeons(q, large, 0.0, garde);
         d = min(d, taille * (2.6 * f.w + 0.16));
     }
-    if visible(0.68, large) && abs(d) < 0.32 * taille {
+    // Les petits bourgeons n'ajoutent jamais plus d'un quart de la taille.
+    if visible(0.68, large) && d > -0.25 * taille && d < 0.32 * taille {
         let f1 = grain_a(q, 0.68, large);
         var ride = 0.207 * cellule(f1) + 0.101 * (f1.r - 0.5);
         if visible(0.26, large) {
@@ -553,7 +554,7 @@ fn sortie_pres(h: f32, vertical: f32) -> f32 {
 }
 
 // Le rayon s'arrête quand il ne reste que cette part à voir.
-const RESTE = 0.03;
+const RESTE = 0.06;
 struct Volume {
     lumiere: vec3f,
     passe: f32,
@@ -929,7 +930,7 @@ fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volu
 }
 
 // Ombre d'un nuage proche, au détail de sa forme. y : 1 si les volumes proches suffisent.
-fn ombre_pres(p: vec3f, u: vec3f, mu: f32, largeur: f32) -> vec2f {
+fn ombre_pres(p: vec3f, u: vec3f, mu: f32, largeur: f32, vue: bool) -> vec2f {
     let m = corps.a.x;
     let bas = max(proches[0].nord.w - altitude(p), 0.0) * m / mu;
     let part = part_pres(p + u * bas) * proches[2].etat.x;
@@ -943,9 +944,14 @@ fn ombre_pres(p: vec3f, u: vec3f, mu: f32, largeur: f32) -> vec2f {
     if fond > 0.995 {
         return vec2f(1.0, part);
     }
+    if !vue {
+        return vec2f(fond, part);
+    }
     var s = bas;
     var couvert = 0.0;
-    for (var i = 0; i < 32 && s < haut && couvert < 1.0; i++) {
+    // Au Soleil bas, le trajet sous les nuages est long. Une image de contrôle va toujours au bout.
+    let pas_max = select(160, 2000, image.arriere.w > 20.0);
+    for (var i = 0; i < pas_max && s < haut && couvert < 1.0; i++) {
         let q = p + u * s;
         let lu = lire_forme(q);
         // Le Soleil a un disque : plus le nuage est haut, plus le bord de son ombre est doux. Et jamais plus net que l'image.
@@ -962,14 +968,15 @@ fn ombre_pres(p: vec3f, u: vec3f, mu: f32, largeur: f32) -> vec2f {
 }
 
 // Part de la lumière qui atteint le sol à travers les nuages, vers la source u.
-fn ombre_nuages(p: vec3f, u: vec3f, mu: f32, largeur: f32) -> f32 {
+// `vue` : faux si un nuage cache ce sol. Son ombre ne sert alors qu'à ses voisins, sans son bord exact.
+fn ombre_nuages(p: vec3f, u: vec3f, mu: f32, largeur: f32, vue: bool) -> f32 {
     if !effet(NUAGES) || !effet(OMBRES_NUAGES) {
         return 1.0;
     }
     // Tout près, le rayon vers la source traverse les formes elles-mêmes.
     var pres = vec2f(1.0, 0.0);
     if mu > 0.02 && largeur < 1.0e-4 {
-        pres = ombre_pres(p, u, mu, largeur);
+        pres = ombre_pres(p, u, mu, largeur, vue);
         if pres.y >= 1.0 {
             return pres.x;
         }
