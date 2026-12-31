@@ -1,0 +1,14 @@
+# Départ tout prêt : un lieu à regarder de près.
+format = 1
+base = "terre-lune"
+titre = "Lune, Tycho"
+date = 2027-01-17T01:00:00Z
+
+[vue]
+ancre = "kerr:lune"
+cible = "kerr:lune"
+solidaire = true
+longitude = 348.64
+latitude = -43.31
+distance = 2037400.0
+champ = 35.0

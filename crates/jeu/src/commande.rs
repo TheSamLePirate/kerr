@@ -2,6 +2,7 @@
 
 use kerr_mesures::identite::Nom;
 use kerr_mesures::temps::DateUtc;
+use kerr_vue::elan::Elan;
 use kerr_vue::pilote::Geste;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +29,8 @@ pub enum Commande {
     /// Écart d'exposition, en diaphragmes.
     Exposer(f64),
     Geste(Geste),
+    /// Ce qui est tenu enfoncé, jusqu'à la prochaine commande de ce genre.
+    Tenir(Elan),
     /// Revenir à la date et au point de vue de la scène.
     Depart,
 }
@@ -61,6 +64,32 @@ pub fn lire_date(t: &str) -> Option<DateUtc> {
     };
     let o = |v: i32| u8::try_from(v).ok();
     DateUtc::new(a, o(m)?, o(j)?, o(h)?, o(min)?, o(s)?).ok()
+}
+
+/// Mots de « tenir » : « tenir avant droite vite ». Aucun mot : tout est relâché.
+fn lire_elan(mots: &[&str]) -> Option<Elan> {
+    let mut e = Elan::default();
+    for m in mots {
+        let (axe, sens) = match *m {
+            "avant" => (&mut e.deplacement[0], 1.0),
+            "arriere" => (&mut e.deplacement[0], -1.0),
+            "droite" => (&mut e.deplacement[1], 1.0),
+            "gauche" => (&mut e.deplacement[1], -1.0),
+            "monter" => (&mut e.deplacement[2], 1.0),
+            "descendre" => (&mut e.deplacement[2], -1.0),
+            "regard-droite" => (&mut e.rotation[0], 1.0),
+            "regard-gauche" => (&mut e.rotation[0], -1.0),
+            "regard-haut" => (&mut e.rotation[1], 1.0),
+            "regard-bas" => (&mut e.rotation[1], -1.0),
+            "vite" => {
+                e.vite = true;
+                continue;
+            }
+            _ => return None,
+        };
+        *axe += sens;
+    }
+    Some(e)
 }
 
 impl Commande {
@@ -117,6 +146,7 @@ impl Commande {
                 loupe: reel()?,
                 ..Geste::default()
             })),
+            "tenir" => Some(Self::Tenir(lire_elan(&reste)?)),
             "depart" => seul(Self::Depart),
             _ => None,
         }

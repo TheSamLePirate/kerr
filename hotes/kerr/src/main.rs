@@ -19,6 +19,7 @@ mod endurance;
 mod interface;
 #[cfg(any(target_os = "macos", windows))]
 mod lancement;
+mod mains;
 #[cfg(any(target_os = "macos", windows))]
 mod mesures;
 #[cfg(any(target_os = "macos", windows))]

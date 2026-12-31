@@ -319,6 +319,10 @@ impl Partie {
                 self.pilote.geste(&self.systeme, g);
                 Ok(())
             }
+            Commande::Tenir(e) => {
+                self.pilote.tenir(e);
+                Ok(())
+            }
             Commande::Depart => {
                 let t = self.scene.date.vers_tai().map_err(|_| RefusPartie::Valeur)?.0;
                 self.changer_date(t)?;
@@ -361,6 +365,11 @@ impl Partie {
         let t = self.date();
         let camera = self.pilote.camera(&self.systeme, t, dt)?;
         Cliche::prendre(&self.systeme, &camera, self.pilote.correction(), t)
+    }
+
+    /// Hauteur au-dessus du sol [m], si ce sol est connu.
+    pub fn hauteur(&self) -> Option<f64> {
+        self.pilote.sol().map(|s| self.pilote.montre().distance.0 - s)
     }
 
     /// Rang, dans un cliché, du corps auquel la caméra est attachée.

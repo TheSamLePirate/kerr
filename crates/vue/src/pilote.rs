@@ -4,13 +4,15 @@
 //! passage garde la destination.
 
 use kerr_mesures::angle::Radians;
+use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
 use kerr_mesures::math::{FRAC_PI_2, PI, acos, cos, exp, ln, racine, sin};
 use kerr_mesures::repere::{Matrice3, Position, Vec3, Vitesse};
 use kerr_mesures::temps::{Duree, Instant, Tai};
 use kerr_monde::systeme::Systeme;
 
-use crate::point::{Camera, ErreurVue, LATITUDE_MAX, Point, angles, centrer, direction, rang};
+use crate::elan::{self, Allure, Elan, PAS};
+use crate::point::{Camera, ErreurVue, HAUT_MAX, LATITUDE_MAX, Point, angles, centrer, direction, rang};
 
 /// Constante de temps des gestes [s] : l'image suit la main sans à-coup ni retard sensible.
 const SUIVI: f64 = 0.06;
@@ -26,6 +28,17 @@ pub const DEBOUT: f64 = 1.7;
 /// Altitudes, en rayons, entre lesquelles le regard passe de l'image à l'horizon. Terre : de 1 300 à 190 km.
 const LOIN: f64 = 0.2;
 const PRES: f64 = 0.03;
+
+/// Hauteurs [m] entre lesquelles on passe de la marche au vol.
+const MARCHE: f64 = 3.0;
+const VOL: f64 = 12.0;
+/// Part de la hauteur choisie que le relief laisse toujours sous la caméra.
+const RELIEF: f64 = 0.5;
+/// Temps mis à suivre le relief [s].
+const SOUPLESSE: f64 = 0.2;
+/// Pas de calcul d'un déplacement, et plus grand angle fait en un pas [rad].
+const PAS_PAR_SECONDE: f64 = 120.0;
+const PAS_MAX: f64 = 0.2;
 
 /// Geste continu du joueur, dans l'unité de l'image : 1 vaut la hauteur de la fenêtre.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -64,6 +77,11 @@ pub struct Pilote {
     pose: Option<Pose>,
     /// Distance du centre au sol sous la caméra [m], une fois ce sol connu.
     sol: Option<f64>,
+    /// Ce que le joueur tient enfoncé, et l'allure atteinte.
+    elan: Elan,
+    allure: Allure,
+    /// Hauteur choisie au départ du mouvement [m] : le relief qui monte ne la réduit pas de plus de moitié.
+    tenue: Option<f64>,
 }
 
 impl Pilote {
@@ -76,6 +94,9 @@ impl Pilote {
             passage: None,
             pose: None,
             sol: None,
+            elan: Elan::default(),
+            allure: Allure::default(),
+            tenue: None,
         }
     }
 
@@ -94,6 +115,9 @@ impl Pilote {
             passage: None,
             pose: None,
             sol,
+            elan: Elan::default(),
+            allure: Allure::default(),
+            tenue: None,
         }
     }
 
@@ -147,11 +171,7 @@ impl Pilote {
         // Le sol suit la main : le même geste tourne moins quand on est près, ou à la loupe.
         let angle = (p.champ.0 * altitude / rayon.max(1.0)).min(PI);
         // De loin, le regard s'écarte dans l'image. Près du sol, il tourne autour de la verticale : l'horizon reste droit.
-        let pres = if p.cible == p.ancre {
-            1.0 - lisse((altitude / rayon.max(1.0) - PRES) / (LOIN - PRES))
-        } else {
-            0.0
-        };
+        let pres = pres(p, altitude, rayon);
         // Vers la droite et vers le haut de l'image, puis vers l'est et vers le nord.
         let (x, y) = (-g.orbite.0 * angle, g.orbite.1 * angle);
         let (c, s) = if p.cible == p.ancre {
@@ -166,14 +186,131 @@ impl Pilote {
         p.distance = Metres(pied + altitude * exp(-0.18 * g.approche));
         p.ecart.0.0 += g.regard.0 * p.champ.0 * (1.0 - pres);
         p.cap.0 += g.regard.0 * p.champ.0 * pres;
-        p.ecart.1.0 += g.regard.1 * p.champ.0;
-        if pres > 0.0 {
-            let limite = FRAC_PI_2 * (1.0 - pres);
-            p.ecart.1.0 = p.ecart.1.0.max(-limite);
-            p.redresser(limite);
-        }
+        // Baisser les yeux s'arrête un quart de tour sous le corps. Une image déjà plus renversée le reste.
+        let (bas, haut) = (p.ecart.1.0.min(-FRAC_PI_2), p.ecart.1.0.max(HAUT_MAX));
+        p.ecart.1.0 = (p.ecart.1.0 + g.regard.1 * p.champ.0).clamp(bas, haut);
+        dresser(p, pres);
         p.champ.0 *= exp(-0.12 * g.loupe);
         p.borner_sur(systeme, &avant, plancher);
+    }
+
+    /// Ce que le joueur tient enfoncé, jusqu'au prochain appel.
+    pub fn tenir(&mut self, elan: Elan) {
+        self.elan = elan;
+    }
+
+    /// Avance la destination de ce que les touches tenues ont demandé pendant `dt` secondes.
+    fn mouvoir(&mut self, systeme: &Systeme, t: Instant<Tai>, dt: f64) -> Result<(), ErreurVue> {
+        // Un passage conduit seul. L'élan d'avant ne détourne pas la vue d'arrivée, une touche encore tenue repart après.
+        if self.passage.is_some() {
+            self.allure = Allure::default();
+        }
+        if self.passage.is_some() || (self.elan == Elan::default() && self.allure.nulle()) {
+            self.tenue = None;
+            return Ok(());
+        }
+        // Un pas trop long prendrait un virage à angle droit.
+        let n = (dt * PAS_PAR_SECONDE).ceil().max(1.0);
+        for _ in 0..n as u32 {
+            let (deplacement, regard) = self.allure.avancer(&self.elan, dt / n);
+            if regard != [0.0; 2] {
+                self.geste(
+                    systeme,
+                    Geste {
+                        regard: (regard[0], regard[1]),
+                        ..Geste::default()
+                    },
+                );
+            }
+            if deplacement != [0.0; 3] {
+                self.deplacer(systeme, t, deplacement, dt / n)?;
+            }
+        }
+        if self.allure.immobile() {
+            self.tenue = None;
+        }
+        Ok(())
+    }
+
+    /// Un pas : `part` est le chemin en parts de la hauteur, vers l'avant, la droite et le haut.
+    fn deplacer(
+        &mut self,
+        systeme: &Systeme,
+        t: Instant<Tai>,
+        part: [f64; 3],
+        dt: f64,
+    ) -> Result<(), ErreurVue> {
+        // Prendre les commandes libère le regard : il cesse de suivre un autre corps, sans que l'image bouge.
+        for d in [&mut self.destination, &mut self.montre] {
+            if d.cible != d.ancre {
+                attacher(d, systeme, t, d.ancre.clone())?;
+            }
+        }
+        let ici = rang(systeme, &self.destination.ancre)?;
+        let rayon = |i: usize| systeme.astres()[i].figure.demi_grand_axe().0;
+        // Le relief qui monte pousse la caméra avant qu'elle ne le touche. Un marcheur suit aussi le sol qui descend.
+        let pied = self
+            .sol
+            .unwrap_or(rayon(ici) + systeme.astres()[ici].altitude_min - DEBOUT);
+        let avant = (self.destination.distance.0 - pied).max(DEBOUT);
+        let tenue = *self.tenue.get_or_insert(avant);
+        let mut hauteur = avant;
+        if self.sol.is_some() {
+            let garde = avant.max(tenue * RELIEF);
+            let voulue = garde + (tenue - garde) * a_pied(tenue);
+            hauteur += (voulue - avant) * (1.0 - exp(-dt / SOUPLESSE));
+        }
+        // Le corps le plus proche règle l'allure.
+        let tdb = t.vers_tt().vers_tdb();
+        let position = self.destination.camera(systeme, t)?.position;
+        let mut hauteurs = vec![hauteur];
+        for (i, a) in systeme.astres().iter().enumerate().filter(|(i, _)| *i != ici) {
+            let centre = systeme.ephemeride().etat(a.corps, tdb)?.position;
+            hauteurs.push(((position - centre).v.norme() - rayon(i)).max(DEBOUT));
+        }
+        let echelle = elan::hauteur_douce(hauteurs.iter().copied()) + PAS;
+        let chemin = part.map(|p| p * echelle);
+
+        // La main et l'image avancent du même pas : le retard de l'une sur l'autre reste celui des gestes.
+        let ensemble = self.montre == self.destination;
+        let plancher = self.plancher();
+        let releve = hauteur - avant;
+        for d in [&mut self.destination, &mut self.montre] {
+            d.distance.0 += releve;
+            glisser(d, systeme, t, (pied, rayon(ici)), chemin)?;
+            let secours = d.clone();
+            d.borner_sur(systeme, &secours, plancher);
+        }
+        if ensemble {
+            self.montre = self.destination.clone();
+        }
+        let apres = (self.destination.distance.0 - pied).max(DEBOUT);
+        self.tenue = Some((tenue * apres / hauteur).max(DEBOUT));
+        self.rejoindre_le_plus_proche(systeme, t, &hauteurs, ici)
+    }
+
+    /// Un autre corps est devenu nettement plus proche : la caméra s'y attache, sans que l'image bouge.
+    fn rejoindre_le_plus_proche(
+        &mut self,
+        systeme: &Systeme,
+        t: Instant<Tai>,
+        hauteurs: &[f64],
+        ici: usize,
+    ) -> Result<(), ErreurVue> {
+        let autres = (0..systeme.astres().len()).filter(|i| *i != ici);
+        let Some((vers, _)) = autres
+            .zip(&hauteurs[1..])
+            .filter(|(_, h)| **h < 0.5 * hauteurs[0])
+            .min_by(|a, b| a.1.total_cmp(b.1))
+        else {
+            return Ok(());
+        };
+        let nom = &systeme.astres()[vers].nom;
+        attacher(&mut self.destination, systeme, t, nom.clone())?;
+        attacher(&mut self.montre, systeme, t, nom.clone())?;
+        self.sol = None;
+        self.tenue = None;
+        Ok(())
     }
 
     pub fn corriger_exposition(&mut self, systeme: &Systeme, diaphragmes: f64) {
@@ -194,6 +331,7 @@ impl Pilote {
         self.sol = self.sol.filter(|_| lieu(&point) == lieu(&avant));
         let plancher = self.plancher();
         point.borner_sur(systeme, &avant, plancher);
+        self.tenue = None;
         self.passage = self.pose.filter(|_| !coupe).map(|depart| Passage {
             depart,
             ecoule: 0.0,
@@ -237,6 +375,7 @@ impl Pilote {
     /// Avance l'image de `dt` et rend la caméra à montrer.
     pub fn camera(&mut self, systeme: &Systeme, t: Instant<Tai>, dt: Duree) -> Result<Camera, ErreurVue> {
         let dt = dt.en_secondes().clamp(0.0, 1.0);
+        self.mouvoir(systeme, t, dt)?;
         self.suivre(1.0 - exp(-dt / SUIVI));
         // Le relief monte sous une caméra qui avance : elle passe au-dessus, puis retrouve sa hauteur.
         if let Some(p) = self.plancher() {
@@ -303,9 +442,119 @@ impl Pilote {
         m.distance = Metres(m.distance.0 * exp(ln(d.distance.0 / m.distance.0) * k));
         m.champ.0 = m.champ.0 * exp(ln(d.champ.0 / m.champ.0) * k);
         m.ecart.0.0 = vers(m.ecart.0.0, d.ecart.0.0);
-        m.ecart.1.0 = vers(m.ecart.1.0, d.ecart.1.0);
+        // Au plus court : la tête en bas, monter le regard passe par la verticale du ciel.
+        m.ecart.1.0 += centrer(Radians(d.ecart.1.0 - m.ecart.1.0)).0 * k;
         m.cap = centrer(Radians(m.cap.0 + centrer(Radians(d.cap.0 - m.cap.0)).0 * k));
         m.correction = vers(m.correction, d.correction);
+    }
+}
+
+/// À 1, on marche : le regard ne fait ni monter ni descendre.
+fn a_pied(hauteur: f64) -> f64 {
+    1.0 - lisse((hauteur - MARCHE) / (VOL - MARCHE))
+}
+
+/// Déplace une vue de `chemin` mètres vers l'avant du regard, la droite et le haut. `pied` et `rayon` : distances du centre au
+/// sol et à l'équateur.
+fn glisser(
+    d: &mut Point,
+    systeme: &Systeme,
+    t: Instant<Tai>,
+    (pied, rayon): (f64, f64),
+    chemin: [f64; 3],
+) -> Result<(), ErreurVue> {
+    let repere = d.repere(systeme, t)?;
+    let axes = d.camera(systeme, t)?.axes.0;
+    let axes = [axes[0], axes[1], -axes[2]].map(|v| repere.appliquer(v));
+    let [droite, haut, avant] = axes;
+    let p = direction(d.longitude, d.latitude);
+    let hauteur = (d.distance.0 - pied).max(DEBOUT);
+    let pres = pres(d, hauteur, rayon);
+    // À pied, lever les yeux ne fait pas décoller. Les baisser fait descendre, jusqu'à la hauteur des yeux.
+    let devant = p.vectoriel(droite).unitaire().unwrap_or(avant);
+    let a_plat = if avant.scalaire(p) * chemin[0] > 0.0 {
+        a_pied(hauteur)
+    } else {
+        1.0 - ((hauteur - DEBOUT) / (MARCHE - DEBOUT)).clamp(0.0, 1.0)
+    };
+    let avant = (avant * (1.0 - a_plat) + devant * a_plat)
+        .unitaire()
+        .unwrap_or(devant);
+    let monter = (haut * (1.0 - pres) + p * pres).unitaire().unwrap_or(p);
+    let droit = avant * chemin[0];
+    let autour = droite * chemin[1] + monter * chemin[2];
+
+    // En proportion de la hauteur, comme la vitesse : le sol s'approche sans jamais être atteint d'un coup.
+    let vertical = (droit + autour).scalaire(p);
+    let h = (hauteur + PAS) * exp(vertical / (hauteur + PAS)) - PAS;
+    // Le long du sol : sur un grand cercle, sans tourner la tête.
+    let distance = pied + hauteur;
+    let plat = |v: Vec3| v - p * v.scalaire(p);
+    let long = plat(droit + autour);
+    let (mut q, mut tourne) = (p, axes);
+    if let Some(u) = long.unitaire() {
+        let angle = (long.norme() / distance).min(PAS_MAX);
+        let axe = p.vectoriel(u);
+        q = elan::tourner(p, axe, angle).unitaire().unwrap_or(p);
+        tourne = axes.map(|v| elan::tourner(v, axe, angle));
+    }
+    // Loin du sol, aller vers l'avant est une ligne droite : le regard garde sa direction parmi les étoiles.
+    if let Some(u) = plat(droit).unitaire().filter(|_| pres < 1.0) {
+        let angle = (plat(droit).norme() / distance).min(PAS_MAX) * (1.0 - pres);
+        tourne = tourne.map(|v| elan::tourner(v, p.vectoriel(u), -angle));
+    }
+    (d.longitude, d.latitude) = angles(q);
+    d.distance = Metres(pied + h.max(DEBOUT));
+    if d.cible == d.ancre {
+        orienter(d, q, tourne);
+        dresser(d, pres);
+    }
+    Ok(())
+}
+
+/// Exprime la même caméra autour de ce corps, qui devient aussi celui du regard. L'image ne bouge pas.
+fn attacher(d: &mut Point, systeme: &Systeme, t: Instant<Tai>, nom: Nom) -> Result<(), ErreurVue> {
+    let camera = d.camera(systeme, t)?;
+    let corps = systeme.astres()[rang(systeme, &nom)?].corps;
+    let centre = systeme.ephemeride().etat(corps, t.vers_tt().vers_tdb())?.position;
+    let meme = d.ancre == nom;
+    (d.ancre, d.cible) = (nom.clone(), nom);
+    let repere = d.repere(systeme, t)?;
+    let [droite, haut, arriere] = camera.axes.0;
+    let axes = [droite, haut, -arriere].map(|v| repere.appliquer(v));
+    if !meme {
+        let vers = repere.appliquer((camera.position - centre).v);
+        (d.longitude, d.latitude) = angles(vers.unitaire().unwrap_or(vers));
+        d.distance = Metres(vers.norme());
+    }
+    orienter(d, direction(d.longitude, d.latitude), axes);
+    let secours = d.clone();
+    // La place est déjà libre : seul le sol, une fois connu, relève la caméra.
+    d.borner_sur(systeme, &secours, Some(0.0));
+    Ok(())
+}
+
+/// Donne à une vue de son propre corps la droite, le haut et l'avant voulus.
+fn orienter(d: &mut Point, p: Vec3, axes: [Vec3; 3]) {
+    let (cap, x, y) = elan::orientation(p, axes);
+    (d.cap, d.ecart) = (Radians(cap), (Radians(x), Radians(y)));
+}
+
+/// Part de « près du sol » : à 1, le regard tourne autour de la verticale et l'horizon reste droit.
+fn pres(p: &Point, altitude: f64, rayon: f64) -> f64 {
+    if p.cible == p.ancre {
+        1.0 - lisse((altitude / rayon.max(1.0) - PRES) / (LOIN - PRES))
+    } else {
+        0.0
+    }
+}
+
+/// Redresse l'image à mesure qu'on approche du sol.
+fn dresser(p: &mut Point, pres: f64) {
+    if pres > 0.0 {
+        let limite = 1.0 - pres;
+        p.ecart.1.0 = p.ecart.1.0.clamp(-HAUT_MAX * limite, HAUT_MAX);
+        p.redresser(FRAC_PI_2 * limite);
     }
 }
 

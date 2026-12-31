@@ -1,0 +1,14 @@
+# Départ tout prêt : un lieu à regarder de près.
+format = 1
+base = "terre-lune"
+titre = "Toulon"
+date = 2026-06-21T09:00:00Z
+
+[vue]
+ancre = "kerr:terre"
+cible = "kerr:terre"
+solidaire = true
+longitude = 5.93
+latitude = 42.933
+distance = 6488200.0
+champ = 35.0

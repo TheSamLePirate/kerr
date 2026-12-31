@@ -319,6 +319,8 @@ fn commandes_ecrites() {
         "regard 0.1 0.2",
         "lieu 6.865 45.833",
         "loupe -1",
+        "tenir",
+        "tenir avant droite regard-haut vite",
         "depart",
     ] {
         assert!(Commande::lire(bon).is_some(), "{bon}");
@@ -342,6 +344,7 @@ fn commandes_ecrites() {
         "orbite inf 0",
         "depart vite",
         "voler",
+        "tenir avant partout",
     ] {
         assert!(Commande::lire(faux).is_none(), "{faux}");
     }
@@ -489,4 +492,27 @@ proptest! {
         prop_assert_eq!(p.point(), q.point());
         prop_assert_eq!(p.date(), q.date());
     }
+}
+
+/// Viser la Lune depuis une orbite haute, puis tenir la touche avant : on y arrive, et on s'y arrête. L'élan qui restait au
+/// moment de viser détournait le regard : la caméra passait à 30 000 km de la Lune et filait sans fin.
+#[test]
+fn tenir_avant_mene_a_la_lune_et_s_y_arrete() {
+    let mut p = commencer("terre-lune");
+    faire(
+        &mut p,
+        &["date 2026-06-21T09:00:00Z", "aller kerr:terre", "lieu 6.87 45.75"],
+    );
+    attendre(&mut p, 240);
+    faire(&mut p, &["tenir monter vite"]);
+    attendre(&mut p, 120);
+    faire(&mut p, &["tenir", "viser kerr:lune"]);
+    attendre(&mut p, 240);
+    faire(&mut p, &["tenir avant vite"]);
+    attendre(&mut p, 900);
+    let d = p.point();
+    assert!(
+        d.ancre.to_string() == "kerr:lune" && d.distance.0 < 1.8e6,
+        "{d:?}"
+    );
 }

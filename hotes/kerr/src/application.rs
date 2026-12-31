@@ -21,19 +21,23 @@ use kerr_rendu::texte::{Page, Plume};
 use kerr_services::stockage::{self, Source};
 use kerr_session::{Champ, IdSession, Refus};
 use kerr_vue::cliche::Cliche;
+use kerr_vue::elan::Elan;
 use kerr_vue::pilote::Geste;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
-use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
-use winit::window::{Fullscreen, Window, WindowId, WindowLevel};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId, WindowLevel};
 
 use crate::cadence::Cadence;
 use crate::chargement::{Avancement, Chargeur};
 use crate::endurance::Endurance;
 use crate::interface::{self, Bandeau, Contexte, chrono};
 use crate::lancement::Options;
+use crate::mains::Mains;
 use crate::mesures::{Image, Mesures};
 use crate::pertes::Pertes;
 
@@ -90,11 +94,16 @@ impl Gpu {
     }
 }
 
+/// Hauteur [m] sous laquelle glisser la souris tourne la tête : en haut, on tient le corps ; en bas, on est dedans.
+const PRES_DU_SOL: f64 = 5_000.0;
+
 struct Pointeur {
     place: PhysicalPosition<f64>,
     bouton: Option<MouseButton>,
     /// Chemin fait depuis l'appui : un clic ne bouge presque pas.
     chemin: f64,
+    /// Le geste en cours tourne la tête au lieu de tirer le corps.
+    regarde: bool,
 }
 
 struct Application {
@@ -120,6 +129,11 @@ struct Application {
     avant: Instant<Monotone>,
     pointeur: Pointeur,
     modificateurs: ModifiersState,
+    mains: Mains,
+    /// Souris prise : elle tourne le regard sans qu'on appuie.
+    souris_prise: bool,
+    /// Dernier élan transmis à la partie.
+    elan: Elan,
     contexte: Contexte,
     message_jusqu_a: Instant<Monotone>,
     rappel_jusqu_a: Instant<Monotone>,
@@ -186,8 +200,12 @@ pub fn executer(options: Options) -> Result<(), String> {
             place: PhysicalPosition::new(0.0, 0.0),
             bouton: None,
             chemin: 0.0,
+            regarde: false,
         },
         modificateurs: ModifiersState::empty(),
+        mains: Mains::default(),
+        souris_prise: false,
+        elan: Elan::default(),
         contexte: Contexte::default(),
         message_jusqu_a: zero,
         rappel_jusqu_a: zero + Duree::secondes(20),
@@ -391,6 +409,9 @@ impl Application {
         partie.nom().clone_into(&mut self.options.scene);
         self.partie = partie;
         self.coupe = true;
+        // La nouvelle partie ne sait rien des touches déjà enfoncées.
+        self.elan = Elan::default();
+        self.transmettre();
         // Après un chargement raté, il n'y a plus de scène : la même se redemande.
         let absente =
             self.contexte.chargement.is_none() && self.gpu.as_ref().is_some_and(|g| g.scene.is_none());
@@ -487,8 +508,73 @@ impl Application {
         }
     }
 
+    /// Touches de déplacement et de regard. Vrai : la touche a servi.
+    fn tenir(&mut self, e: &KeyEvent) -> bool {
+        let PhysicalKey::Code(c) = e.physical_key else {
+            return false;
+        };
+        let enfoncee = e.state == ElementState::Pressed;
+        let fleche = matches!(
+            c,
+            KeyCode::ArrowUp | KeyCode::ArrowDown | KeyCode::ArrowLeft | KeyCode::ArrowRight
+        );
+        // Une touche qui se relâche se relâche toujours. Enfoncée, elle peut servir à autre chose.
+        let ailleurs = self.contexte.saisie.is_some() || self.commande() || (fleche && self.reglages_ouverts);
+        if enfoncee && ailleurs {
+            return false;
+        }
+        self.mains.noter(c, enfoncee) && {
+            self.transmettre();
+            true
+        }
+    }
+
+    /// Cmd sur Mac, Ctrl ailleurs.
+    fn commande(&self) -> bool {
+        self.modificateurs.super_key() || self.modificateurs.control_key()
+    }
+
+    /// Donne à la partie ce que les mains tiennent, si cela a changé.
+    fn transmettre(&mut self) {
+        let e = self.mains.elan();
+        if e != self.elan {
+            self.elan = e;
+            self.commander(Commande::Tenir(e));
+        }
+    }
+
+    fn lacher(&mut self) {
+        self.mains.lacher();
+        self.transmettre();
+    }
+
+    /// Prend ou rend la souris. Prise, elle disparaît et tourne le regard.
+    fn prendre_souris(&mut self, prise: bool) {
+        let Some(g) = &self.gpu else { return };
+        if prise == self.souris_prise {
+            return;
+        }
+        if prise {
+            let f = &g.fenetre;
+            let r = f
+                .set_cursor_grab(CursorGrabMode::Locked)
+                .or_else(|_| f.set_cursor_grab(CursorGrabMode::Confined));
+            if let Err(e) = r {
+                return self.dire(format!("Souris non prise : {e}"));
+            }
+        } else {
+            let _ = g.fenetre.set_cursor_grab(CursorGrabMode::None);
+        }
+        g.fenetre.set_cursor_visible(!prise);
+        self.souris_prise = prise;
+        self.pointeur.bouton = None;
+        if prise {
+            self.dire("La souris tourne le regard. Tab ou Échap pour la rendre");
+        }
+    }
+
     fn touche(&mut self, boucle: &ActiveEventLoop, e: &KeyEvent) {
-        if e.state != ElementState::Pressed {
+        if self.tenir(e) || e.state != ElementState::Pressed {
             return;
         }
         if self.contexte.saisie.is_some() {
@@ -530,33 +616,23 @@ impl Application {
     }
 
     fn touche_ordinaire(&mut self, boucle: &ActiveEventLoop, e: &KeyEvent) {
-        let geste = |g: Geste| Commande::Geste(g);
-        let pas = 0.08;
-        let orbite = |x: f64, y: f64| {
-            geste(Geste {
-                orbite: (x, y),
-                ..Geste::default()
-            })
-        };
         let loupe = |l: f64| {
-            geste(Geste {
+            Commande::Geste(Geste {
                 loupe: l,
                 ..Geste::default()
             })
         };
-        match e.logical_key.as_ref() {
-            Key::Named(NamedKey::ArrowLeft) => return self.commander(orbite(pas, 0.0)),
-            Key::Named(NamedKey::ArrowRight) => return self.commander(orbite(-pas, 0.0)),
-            Key::Named(NamedKey::ArrowUp) => return self.commander(orbite(0.0, pas)),
-            Key::Named(NamedKey::ArrowDown) => return self.commander(orbite(0.0, -pas)),
-            Key::Character(c) => match c.to_lowercase().as_str() {
-                "x" => return self.commander(loupe(1.0)),
-                "w" => return self.commander(loupe(-1.0)),
+        match e.physical_key {
+            PhysicalKey::Code(KeyCode::KeyX) => return self.commander(loupe(1.0)),
+            PhysicalKey::Code(KeyCode::KeyZ) => return self.commander(loupe(-1.0)),
+            _ => {}
+        }
+        if let Key::Character(c) = e.logical_key.as_ref() {
+            match c {
                 "+" | "=" => return self.commander(Commande::Exposer(0.5)),
                 "-" | "6" => return self.commander(Commande::Exposer(-0.5)),
                 _ => {}
-            },
-            _ => {}
+            }
         }
         // Le reste ne se répète pas quand la touche reste enfoncée.
         if e.repeat {
@@ -565,8 +641,11 @@ impl Application {
         match e.logical_key.as_ref() {
             Key::Named(NamedKey::Space) => self.commander(Commande::BasculerPause),
             Key::Named(NamedKey::F11) => self.plein_ecran(),
+            Key::Named(NamedKey::Tab) => self.prendre_souris(!self.souris_prise),
             Key::Named(NamedKey::Escape) => {
-                if self.contexte.aide {
+                if self.souris_prise {
+                    self.prendre_souris(false);
+                } else if self.contexte.aide {
                     self.contexte.aide = false;
                 } else if self
                     .gpu
@@ -583,7 +662,8 @@ impl Application {
                 "l" => self.commander(Commande::Accelerer(true)),
                 "j" => self.commander(Commande::Accelerer(false)),
                 "k" => self.commander(Commande::Vitesse(1.0)),
-                "d" => {
+                "t" => {
+                    self.lacher();
                     let d = kerr_mesures::temps::DateUtc::depuis_tai(self.partie.date());
                     let texte = d.map(|d| {
                         d.0.to_string()
@@ -594,8 +674,11 @@ impl Application {
                     });
                     self.contexte.saisie = Some(texte.unwrap_or_default());
                 }
-                "r" => self.basculer_reglages(),
-                "s" => self.sauvegarder(),
+                "r" => {
+                    self.lacher();
+                    self.basculer_reglages();
+                }
+                "s" if self.commande() => self.sauvegarder(),
                 "o" => self.rouvrir(),
                 "g" => self.scene_suivante(),
                 "n" => self.commander(Commande::Depart),
@@ -718,13 +801,17 @@ impl Application {
         let d = ((place.x - avant.x) / h, (place.y - avant.y) / h);
         self.pointeur.chemin += hypot(place.x - avant.x, place.y - avant.y);
         let g = match b {
-            MouseButton::Left => Geste {
+            MouseButton::Left if !self.pointeur.regarde => Geste {
                 orbite: d,
                 ..Geste::default()
             },
             // Le ciel suit la main.
-            MouseButton::Right | MouseButton::Middle => Geste {
+            MouseButton::Left | MouseButton::Right => Geste {
                 regard: (-d.0, d.1),
+                ..Geste::default()
+            },
+            MouseButton::Middle => Geste {
+                orbite: d,
                 ..Geste::default()
             },
             _ => return,
@@ -736,6 +823,8 @@ impl Application {
         if etat == ElementState::Pressed {
             self.pointeur.bouton = Some(bouton);
             self.pointeur.chemin = 0.0;
+            // Un geste commencé garde son sens jusqu'au bout.
+            self.pointeur.regarde = self.partie.hauteur().is_some_and(|h| h < PRES_DU_SOL);
             return;
         }
         let clic = self.pointeur.bouton.take() == Some(MouseButton::Left) && self.pointeur.chemin < 5.0;
@@ -1302,7 +1391,20 @@ impl ApplicationHandler for Application {
                     self.soigner(boucle, e);
                 }
             }
-            WindowEvent::ModifiersChanged(m) => self.modificateurs = m.state(),
+            WindowEvent::ModifiersChanged(m) => {
+                self.modificateurs = m.state();
+                // macOS ne dit pas qu'une touche se relâche pendant que Cmd est enfoncée.
+                if self.commande() {
+                    self.mains.lacher();
+                }
+                self.mains.accelerer(self.modificateurs.shift_key());
+                self.transmettre();
+            }
+            WindowEvent::Focused(false) => {
+                self.lacher();
+                self.prendre_souris(false);
+                self.pointeur.bouton = None;
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 self.recevoir_geste();
                 self.touche(boucle, &event);
@@ -1345,6 +1447,19 @@ impl ApplicationHandler for Application {
             }
             _ => {}
         }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, e: DeviceEvent) {
+        let (true, DeviceEvent::MouseMotion { delta }, Some(g)) = (self.souris_prise, e, &self.gpu) else {
+            return;
+        };
+        let h = f64::from(g.surface.taille().1).max(1.0);
+        self.recevoir_geste();
+        // Le regard suit la souris, comme une tête qu'on tourne.
+        self.commander(Commande::Geste(Geste {
+            regard: (delta.0 / h, -delta.1 / h),
+            ..Geste::default()
+        }));
     }
 
     fn about_to_wait(&mut self, boucle: &ActiveEventLoop) {
