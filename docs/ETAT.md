@@ -2,7 +2,7 @@
 
 Historique et preuves de chaque lot : [JOURNAL.md](JOURNAL.md).
 
-Mis à jour le 31 décembre 2026. Aucun jalon clos.
+Mis à jour le 31 décembre 2026. J03 clos, avant J00, J01 et J02 qui restent ouverts et dus (D-041).
 
 ## J00 · Spécification — ouvert
 
@@ -54,7 +54,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Adaptateur Direct3D 12 logiciel, Microsoft Basic Render Driver | Sept épreuves sur sept, [CI](https://github.com/TheSamLePirate/kerr/actions/runs/52844575789) |
 | Direct3D 12 sur un vrai GPU | Retiré des critères, aucun PC disponible (D-017) |
 
-## J03 · Première scène autonome — en cours
+## J03 · Première scène autonome — clos le 31 décembre 2026 ([D-041](DECISIONS.md))
 
 | Lot | État |
 |---|---|
@@ -63,16 +63,16 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Vue : cible, orbite, transitions, cap et horizon droit près du sol | Fait |
 | Partie sans fenêtre : date, vitesse, visée, sauvegarde, réouverture | Fait, le parcours demandé passe |
 | Rendu : Terre, air, nuages, Lune en relief, Soleil, étoiles, éclipses, exposition | Fait sans fenêtre, vérifié en lux et en cd/m² |
-| Nuages mesurés par satellite, en volume, lumière et ombres | Fait : sommet, base et épaisseur VIIRS, quatre familles de formes, nappes superposées, de l'orbite au sol, au Soleil et sous la Lune. Mac mini sous 33,3 ms sur les vues mesurées. Reste : vent |
-| Tuiles fines : Terre à 611 m, Lune à 83 m en couleur et 167 m en relief | Fait. Toutes les archives, massif du Mont-Blanc compris : 5,6 Go, dont une part pas encore publiée. À télécharger par `contenu/telecharger.sh`. Sans elles, la scène garde ses cartes |
+| Nuages mesurés par satellite, en volume, lumière et ombres | Fait : sommet, base et épaisseur VIIRS, quatre familles de formes, nappes superposées, de l'orbite au sol, au Soleil et sous la Lune. Mac mini sous 33,3 ms sur les vues mesurées. Suite : vent, en J05 |
+| Tuiles fines : Terre à 611 m, Lune à 83 m en couleur et 167 m en relief | Fait. Toutes les archives, massif du Mont-Blanc compris : 5,6 Go, toutes publiées. À télécharger par `contenu/telecharger.sh`. Sans elles, la scène garde ses cartes |
 | Lune jusqu'au sol : même sol en triangles, cratères et blocs inventés sous 167 m, le même sol au processeur | Fait. Descente jouée dans l'application sur les deux Mac. Mac mini M1 : 50 images par seconde au sol, vues fixes entre 10 et 24 ms. Sol lissé dans le temps. Reste : sites d'atterrissage au mètre (J05) |
-| Sol de la Terre en triangles, tuiles creuses jusqu'à 30 cm, ombres et part de ciel cuites, air en volume | Écrit et mesuré sur Mac mini M1. Monde à 305 m, massif du Mont-Blanc à 1,2 m (LiDAR IGN) et jusqu'à 30 cm (photos). Reste : descente jouée sur Mac mini, publication des archives, autres lieux |
-| Mêmes images sur Metal et Direct3D 12 | Douze vues communes, dont deux sous 15 km. Sous Direct3D 12, en rendu logiciel, le blocage et le sol noir sont corrigés sur la branche du relief. La réunion avec les derniers nuages reste à confirmer par la CI |
+| Sol de la Terre en triangles, tuiles creuses jusqu'à 30 cm, ombres et part de ciel cuites, air en volume | Écrit et mesuré sur Mac mini M1. Monde à 305 m, massif du Mont-Blanc à 1,2 m (LiDAR IGN) et jusqu'à 30 cm (photos). Descente jouée sur les deux Mac, archives publiées (D-040). Suite en J05 : autres lieux, sol proche |
+| Mêmes images sur Metal et Direct3D 12 | Fait en rendu logiciel : douze vues communes, dont deux sous 15 km, passent par la CI Windows sur la PR #7, nuages du 31 décembre compris. Sur une carte graphique Direct3D 12 réelle : seulement avant les nuages en volume et le relief |
 | Fenêtre, chargement en arrière-plan, reprise après perte du GPU | Fait sur Mac. Sous Windows, une séance sur un vrai GPU ([relevé](essais/2026-12-31-windows-l4.md)), avant les nuages en volume et le relief |
 | Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
 | Mesure des images et du délai geste-image, parcours rejouables | Fait |
 | Autonomie : fichiers, requêtes, cent changements entre deux scènes, coupures, mémoire | Fait sur Mac par `outils/autonomie.sh`, aucune fuite détectée. Sous Windows par la CI, sur rendu logiciel |
-| Relevé de référence sur M1 Max | À refaire sur la tête finale, après le choix de Sam sur la définition de l'image |
+| Relevé de référence sur M1 Max | Fait, 1 920 × 1 080 à 66 % : 119 à 120 images par seconde sur les cinq phases, 5 images manquées à 60 par seconde sur 11 105 |
 | Revue indépendante | Trois relectures. La dernière, sur `e496d70`, refusait la clôture : ses sept constats sont corrigés, chacun avec son essai |
 
 ## Limites connues
@@ -80,7 +80,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 - Windows : exécuté sur une machine hébergée, sans écran, avec un rendu logiciel. Un seul GPU réel essayé, une NVIDIA L4 hébergée, 36 minutes, avant les nuages en volume et le relief. Aucun poste Windows de joueur.
 - La relecture part d'une copie de session. L'ajout ou le retrait d'une entité en cours de route n'est pas rejoué : elle le refuse avec un motif.
 - L'exploration exhaustive couvre les suites de cinq gestes parmi neuf, avec une machine d'essai. Elle ne dit rien des suites plus longues.
-- Vitesse, niveau « équilibré », dans l'application, moyennes par étape de la descente. M1 Max en 3 024 × 1 890, sa vraie fenêtre : Chamonix 30 à 38 images par seconde à 100 % de définition, 48 à 71 à 66 % ; Tycho 40 à 64 et 94 à 120. Mac mini M1 en 1 920 × 1 080, avant les derniers nuages : Chamonix 30 à 49 à 100 %, 59 à 60 à 66 % ; Tycho 46 à 59. En moyenne le plancher de trente est donc tenu partout, mais sans marge à 100 % : des images le dépassent, au sol et en remontant. Mac mini à remesurer avec les nuages du soir du 31 décembre.
+- Vitesse, niveau « équilibré », dans l'application, moyennes par étape de la descente. M1 Max en 3 024 × 1 890, sa vraie fenêtre : Chamonix 30 à 38 images par seconde à 100 % de définition, 48 à 71 à 66 % ; Tycho 40 à 64 et 94 à 120. Mac mini M1 en 1 920 × 1 080, nouveaux nuages compris : Chamonix 30 à 48 à 100 %, 59 à 60 à 66 % ; Tycho 46 à 59 à 100 %, mesuré avant eux. En moyenne le plancher de trente est donc tenu partout, mais sans marge à 100 % : sur le mini, au sol et en remontant, l'image médiane prend 33,5 ms. Les pires images de ces descentes, de 75 à 118 ms, sont les captures d'écran que le parcours demande.
 - Mémoire pendant les changements de scène : trop dispersée pour exclure une fuite lente.
 - Mémoire au chargement en finesse haute : jusqu'à 2,2 Gio, le temps de comprimer les cartes. La scène posée garde 28 Mio côté processeur et environ 1 Gio de cartes côté GPU, plus 308 Mio de volumes et d'images de travail en 1 920 × 1 080. macOS conserve en réserve ce qui a été rendu. Le cache de J05 supprimera la compression à l'ouverture.
 - Le corps libre ignore atmosphère, relief et perturbations.
@@ -98,5 +98,5 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 
 ## Suite proposée
 
-1. Finir J03.
+1. J04, premier lot : enregistrer et analyser l'image en mouvement ([contrat C06](../../analyse-refonte-kerr/plan-rust/08-creation.md)).
 2. J00 en parallèle : confronter les menus vivants du jeu au registre.

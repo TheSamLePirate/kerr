@@ -2,6 +2,25 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Clôture
+
+- **Validé par Sam**, avec trois choix : 66 % de définition au premier lancement (D-039), publication du Mont-Blanc (D-040), clôture de J03 avant J01 et J02 (D-041). Le niveau « équilibré » est confirmé (D-038).
+- **Relevé de référence**, `outils/reference.sh`, M1 Max, 1 920 × 1 080 à 66 %, écran à 120 Hz. Images par seconde : Terre entière 118,7 ; Terre proche 119,8 ; voyage 119,1 ; Lune rasante 119,9 ; Terre depuis la Lune 119,3. Cinq images manquées à 60 par seconde sur 11 105. Du geste à la fin de l'image, médiane 21 à 23 ms. Pris juste avant la retouche des nappes ci-dessous, dont le temps mesuré ne change pas.
+- **Autonomie**, `outils/autonomie.sh`, tout est vert : bibliothèques du système seulement, aucune fonction de réseau, aucun fichier du dépôt, cent changements de scène, reprise après perte du GPU, mémoire stable, rien après la fermeture.
+- **Archives du Mont-Blanc** : publiées, puis retéléchargées par `contenu/telecharger.sh` dans un dossier neuf, empreintes justes.
+- **Taches alignées dans les grandes nappes**, vues sur la scène de validation à 220 km : les creux du pavé descendaient d'un quart de l'épaisseur et se répétaient en rangées. Ils ne descendent presque plus, et le relief vient de deux grains, treize et dix-neuf kilomètres, qui ne se répètent ensemble que tous les 247. Même temps, même écart à la référence. Trois images de référence refaites. Aucun essai ne voit cette répétition : le détecteur de motifs reste à écrire avec l'outil d'analyse de J04.
+- **Un cran de cinq centièmes** pour les réglages dosés part de la valeur courante : 66 % ne sautait pas sur la grille.
+- **Reste ouvert** : à 100 % de définition, Chamonix est au ras du plancher de trente sur les deux Mac ; le liseré du couchant en pointillés ; le sol proche de la Terre (J05).
+
+## 2026-12-31 · J03 · La Lune à côté de soi ne prend plus l'image
+
+- **Trouvé en cherchant une image isolée de 100 à 115 ms, Mac mini M1,** toujours la même dans le film d'un tour rapide. Ni une tuile, ni un tampon agrandi, ni le premier usage d'un programme. Quand une sphère coupe le plan de la caméra, son rectangle était l'image entière, même à 90° sur le côté : la Lune se calculait alors sur tout l'écran, pour rien.
+- **Corrigé** (`geometrie.rs`) : une sphère entièrement au-delà d'un bord du champ s'écarte d'abord. Tour rapide sans nuages : plus d'image longue après la première, qui prépare toute la scène.
+- **Preuve.** `un_astre_a_cote_ne_prend_pas_l_image` : un tour complet, la Lune à l'horizon. Défaut remis, 1 920 × 1 080 points à 89,7°. `rectangle_couvrant` vérifie toujours qu'aucun point visible n'est perdu.
+- **Les pics des descentes sont ceux des captures d'écran.** Sept images de 75 à 118 ms, pour sept captures demandées par `outils/descente.sh` : une en orbite, une dans les nuages, une à l'arrivée, trois au sol, une à la remontée. Hors de la mesure, personne ne les subit.
+- **Nuages refaits (`9c595fb`), Mac mini M1, 1 920 × 1 080, réglage « équilibré ».** Au sol, `outils/tour.sh` : 0,3 ms de plus à 100 %, 0,1 à 0,4 à 66 %. Vues hautes fixes à 100 %, médianes : orbite 31,1 → 32,8 ms, cent kilomètres 30,1 → 31,5, avion 31,2 → 32,3.
+- **Descente à Chamonix, images par seconde.** À 100 % : 37,1 en orbite, 35,5 dans les nuages, 47,6 à l'arrivée, 30,9 en tournant au sol, 30,0 à la remontée ; le plancher de trente tient en moyenne, sans marge. À 66 % : 59,1 au moins à chaque étape.
+
 ## 2026-12-31 · J03 · Des nuages qui ont du relief vus d'en haut
 
 - **Constat, sur la descente jouée en Retina.** Vers cent kilomètres, le maillon faible du trajet : dessus plats et uniformes, bords en billes toutes pareilles, fine trame de points sombres. Une image de référence à trois cents pas donnait la même chose : le modèle était en cause, pas l'échantillonnage.
@@ -15,7 +34,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Essais.** Trois images de référence refaites, après les avoir regardées : `nuages`, `avion`, `sous-les-nuages`. Un seuil changé : un point noir se juge à la moitié de ses voisins au lieu de 0,6, parce qu'un bord de flocon isolé tombe à 0,58.
 - **Rejeté.** Un toit abaissé entre les galets : superbe à cent kilomètres, plat et en courbes de niveau à dix. Une dérive de tout le pavé : elle étirait les nuages en filaments.
 - **Descente dans l'application, 3 024 × 1 890**, images par seconde de l'orbite au sol et retour. À 100 % : 34, 32, 38, 30, 30. À 66 % : 68, 48, 71, 53, 61. À 100 %, le sol et la remontée sont donc au ras du plancher de trente.
-- **Limites.** Au Soleil couchant, une ligne de points brillants se voit là où les volumes proches laissent la place au lointain. Mac mini et Direct3D 12 à mesurer.
+- **Limites.** Au Soleil couchant, le liseré doré d'une crête lointaine se dessine en pointillés : un rayon sur deux passe par-dessus, son pas étant plus long que la crête. Resserrer ce pas n'en répare qu'une partie, pour 0,3 à 0,6 ms : rejeté. Piste : estimer la part du point couverte par la distance au bord, comme pour les ombres au sol. Mac mini et Direct3D 12 à mesurer.
 
 ## 2026-12-31 · J03 · Des horizons cuits là où ils comptent
 

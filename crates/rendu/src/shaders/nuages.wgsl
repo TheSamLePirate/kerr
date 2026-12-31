@@ -282,12 +282,14 @@ fn sculpter(p: vec3f, large: f32, garde: f32, coeur: f32) -> vec4f {
         // Une nappe pleine n'a pas de trou : ses galets ne creusent plus que le dessus.
         let creuse = dot(w, bords);
         let pleine = smoothstep(0.80, 0.995, c);
-        // Jamais plus profond qu'un nuage moyen : entre deux tours d'orage, des puits de trois kilomètres se répétaient avec le pavé.
-        let dessus = 1.0 - min(4500.0 / e, 1.0) * (0.26 - 0.42 * clamp(creuse, -0.7, 0.55) - 0.55 * (m.r - 0.5));
+        // Entre deux galets, à peine plus bas : des creux profonds se répétaient avec le pavé en rangées de taches. Le relief vient de deux
+        // grains de périodes différentes, treize et dix-neuf kilomètres, qui ne se répètent ensemble que tous les deux cent quarante-sept.
+        let gros = 0.42 * (m.r + v.r - 1.0);
+        let dessus = 1.0 - min(4500.0 / e, 1.0) * (0.02 - 0.10 * clamp(creuse, -0.4, 0.55) - gros);
         d = mix(d, max(d, 0.001 * e * min(dessus - x, 0.6)), pleine);
         // Les bourgeons dessinent le dessus : sans cette borne, la forme débordait du sommet mesuré et s'arrêtait net, en plaque.
         d = min(d, 0.001 * (k.sommet - h) + 0.16 * taille);
-        d += taille * (0.58 * (m.r - 0.5) + 0.52 * cellule(a) + 0.23 * (a.r - 0.5) + bourgeons(q, large, garde, 1.0e9));
+        d += taille * (gros + 0.52 * cellule(a) + 0.23 * (a.r - 0.5) + bourgeons(q, large, garde, 1.0e9));
         // La condensation commence à une altitude : le dessous est plat, à peine rongé. Au-dessus du sommet, l'air sec.
         d = min(d, 0.001 * (h - k.base) + taille * (0.10 + 0.16 * (m.g - 0.38) + 0.10 * cellule(a)));
     }

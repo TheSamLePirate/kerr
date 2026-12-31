@@ -46,6 +46,15 @@ impl Projection {
         if avant <= -rayon {
             return None;
         }
+        // Entièrement au-delà d'un bord du champ, à deux points près. À voir avant le plan de la caméra : la Lune, à côté de soi, le
+        // coupe aussi, et l'image entière se calculait pour elle.
+        let au_dela = |a: f64, taille: f64| {
+            let bord = (taille * 0.5 + 2.0) / self.focale;
+            a.abs() - bord * avant > rayon * racine(1.0 + bord * bord)
+        };
+        if au_dela(c.x, self.largeur) || au_dela(c.y, self.hauteur) {
+            return None;
+        }
         if avant <= rayon * 1.001 {
             // La sphère coupe le plan de la caméra : pas de contour fermé.
             return Some(entier);
@@ -222,6 +231,23 @@ mod essais {
                 "{place:?}"
             );
         }
+    }
+
+    /// Un tour sur soi-même, la Lune à l'horizon : elle n'occupe jamais plus que sa place, même en passant à côté de la caméra.
+    #[test]
+    fn un_astre_a_cote_ne_prend_pas_l_image() {
+        let p = projection(1500.0);
+        let (distance, rayon) = (3.844e8, 1.7374e6);
+        let mut vue = 0;
+        for i in 0..72_000 {
+            let a = f64::from(i) * core::f64::consts::TAU / 72_000.0;
+            let vers = Vec3::new(kerr_mesures::math::sin(a), 0.0, -kerr_mesures::math::cos(a)) * distance;
+            if let Some((_, _, l, h)) = p.rectangle(vers, rayon) {
+                vue += 1;
+                assert!(l < 40 && h < 40, "{l} × {h} à {} degrés", a.to_degrees());
+            }
+        }
+        assert!(vue > 0);
     }
 
     proptest! {
