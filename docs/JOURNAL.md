@@ -15,7 +15,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Essais.** Trois images de référence refaites, après les avoir regardées : `nuages`, `avion`, `sous-les-nuages`. Un seuil changé : un point noir se juge à la moitié de ses voisins au lieu de 0,6, parce qu'un bord de flocon isolé tombe à 0,58.
 - **Rejeté.** Un toit abaissé entre les galets : superbe à cent kilomètres, plat et en courbes de niveau à dix. Une dérive de tout le pavé : elle étirait les nuages en filaments.
 - **Descente dans l'application, 3 024 × 1 890**, images par seconde de l'orbite au sol et retour. À 100 % : 34, 32, 38, 30, 30. À 66 % : 68, 48, 71, 53, 61. À 100 %, le sol et la remontée sont donc au ras du plancher de trente.
-- **Limites.** Au Soleil couchant, une ligne de points brillants se voit là où les volumes proches laissent la place au lointain. Mac mini et Direct3D 12 à mesurer.
+- **Limites.** Au Soleil couchant, le liseré doré d'une crête lointaine se dessine en pointillés : un rayon sur deux passe par-dessus, son pas étant plus long que la crête. Resserrer ce pas n'en répare qu'une partie, pour 0,3 à 0,6 ms : rejeté. Piste : estimer la part du point couverte par la distance au bord, comme pour les ombres au sol. Mac mini et Direct3D 12 à mesurer.
 
 ## 2026-12-31 · J03 · Des horizons cuits là où ils comptent
 
