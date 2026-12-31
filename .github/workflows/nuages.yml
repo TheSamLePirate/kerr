@@ -1,0 +1,33 @@
+# Nuages mesurés d'une journée, depuis les satellites NOAA-20 et 21. À la main seulement : une journée se lit une fois.
+# Publiés en préversion `nuages-mesures`, puis relus à l'œil avant d'entrer dans `contenu/`.
+name: Nuages mesurés
+on:
+  workflow_dispatch:
+    inputs:
+      jour:
+        description: Journée, AAAA-MM-JJ (trois derniers mois)
+        default: "2026-10-02"
+      heures:
+        description: Heures UTC, début-fin
+        default: "0-24"
+permissions:
+  contents: write
+concurrency:
+  group: nuages-mesures
+
+jobs:
+  fabriquer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JOUR: ${{ inputs.jour }}
+      HEURES: ${{ inputs.heures }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --with numpy==2.4.0 --with scipy --with pillow==12.1.0 --with h5py contenu/fabrique/nuages.py "$JOUR" nuages "$HEURES"
+      - run: |
+          tar cf "nuages-$JOUR.tar" nuages
+          gh release view nuages-mesures >/dev/null 2>&1 || gh release create nuages-mesures --prerelease --latest=false --title "Nuages mesurés (essais)" --notes "Sorties de la fabrique, pas encore dans le jeu."
+          gh release upload nuages-mesures "nuages-$JOUR.tar" --clobber
