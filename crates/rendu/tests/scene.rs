@@ -931,6 +931,9 @@ fn l_air_du_volume_est_le_meme() {
 #[test]
 fn les_programmes_allegent_sans_rien_changer() {
     let mut b = banc();
+    // Le trajet point par point ne connaît pas l'ombre des nuages dans l'air.
+    let origine = b.moteur.effets;
+    b.moteur.effets.ombres_air = false;
     let depart = b.moteur.effets;
     let (matin, nuit) = (date(2026, 6, 21, 7, 30), date(2026, 6, 29, 23, 0));
     let mut fautes = Vec::new();
@@ -983,6 +986,7 @@ fn les_programmes_allegent_sans_rien_changer() {
             }
         }
     }
+    b.moteur.effets = origine;
     assert!(fautes.is_empty(), "{fautes:?}");
 }
 
@@ -1395,6 +1399,39 @@ fn aucune_trouee_ne_devient_noire() {
     assert!(
         noirs == 0,
         "{noirs} points plus sombres que tout ce qui les entoure"
+    );
+}
+
+/// Sous un ciel couvert, l'air placé devant les nuages ne reçoit plus le Soleil : aucune lueur ne le trahit. Au-dessus de la
+/// couche, il en reçoit autant qu'avant.
+#[test]
+fn l_air_est_a_l_ombre_sous_les_nuages() {
+    let mut b = banc();
+    if b.lent() {
+        return;
+    }
+    let depart = b.moteur.effets;
+    let mut p = point("terre", "terre", (100.0, -47.0), 6.366932e6, 75.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(115.0);
+    let t = date(2026, 6, 21, 5, 20);
+    // Médiane : le disque du Soleil, écrêté selon l'exposition, fausserait une moyenne.
+    let mut mediane = |b: &mut Banc, altitude: f64, ombres: bool| {
+        p.distance = Metres(6.366932e6 + altitude);
+        let c = b.cliche(&p, t);
+        b.moteur.effets.ombres_air = ombres;
+        let l = b.rendre(&c).0;
+        b.moteur.effets = depart;
+        let mut l: Vec<f64> = l.iter().map(|p| f64::from(p[1])).collect();
+        l.sort_by(f64::total_cmp);
+        l[l.len() / 2]
+    };
+    let dessous = mediane(&mut b, 0.0, true) / mediane(&mut b, 0.0, false);
+    let dessus = mediane(&mut b, 19_000.0, true) / mediane(&mut b, 19_000.0, false);
+    println!("lumière de l'air avec l'ombre des nuages : {dessous:.3} dessous, {dessus:.4} dessus");
+    assert!(
+        dessous < 0.8 && (dessus - 1.0).abs() < 0.005,
+        "{dessous}, {dessus}"
     );
 }
 

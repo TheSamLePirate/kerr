@@ -448,6 +448,8 @@ pub struct Effets {
     /// Grain, mottes et éboulis inventés sous la finesse des photos de la Terre.
     pub detail_sol: bool,
     pub ombres_nuages: bool,
+    /// Les nuages font aussi de l'ombre dans l'air.
+    pub ombres_air: bool,
     pub ombres_relief: bool,
     pub air: bool,
     /// Zéro : air calculé une fois par image dans un volume. Sinon point par point, bien plus cher, pour comparer : autant de fois
@@ -474,6 +476,7 @@ impl Default for Effets {
             detail_lune: true,
             detail_sol: true,
             ombres_nuages: true,
+            ombres_air: true,
             ombres_relief: true,
             air: true,
             air_par_point: 0,
@@ -1355,7 +1358,7 @@ impl Moteur {
             .map(|l| &scene.corps[l.corps])
             .rfind(|c| matches!(c.genre, Genre::Terre { .. }))
             .filter(|c| self.effets.air && self.effets.air_par_point == 0 && c.champ.is_some());
-        let ombres = self.effets.nuages && self.effets.ombres_nuages && self.effets.pas_nuages > 0;
+        let ombres = self.effets.nuages && self.effets.ombres_air && self.effets.pas_nuages > 0;
         self.aerien
             .regler(p, aerien.and_then(|c| c.champ), self.effets.air_par_point, ombres);
         let vue = lots
@@ -1378,13 +1381,14 @@ impl Moteur {
                 if let (Some(k), Some(c)) = (cuisson.take(), terre) {
                     self.lueur.cuire(&mut e, &c.groupe, k, None);
                 }
-                if let Some(c) = aerien.filter(|_| i == 0) {
-                    self.aerien
-                        .cuire(&mut e, &c.groupe, [self.lueur.lire(), self.pres.lire()], None);
-                }
                 if let Some(c) = terre {
                     let travaux = std::mem::take(&mut travaux);
                     self.pres.cuire(&mut e, &c.groupe, self.lueur.lire(), &travaux);
+                }
+                // Après les nuages : ils font de l'ombre dans l'air.
+                if let Some(c) = aerien.filter(|_| i == 0) {
+                    self.aerien
+                        .cuire(&mut e, &c.groupe, [self.lueur.lire(), self.pres.lire()], None);
                 }
                 self.nuages(&mut e, scene, &lots, &proj, false);
                 // L'exposition se règle vite ; les nuages demandent quelques images de plus.

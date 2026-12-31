@@ -6,7 +6,7 @@
 //! ancre, cible, longitude, latitude, distance, champ, droite, haut, correction, solidaire=oui|non, bornes=non,
 //! sol=<hauteur au-dessus du sol sous la caméra, en mètres : remplace la distance>,
 //! pas-nuages=<pas du volume, 0 : plats>,
-//! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-relief, detail-lune, detail-sol, air, villes, reflets,
+//! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-air, ombres-relief, detail-lune, detail-sol, air, villes, reflets,
 //! relief, halo>, maille-nuages=1 à 4, contraste=1.25, couleur=1.15.
 //!
 //! Film : film=<images> et fin-longitude, fin-latitude, fin-distance, fin-haut, fin-droite, fin-champ. La sortie est alors une
@@ -117,6 +117,7 @@ fn executer(args: &[String]) -> Resultat<()> {
                         "etoiles" => &mut effets.etoiles,
                         "nuages" => &mut effets.nuages,
                         "ombres-nuages" => &mut effets.ombres_nuages,
+                        "ombres-air" => &mut effets.ombres_air,
                         "ombres-relief" => &mut effets.ombres_relief,
                         "air" => &mut effets.air,
                         "villes" => &mut effets.villes,

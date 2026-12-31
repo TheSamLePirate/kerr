@@ -105,10 +105,12 @@ fn nuages_dans_l_air(p: vec3f, u: vec3f, mu: f32, ds: f32) -> vec2f {
     }
     // Sous les volumes proches, le trajet commence à leur base : l'air clair d'en dessous n'y est pas rangé.
     let monte = max(proches[0].nord.w - h, 0.0) * m / max(mu, 0.05);
-    let pres = relire_pres(p + u * monte, u, clamp(log2(max(ds, 1.0e-9) / (62.0 * m)), 0.0, 4.0));
+    // Lue une case plus loin vers la source : l'intérieur d'un nuage ne déborde plus sur l'air clair qui le surmonte.
+    let niveau = clamp(log2(max(ds, 1.0e-9) / (62.0 * m)), 0.0, 2.0);
+    let pres = relire_pres(p + u * (monte + 90.0 * m * exp2(niveau)), u, niveau);
     var visible = pres.v.r;
     if pres.part < 1.0 {
-        let ici = place_lueur(p);
+        let ici = place_lueur(p + u * (1500.0 * m));
         let loin = select(1.0, textureSampleLevel(lueur, lisse, ici.xyz, 0.0).r, ici.w > 0.5);
         visible = mix(loin, visible, pres.part);
     }
