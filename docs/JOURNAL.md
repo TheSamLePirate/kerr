@@ -2,6 +2,22 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Ce que la préparation de l'essai a montré
+
+- **KR-20, ouvert.** Nuages proches et lointains ne disent pas la même épaisseur. Au-dessus de Toulon, à 17,7, 14,5 et 12,5 km d'altitude, le calcul lointain montre un voile mince où la ville se devine, le proche une nappe opaque à liserés clairs. L'ancien passage, à cinquante kilomètres, le cachait dans un saut ; le nouveau l'étale sur huit kilomètres de descente. Images fixes du même lieu, trois versions comparées : le rendu proche n'a pas changé. Une image de contrôle à deux cents pas donne la même chose dans chaque version : le nombre de pas n'y est pour rien. Le lointain ajoute au sol la lumière qui traverse la nappe en désordre (`trouble`, `nuages.wgsl`), sans la flouter. De l'orbite, où un point est plus large que ce flou, c'est juste. À 15 km, non : les quais du port se lisent à travers une nappe épaisse. À reprendre : cette lumière doit perdre son détail à mesure que le point devient plus petit que le flou.
+- **Coût du nouveau passage**, M1 Max, 1 280 × 800 à 66 %, médianes. Dans le fondu, à 17,7 km : 8,1 ms, contre 4,3 pour le proche seul et 6,0 pour le lointain seul. Hors du fondu, inchangé. Dans l'application en Retina, la descente reste entre 47 et 72 images par seconde.
+- **Lune, au-dessus de Tycho.** Le changement de lumière signalé par l'examen vient du fondu, 0,3 s, vers une tuile de relief plus fine dont l'ombre cuite est plus haute. Un mélange du trajet et de l'ombre cuite, essayé, donnait les mêmes chiffres : retiré.
+- **Correction à l'entrée des suites d'images.** La cause de KR-19 donnée là est fausse, voir l'entrée sur la mer de Toulon.
+
+## 2026-12-31 · J04 · Plus de collines dans la mer de Toulon
+
+- **Trouvé par la session Kerr Rust**, au sol, en regardant vers le large : deux collines à sommet plat, bleues comme l'eau. Le balayage du lieu en a montré une dizaine, jusqu'à 200 m de haut.
+- **Cause.** Au-delà de la côte, le modèle LiDAR de l'IGN tend une surface d'une hauteur à l'autre, et le raccord avec le RGE ALTI la prolongeait. Le RGE ALTI, lui, y met zéro.
+- **Corrigé** (`lire_lidar`, `fabrique/lieu.py`) : là où le RGE dit la mer, à plus de quinze mètres d'une terre, le LiDAR se tait. À moins, il garde le dernier mot, pour les falaises. L'archive de relief est refaite : 269 Mio.
+- **Preuve.** Points au-dessus de quatre mètres à plus de cent mètres environ de toute terre de la carte, au niveau 12 : 811 650 dans les quatorze plus grandes zones avant, 6 911 en tout après, en franges de rivage, 21 m au plus. Six vues regardées, dont celle du constat.
+- **Gros carrés sur l'arsenal et sur les forts** : l'IGN livre ses photos déjà masquées là, aux niveaux 13, 15 et 17. Ses deux images LiDAR vides sont au même endroit.
+- **KR-19, cause retrouvée, pas encore corrigé.** L'onde au-dessus du Mont-Blanc est dans la photo, pas dans le relief : l'IGN change de source sous le niveau 13, et la falaise y passe du Soleil à l'ombre. Un fondu du relief selon la distance n'y changeait rien et coûtait 1 ms : retiré. À corriger dans la fabrique, avec la nouvelle couleur du Mont-Blanc.
+
 ## 2026-12-31 · J04 · Toulon et la Provence, de l'orbite aux rues
 
 - **Un second lieu fin**, de Toulon à Hyères : photos jusqu'à 30 cm, relief LiDAR à 1,2 m. Deux archives, 953 et 276 Mio, pas publiées : l'accord de Sam ne porte que sur le Mont-Blanc.
