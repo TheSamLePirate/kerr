@@ -267,7 +267,7 @@ fn eclairer(p: vec3f, k: Goutte, u: vec3f, mu: f32, c: f32, direct: vec3f, ciel_
     let allonge = select(6.0, 2.6, visible > SEUIL_LUMIERE);
     for (var i = 0; i < prises_ici && avant < 1.0e3 * corps.a.x; i++) {
         let s = mix(avant, bout, 0.6);
-        tau += goutte(p + u * s, max(largeur, 0.3 * bout)).extinction * (bout - avant);
+        tau += goutte(p + u * s, max(largeur, bout)).extinction * (bout - avant);
         avant = bout;
         bout *= allonge;
     }
@@ -411,7 +411,7 @@ fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volu
         }
         if saut > 1.3 * fin_ici {
             var libre = s - saut;
-            for (var j = 0; j < 6 && s - libre > 0.2 * fin_ici; j++) {
+            for (var j = 0; j < 4 && s - libre > 0.3 * fin_ici; j++) {
                 let moitie = 0.5 * (libre + s);
                 let essai = goutte(r.q + r.d * moitie, largeur);
                 if essai.extinction > 0.0 {

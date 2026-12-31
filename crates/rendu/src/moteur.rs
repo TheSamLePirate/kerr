@@ -310,7 +310,7 @@ pub struct Effets {
     pub nuages: bool,
     /// Pas du volume des nuages. Zéro : couche plate, comme de très loin.
     pub pas_nuages: u32,
-    /// Côté du carré de points de l'image dont le volume ne calcule qu'un seul : 1, 2 ou 3. Les images suivantes comblent.
+    /// Côté du carré de points de l'image dont le volume ne calcule qu'un seul, de 1 à 4. Les images suivantes comblent.
     pub maille_nuages: u32,
     /// Petits cratères inventés sous la finesse des données lunaires.
     pub detail_lune: bool,
@@ -334,7 +334,7 @@ impl Default for Effets {
             etoiles: true,
             nuages: true,
             pas_nuages: 20,
-            maille_nuages: 2,
+            maille_nuages: 3,
             detail_lune: true,
             ombres_nuages: true,
             ombres_relief: true,
@@ -887,7 +887,7 @@ impl Moteur {
     }
 
     fn preparer_cible(&mut self, p: &Peripherique, taille: (u32, u32)) {
-        let echelle = self.effets.maille_nuages.clamp(1, 3);
+        let echelle = self.effets.maille_nuages.clamp(1, 4);
         if self
             .cible
             .as_ref()

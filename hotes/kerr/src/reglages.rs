@@ -7,8 +7,8 @@ use kerr_rendu::moteur::Effets;
 pub const FICHIER: &str = "image.txt";
 
 const NIVEAUX: [&str; 4] = ["économe", "équilibré", "beau", "maximum"];
-/// Un point sur un, sur quatre, sur neuf.
-const MAILLES: [&str; 3] = ["pleine", "moitié", "tiers"];
+/// Un point sur un, sur quatre, sur neuf, sur seize.
+const MAILLES: [&str; 4] = ["pleine", "moitié", "tiers", "quart"];
 const PAS_NUAGES: [u32; 5] = [0, 12, 20, 32, 48];
 
 fn niveau(i: usize) -> Effets {
@@ -16,11 +16,11 @@ fn niveau(i: usize) -> Effets {
     match i {
         0 => Effets {
             pas_nuages: 12,
-            maille_nuages: 3,
+            maille_nuages: 4,
             ..e
         },
         1 => Effets {
-            maille_nuages: 3,
+            maille_nuages: 4,
             ..e
         },
         2 => e,
@@ -151,7 +151,9 @@ impl Reglages {
                     Genre::Oui(f) => oui(*f(&mut e)),
                     Genre::Pas if e.pas_nuages == 0 => "plats".into(),
                     Genre::Pas => format!("{} pas", e.pas_nuages),
-                    Genre::Maille => MAILLES[e.maille_nuages.clamp(1, 3) as usize - 1].into(),
+                    Genre::Maille => {
+                        MAILLES[e.maille_nuages.clamp(1, MAILLES.len() as u32) as usize - 1].into()
+                    }
                     Genre::Dose(f, ..) => format!("{:.0} %", *f(&mut e) * 100.0),
                 };
                 (l.nom, valeur)
@@ -198,8 +200,10 @@ impl Reglages {
                 e.pas_nuages = PAS_NUAGES[cran(i, PAS_NUAGES.len())];
             }
             Genre::Maille => {
-                let fine = cran(3 - e.maille_nuages.clamp(1, 3) as usize, 3);
-                e.maille_nuages = 3 - fine as u32;
+                // Vers la droite, plus fin.
+                let n = MAILLES.len();
+                let place = n - e.maille_nuages.clamp(1, n as u32) as usize;
+                e.maille_nuages = (n - cran(place, n)) as u32;
             }
             Genre::Dose(f, bas, haut) => {
                 let v = f(e);
@@ -262,7 +266,7 @@ impl Reglages {
                 Genre::Maille => format!(
                     "{} {}\n",
                     l.cle,
-                    MAILLES[e.maille_nuages.clamp(1, 3) as usize - 1]
+                    MAILLES[e.maille_nuages.clamp(1, MAILLES.len() as u32) as usize - 1]
                 ),
                 Genre::Dose(f, ..) => format!("{} {}\n", l.cle, *f(&mut e)),
                 Genre::Niveau => String::new(),

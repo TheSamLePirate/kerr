@@ -130,6 +130,12 @@ fn point(ancre: &str, cible: &str, (longitude, latitude): (f64, f64), distance: 
 }
 
 impl Banc {
+    /// Rendu logiciel de la CI : il calcule la même image, des centaines de fois plus lentement. Les longs parcours y gardent
+    /// leurs seuils et perdent des étapes.
+    fn lent(&self) -> bool {
+        self.p.fiche().logiciel
+    }
+
     fn cliche(&self, p: &Point, t: Instant<Tai>) -> Cliche {
         let c = p.camera(&self.systeme, t).unwrap();
         Cliche::prendre(&self.systeme, &c, p.correction, t).unwrap()
@@ -840,7 +846,8 @@ fn les_sauts_ne_ratent_aucun_nuage() {
         ),
     ];
     let mut fautes = Vec::new();
-    for (nom, p, t) in vues {
+    let combien = if b.lent() { 1 } else { vues.len() };
+    for (nom, p, t) in vues.into_iter().take(combien) {
         let c = b.cliche(&p, t);
         let vite = carres(&b.rendre(&c).0);
         b.moteur.effets.pas_nuages = 400;
@@ -876,14 +883,16 @@ fn la_descente_n_a_pas_de_saut() {
     const PART: f64 = 0.97;
     let mut b = banc();
     let depart = b.moteur.effets;
+    // Au plus court, la seule bande où le volume remplace la nappe.
+    let (haut, bas) = if b.lent() { (1.35e6, 8.0e5) } else { (3.6e7, 1.0e5) };
     let t = date(2026, 6, 21, 9, 0);
     let (l, h) = (TAILLE.0 as usize, TAILLE.1 as usize);
     let descendre = |b: &mut Banc, plate_a: Option<usize>| {
         let mut avant: Option<Vec<[f32; 3]>> = None;
         let mut ecarts = Vec::new();
-        let mut altitude = 3.6e7;
+        let mut altitude = haut;
         for i in 0.. {
-            if altitude < 1.0e5 {
+            if altitude < bas {
                 break;
             }
             let mut p = point("terre", "terre", (30.0, -5.0), 6.378e6 + altitude, 30.0);
@@ -941,8 +950,9 @@ fn la_descente_n_a_pas_de_saut() {
             .iter()
             .fold((0.0, 0.0), |a, &e| if e.0 > a.0 { e } else { a }),
     );
-    // À mi-hauteur, vers 1 000 km.
-    let faux = descendre(&mut b, Some(118));
+    // Vers 1 000 km.
+    let bascule = ecarts.iter().position(|e| e.1 < 1.0e6).unwrap();
+    let faux = descendre(&mut b, Some(bascule));
     let saut = faux
         .iter()
         .fold((0.0, 0.0), |a, &e| if e.0 > a.0 { e } else { a });
@@ -989,7 +999,12 @@ fn le_ciel_tient_du_sol_a_l_orbite() {
     // Limites : deux images à une altitude presque égale se ressemblent, à toute altitude et dans toute direction.
     let t = date(2026, 6, 21, 8, 0);
     let mut fautes = Vec::new();
-    for haut in [70.0, 100.0, 170.0] {
+    let (regards, pas) = if b.lent() {
+        (&[100.0][..], 2.3)
+    } else {
+        (&[70.0, 100.0, 170.0][..], 1.12)
+    };
+    for &haut in regards {
         let mut pire = (0.0, 0.0);
         let mut altitude = 300.0;
         while altitude < 2.0e5 {
@@ -1007,7 +1022,7 @@ fn le_ciel_tient_du_sol_a_l_orbite() {
             if e > pire.0 {
                 pire = (e, altitude);
             }
-            altitude *= 1.12;
+            altitude *= pas;
         }
         println!(
             "regard à {haut:.0}° du nadir : pire écart {:.4} vers {:.0} m",
@@ -1050,8 +1065,14 @@ fn les_nuages_tiennent_en_mouvement() {
     };
     type Trajet<'a> = &'a dyn Fn(f64) -> Point;
     let mut fautes = Vec::new();
-    for (nom, trajet) in [("orbite", &vol as Trajet<'_>), ("regard", &regard as Trajet<'_>)] {
-        for maille in [2, 3] {
+    let trajets = [("orbite", &vol as Trajet<'_>), ("regard", &regard as Trajet<'_>)];
+    let (combien, mailles) = if b.lent() {
+        (1, &[3][..])
+    } else {
+        (2, &[2, 3, 4][..])
+    };
+    for (nom, trajet) in trajets.into_iter().take(combien) {
+        for &maille in mailles {
             b.moteur.effets.maille_nuages = maille;
             let mut images = Vec::new();
             for i in 0..=40 {
@@ -1095,12 +1116,16 @@ fn nappe_et_volume_ont_le_meme_eclat() {
     let mut b = banc();
     let depart = b.moteur.effets;
     let mut fautes = Vec::new();
+    let combien = if b.lent() { 2 } else { 4 };
     for (nom, lon, lat, h) in [
         ("Atlantique, midi", -30.0, 5.0, 14),
         ("Atlantique, matin", -20.0, 30.0, 9),
         ("Afrique, soir", 15.0, 0.0, 16),
         ("océan Austral", 60.0, -50.0, 9),
-    ] {
+    ]
+    .into_iter()
+    .take(combien)
+    {
         // 1,8 kilomètre par point : le volume encore seul.
         let mut p = point("terre", "terre", (lon, lat), 6.378e6 + 1.0e6, 27.0);
         p.solidaire = true;
