@@ -9,7 +9,7 @@ mkdir -p "$sortie"
 # Gestes continus, soixante par seconde : phase, début, durée, geste.
 glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i++) printf "%.4f %s\n", t + i / 60, g }'; }
 {
-  echo "titre Mesure de référence de J03"
+  echo "titre Mesure de référence de J03, ne pas toucher à la fenêtre"
   echo "0 etape La Terre entière tourne lentement | Mouvement régulier, sans à-coup. Terre nette, nuages blancs, bord bleu."
   echo "0 date 2026-06-21T11:00:00Z"
   echo "0 aller kerr:terre"
