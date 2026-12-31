@@ -31,10 +31,11 @@ pub fn verifier(racine: &Path) -> Resultat {
         .flatten()
         .flatten()
     {
-        presentes.push((
-            e.file_name().to_string_lossy().into_owned(),
-            e.metadata().map_or(0, |m| m.len()),
-        ));
+        let nom = e.file_name().to_string_lossy().into_owned();
+        // Un transfert en cours : `telecharger.sh` le nomme ainsi jusqu'à son contrôle.
+        if !nom.starts_with('.') {
+            presentes.push((nom, e.metadata().map_or(0, |m| m.len())));
+        }
     }
     let mut scenes = String::new();
     for e in std::fs::read_dir(dossier.join("scenes"))

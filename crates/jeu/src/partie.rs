@@ -6,9 +6,11 @@ use kerr_contenu::ErreurContenu;
 use kerr_contenu::scene::{Lire, Scene};
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
-use kerr_mesures::longueur::Metres;
+use kerr_mesures::longueur::{HauteurEllipsoidale, Metres};
+use kerr_mesures::math::{atan2, hypot};
 use kerr_mesures::temps::{DateUtc, Duree, Instant, QualiteUtc, Tai};
 use kerr_mesures::unite::Unite;
+use kerr_monde::figure::Geodesique;
 use kerr_monde::systeme::Systeme;
 use kerr_session::{
     Action, Attendu, Auteur, Canal, Champ, ErreurDocument, ErreurSauvegarde, Fabriques, IdOrdre, IdSession,
@@ -259,6 +261,32 @@ impl Partie {
                 let avant = self.point().clone();
                 let point = Point {
                     cible: nom,
+                    ecart: (Radians(0.0), Radians(0.0)),
+                    ..avant
+                };
+                self.pilote.aller(&self.systeme, point, false)?;
+                Ok(())
+            }
+            Commande::Lieu(longitude, latitude) => {
+                if !(longitude.abs() <= 180.0 && latitude.abs() <= 90.0) {
+                    return Err(RefusPartie::Valeur);
+                }
+                let avant = self.point().clone();
+                let rang = self.systeme.rang(&avant.ancre).unwrap_or(0);
+                // La caméra se place depuis le centre du corps, une carte se lit perpendiculaire au sol : jusqu'à 21 km d'écart.
+                let sol = self.systeme.astres()[rang]
+                    .figure
+                    .vers_corps_fixe(Geodesique {
+                        longitude: Radians::depuis_degres(longitude),
+                        latitude: Radians::depuis_degres(latitude),
+                        hauteur: HauteurEllipsoidale(Metres(0.0)),
+                    })
+                    .v;
+                let point = Point {
+                    cible: avant.ancre.clone(),
+                    solidaire: true,
+                    longitude: Radians(atan2(sol.y, sol.x)),
+                    latitude: Radians(atan2(sol.z, hypot(sol.x, sol.y))),
                     ecart: (Radians(0.0), Radians(0.0)),
                     ..avant
                 };

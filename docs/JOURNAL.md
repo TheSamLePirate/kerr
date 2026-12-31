@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Le jeu s'endormait, et une descente jouée dans l'application
+
+- **Trouvé en jouant la première descente dans la vraie fenêtre.** Au bout de 26 secondes, le jeu tombait de 115 à 9 images par seconde, sur Terre immobile comme en mouvement, et y restait. macOS endort une application dont la fenêtre n'a pas le clavier : priorité 4 au lieu de l'ordinaire, processeur presque au repos.
+- **Corrigé.** Le jeu déclare un travail en temps réel tant qu'il tourne (`veille.rs`). 114,7 images par seconde pendant 45 secondes. La mise en veille de l'écran reste permise.
+- **Conséquence.** Tout relevé de plus de 26 secondes fait dans la fenêtre sans le clavier est suspect. Les mesures de `kerr-capture`, sans fenêtre, ne sont pas concernées.
+- **Aller au-dessus d'un lieu.** Commande `lieu <longitude> <latitude>`, en coordonnées de carte. Confondre la latitude d'une carte et l'angle au centre manquerait le lieu de 21 km : `un_lieu_se_rejoint`.
+- **`outils/descente.sh`.** De l'orbite au sol et retour, avec bandeau, captures et bilan par altitude. Sans l'archive de relief, la caméra s'arrête à 100 km : prévu, à rejouer avec elle.
+- **Limites.** Pas d'essai automatique de la mise en veille : il faudrait une fenêtre et une minute. `outils/reference.sh` et `outils/descente.sh` la verraient.
+
 ## 2026-12-31 · J03 · Semis de points dans une nappe basse, cause non trouvée
 
 - **Vu.** De l'orbite, au bord des tours, de petits points sombres en grille dans une nappe basse et pleine. Ils existaient avant les deux nappes. À l'arrêt ils s'effacent en une seconde, et ils disparaissent avec cinq fois plus de pas.
