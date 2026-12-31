@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Semis de points dans une nappe basse, cause non trouvée
+
+- **Vu.** De l'orbite, au bord des tours, de petits points sombres en grille dans une nappe basse et pleine. Ils existaient avant les deux nappes. À l'arrêt ils s'effacent en une seconde, et ils disparaissent avec cinq fois plus de pas.
+- **Établi.** La grille est celle du tirage au sort des rayons. Un rayon fautif touche la nappe mais n'en arrête que la moitié. La zone a des bords droits, comme les cases de bornes.
+- **Écarté par essai.** Budget de pas épuisé, saut par-dessus la nappe, pas qui grandissent trop vite, distance libre trop grande. Aucun ne change l'image.
+- **Corrigé en chemin, sans effet sur ce défaut.** La borne basse d'une région pouvait dépasser le sommet d'une nappe voisine, contrairement à ce qu'elle promet. Essai : `une_base_ne_depasse_pas_le_sommet`. Les volumes proches descendent parfois plus bas, à qualité égale contre le calcul dense. Trois images de référence refaites.
+
 ## 2026-12-31 · J03 · Où passe le temps des nuages, et le niveau de départ
 
 - **Mesuré, M1 Max, 1 920 × 1 080, passe des corps, au plus court.** Avion 17,9 ms : marche des rayons 12 à 13, réunion des images 0,6, ombres des nuages 1 à 3, sol et air le reste. Sans nuages : 4,4.

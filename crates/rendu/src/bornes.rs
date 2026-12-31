@@ -19,16 +19,26 @@ const SOMMET_BAS: u8 = 13;
 pub struct Extremes {
     pub cote: usize,
     pub valeurs: Vec<u8>,
+    /// Plus bas sommet de chaque case. Une base ne reste jamais au-dessus : `interpreter` la descend sous le sommet. Vide
+    /// pour une autre grandeur.
+    pub creux: Vec<u8>,
 }
 
 /// Plus haut sommet de chaque case, zéro si elle est claire.
 pub fn sommets(i: &Image) -> Extremes {
-    extremes(
+    let hauts = extremes(
         i,
         CASE,
         0,
         |c, v, a: u8| if c[0] > RIEN { a.max(v).max(SOMMET_BAS) } else { a },
-    )
+    );
+    let creux = extremes(i, CASE, 255, |c, v, a: u8| {
+        if c[0] > RIEN { a.min(v.max(SOMMET_BAS)) } else { a }
+    });
+    Extremes {
+        creux: creux.valeurs,
+        ..hauts
+    }
 }
 /// Plus basse base de chaque case. La carte des bases est deux fois plus grossière que celle des sommets.
 pub fn bases(i: &Image) -> Extremes {
@@ -66,7 +76,11 @@ fn extremes(i: &Image, case: usize, depart: u8, f: impl Fn(&[u8], u8, u8) -> u8)
         let v = &mut valeurs[k / i.largeur / case * cote + k % i.largeur / case];
         *v = f(c, c[1], *v);
     }
-    Extremes { cote, valeurs }
+    Extremes {
+        cote,
+        valeurs,
+        creux: Vec::new(),
+    }
 }
 
 /// Cases d'une face pour les sommets du relief : quarante kilomètres sur la Terre, onze sur la Lune.
@@ -111,11 +125,13 @@ pub fn reliefs(r: &Relief, (bas, haut): (f64, f64), marge: impl Fn(f64) -> f64) 
         .map(|valeurs| Extremes {
             cote: COTE_RELIEF,
             valeurs,
+            creux: Vec::new(),
         })
         .collect();
     let vides = Extremes {
         cote: COTE_RELIEF,
         valeurs: vec![0; COTE_RELIEF * COTE_RELIEF],
+        creux: Vec::new(),
     };
     niveaux(&sommets.iter().collect::<Vec<_>>(), &[&vides; 6])
 }
@@ -155,7 +171,11 @@ pub fn niveaux(sommets: &[&Extremes], bases: &[&Extremes]) -> Vec<Niveau> {
     let mut brut: Niveau = sommets
         .iter()
         .zip(bases)
-        .map(|(s, b)| s.valeurs.iter().zip(&b.valeurs).map(|(&s, &b)| [s, b]).collect())
+        .map(|(s, b)| {
+            let creux = s.creux.iter().copied().chain(core::iter::repeat(255));
+            let deux = s.valeurs.iter().zip(&b.valeurs).zip(creux);
+            deux.map(|((&s, &b), c)| [s, b.min(c)]).collect()
+        })
         .collect();
     // Une nappe se prolonge d'une case au plus au-delà de sa mesure : `nappes`.
     brut = elargir(&brut, cote);
@@ -279,6 +299,17 @@ mod essais {
         for niveau in &n {
             assert!(niveau[0].contains(&[180, 10]));
         }
+    }
+
+    /// La carte des bases, plus grossière, peut annoncer une base plus haute que le sommet d'à côté. Le moteur la descend
+    /// alors sous ce sommet, et la borne avec elle.
+    #[test]
+    fn une_base_ne_depasse_pas_le_sommet() {
+        let carte = sommets(&image(64, &[(20, 20, [200, 25])], [200, 150]));
+        let plate = bases(&image(32, &[], [120, 0]));
+        let n = niveaux(&[&carte; 6], &[&plate; 6]);
+        assert_eq!(n[0][0][5 * 16 + 5], [150, 25]);
+        assert_eq!(n[0][0][12 * 16 + 12], [150, 120]);
     }
 
     /// Une nappe se prolonge au-delà de sa mesure : un saut d'une case ne doit pas la traverser.

@@ -90,7 +90,7 @@ fn separer(n: vec3f, k: Champ, niveau: f32, h: f32) -> Champ {
     o.sommet = mix(k.sommet, select(bas, bas + monte, haute), part);
     // L'épaisseur de la nappe basse n'est pas mesurée ici : celle d'un cumulus de cette hauteur, sans descendre sous les
     // bornes de la région.
-    o.base = max(o.sommet - select(mix(e, clamp(0.45 * bas, 250.0, min(e, 900.0)), part), e, haute), 0.0);
+    o.base = max(o.sommet - select(mix(e, clamp(0.45 * bas, 250.0, min(e, EPAISSEUR_BASSE)), part), e, haute), 0.0);
     o.c *= mix(1.0, smoothstep(0.0, 0.5, select(1.0 - t, t, haute)), part);
     if t > 0.02 && t < 0.98 {
         o.autre = max(select(bas + monte - e - h, h - bas, haute), 0.0);
