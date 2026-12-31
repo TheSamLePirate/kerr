@@ -1,8 +1,8 @@
 // Lecture du volume d'air de `aerien.wgsl`, et la forme commune aux deux côtés.
 
-const AZIMUTS = 64u;
+const AZIMUTS = 128u;
 const HAUTEURS = 96u;
-const PROFONDEURS = 40u;
+const PROFONDEURS = 96u;
 
 // Hauteur au-dessus de l'horizon [rad] du cran y. Première moitié : sous l'horizon, du plus bas à l'horizon.
 fn hauteur_de(a: Aerien, y: f32) -> f32 {

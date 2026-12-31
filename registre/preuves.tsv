@@ -38,3 +38,5 @@ KR-18	crates/rendu/tests/scene.rs::rendu_reproductible	La même vue, une autre e
 KR-15	crates/rendu/tests/scene.rs::le_grain_du_sol_ne_se_repete_pas	Sol plat et uni, huit cents mètres. Défaut remis : ressemblance de 0,99, pour 0,35 permis
 KR-21	crates/jeu/tests/partie.rs::tenir_avant_mene_a_la_lune_et_s_y_arrete	Orbite haute, montée, visée, touche avant. Défaut : la Lune manquée de 30 000 km. Corrigé : posée à moins de 1 800 km du centre
 KR-22	crates/vue/tests/elan.rs::avancer_vers_un_corps_suivi_du_regard	Arrivée à l'aplomb de la Lune. Défaut : 0,63 radian en une image. Corrigé : moins de 0,05
+KR-23	crates/rendu/tests/scene.rs::des_nuages_epars_laissent_des_rayons	Nuages épars, Soleil du soir : lumière gardée par la moitié de l'image: 0,98. Défaut : 0,83
+KR-24	crates/rendu/src/moteur.rs::un_point_arrete_ne_retire_pas_les_memes_valeurs	Soixante-quatre tirages différents par point, contre quatre. L'image arrêtée elle-même a été regardée, pas mesurée

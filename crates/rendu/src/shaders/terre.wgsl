@@ -311,7 +311,7 @@ const UNITE_VOLUME = 16.0;
 // `cumul.wgsl` réunit les images.
 // Ombre des nuages au sol, à l'abscisse `s`. Un seul appel par programme : recopiée à chaque endroit qui en a besoin, cette longue
 // recherche en faisait un que le rendu logiciel de Windows n'arrivait plus à traduire.
-fn ombre_au_sol(r: Rayon, s: f32, vue: bool) -> f32 {
+fn ombre_au_sol(r: Rayon, s: f32) -> f32 {
     let p = r.q + r.d * s;
     let n = normale_haute(p);
     // L'astre qui éclaire ce lieu : la Lune quand le Soleil ne touche plus le sol.
@@ -322,7 +322,7 @@ fn ombre_au_sol(r: Rayon, s: f32, vue: bool) -> f32 {
         return 1.0;
     }
     let e = empreinte(r, s, n);
-    return ombre_nuages(p, u, mu, sqrt(length(e.x) * length(e.y)), vue);
+    return ombre_nuages(p, u, mu, sqrt(length(e.x) * length(e.y)));
 }
 
 @fragment
@@ -370,7 +370,7 @@ fn nuager(@builtin(position) place: vec4f) -> Doux {
         o.dessous = vec4f(exposer(traverser(r, s, fin, 3, fin).lumiere), o.dessous.a);
     }
     // Un rayon qui frôle l'horizon a son point le plus bas loin derrière la montagne qui l'arrête.
-    o.dessus.a = ombre_au_sol(r, sol, o.volume.a > 0.02);
+    o.dessus.a = ombre_au_sol(r, sol);
     return o;
 }
 fn doux(t: texture_2d<f32>, place: vec2f) -> vec4f {

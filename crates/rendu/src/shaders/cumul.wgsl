@@ -7,7 +7,7 @@ struct Reprise {
     // Chemin de la caméra depuis l'image d'avant, espace unité. Calculé en double précision : la différence de deux places
     // sur la planète perdrait ici un tiers de point d'image. w : images déjà réunies.
     o: vec4f,
-    // Point de référence de l'image d'avant.
+    // Point de référence de l'image d'avant. z : plus petite part d'un nouveau point, vue arrêtée.
     reference: vec4f,
 };
 @group(2) @binding(0) var volume_demi: texture_2d<f32>;
@@ -114,7 +114,7 @@ fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
     // Seul un point calculé ici même corrige vraiment l'histoire. Un voisin ne ferait que l'adoucir.
     // Au premier tour, il la remplace.
     let tours = floor(reprise.o.w / (image.demi.z * image.demi.z));
-    let part = max(1.0 / (tours + 1.0), 0.14) * plus_pres;
+    let part = max(1.0 / (tours + 1.0), mix(reprise.reference.z, 0.14, vif)) * plus_pres;
     let o = mix(vieux, neuf, part);
     return vec4f(max(o.rgb, vec3f(0.0)), clamp(o.a, 0.0, 1.0));
 }
