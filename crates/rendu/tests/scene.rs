@@ -887,6 +887,12 @@ fn les_sauts_ne_ratent_aucun_nuage() {
             basse(30.4, -4.6, 6.3835e6, 82.0, 60.0),
             date(2026, 6, 21, 14, 0),
         ),
+        // Des nappes minces l'une derrière l'autre : la lumière d'un point ne doit pas se prendre dans l'air qui les sépare.
+        (
+            "sous des altocumulus",
+            basse(-28.5, 49.5, 6.367272e6, 108.0, 60.0),
+            date(2026, 10, 2, 15, 0),
+        ),
     ];
     let mut fautes = Vec::new();
     let combien = if b.lent() { 1 } else { vues.len() };

@@ -2,6 +2,21 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Nuages : éclairer ensemble
+
+- **Mesuré.** En avion, éclairer coûtait 4,5 ms sur 9, alors qu'un rayon n'éclaire que 1,6 point. Dans un paquet de 32 rayons, chacun éclairait à un tour différent, et tous attendaient.
+- **Changé.** La marche note jusqu'à cinq points avec leur poids dans l'image, puis le paquet les éclaire ensemble. Deux points ne se fondent que s'ils sont voisins : entre deux nuages, leur moyenne tomberait dans l'air clair, trop éclairé.
+- **Résultat, M1 Max, image entière, 1 280 × 720, un point sur neuf, au plus court.** Altocumulus 15,8 → 12,7 ms, cirrus 9,4 → 8,6 et 12,4 → 10,6, nuage de mer 7,9 → 7,2. Avant le réglage final du carnet : avion 13,5 → 11,3, sol 10,5 → 9,3, sous la couche au couchant 11,9 → 10,0, orage 11,0 → 9,6. Orbite inchangée : 5,3 → 5,2.
+- **Deux erreurs en chemin.** Tout moyenner faisait des taches blanches sous les altocumulus. Garder le seul point le plus visible les effaçait, mais changeait l'éclat du voile : 1,8 % d'écart. Avec cinq notes, 0,28 %.
+- **Preuve.** `les_sauts_ne_ratent_aucun_nuage` a une vue sous des altocumulus. Sa référence éclaire chaque point sur-le-champ, sans carnet, pour rester indépendante. Limite : l'essai refuse le second défaut, pas le premier, trop petit dans ce ciel en cartes grossières.
+- **Essayé et retiré.** Lire la carte des nuages une fois au lieu de deux par point : aucun gain. En orbite rien ne domine plus, il faudrait moins de tours.
+
+## 2026-12-31 · J03 · Tournée des huit ciels, deux essais écartés
+
+- **Regardé.** Stratus, altocumulus, deux cirrus, congestus, deux orages, intérieur d'un nuage de mer : 7,8 à 17,9 ms par image, M1 Max, 1 280 × 720, un point sur neuf. Films : plongeon 13,3 ms en médiane, vol au couchant 14,7.
+- **Grand orage éclairé de face, un peu froissé.** Assombrir les grands creux d'après la part de ciel que voient les environs : presque rien ne change. Creuser des sillons d'un à deux kilomètres dans les tours : peu d'effet, et des lambeaux au sommet. Rien n'est adopté.
+- **À reprendre.** Un cirrus montre des filets verticaux : sa forme ne penche pas avec la hauteur, comme le ferait le vent. À traiter avec le vent.
+
 ## 2026-12-31 · J03 · Nuages : entrer dans un nuage sans boucle interne
 
 - **Mesuré.** En orbite, un rayon fait 11 tours de recherche et n'éclaire que 1,4 point, mais chaque entrée de nuage relançait jusqu'à cinq calculs de forme dans une boucle interne que tout le paquet du GPU attendait : 4 ms sur 8,5.
