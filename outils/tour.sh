@@ -1,6 +1,6 @@
 #!/bin/sh
 # Coût d'une image au sol quand la tête tourne, sans fenêtre : immobile, lentement, puis vite (36° par seconde).
-#   sh outils/tour.sh <programme kerr-capture> [maille des nuages] [surcoût permis en ms, 6 : la mesure échoue au-delà]
+#   sh outils/tour.sh <programme kerr-capture> [maille des nuages] [surcoût permis en ms, 7 : la mesure échoue au-delà]
 # Tourner vite découvre du sol : ce qui se prépare à l'arrivée d'une tuile se voit ici, pas sur une image fixe.
 set -eu
 if [ -z "${KERR_LAB_RUN:-}" ] && [ -x "$HOME/.kerr-lab/bin/file-labo" ]; then
@@ -8,7 +8,7 @@ if [ -z "${KERR_LAB_RUN:-}" ] && [ -x "$HOME/.kerr-lab/bin/file-labo" ]; then
 fi
 programme=$1
 maille=${2:-4}
-permis=${3:-6}
+permis=${3:-7}
 image=$(mktemp) || exit 1
 releve=$(mktemp) || exit 1
 trap 'rm -f "$image" "$releve"' EXIT

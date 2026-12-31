@@ -2352,8 +2352,21 @@ impl SceneGpu {
             {
                 continue;
             }
+            // Derrière une crête, une tuile ne se verrait pas : au sol, une sur trois.
+            let dernier = corps.fines[2]
+                .filter(|_| corps.terrain.is_some())
+                .map(|f| self.fines[f].niveaux().1 as u8);
+            let visibles = dernier.and_then(|d| terrain::visibles(vu, &proj, &corps.altitudes, d));
             for f in corps.fines.into_iter().flatten() {
-                demandes.extend(self.fines[f].demander(vu, &proj, &corps.altitudes, self.image, f));
+                let fines = &mut self.fines[f];
+                demandes.extend(fines.demander(
+                    vu,
+                    &proj,
+                    &corps.altitudes,
+                    visibles.as_ref(),
+                    self.image,
+                    f,
+                ));
             }
             // Assez bas pour s'y poser : le sol exact.
             let sous = SousCamera::new(vu.axes.appliquer(-vu.vers), vu.rayons);
@@ -2433,6 +2446,11 @@ impl SceneGpu {
             }
             c.altitudes.garder(cle, h);
         }
+    }
+
+    /// Flou dû aux tuiles qui n'ont pas encore paru, par carte de tuiles : niveaux de détail manquants, en moyenne.
+    pub fn retards(&self) -> Vec<f64> {
+        self.fines.iter().map(Fines::retard).collect()
     }
 
     /// Une demande que l'hôte n'a pas pu servir maintenant. Elle reviendra.

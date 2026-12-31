@@ -1967,6 +1967,93 @@ fn tuile_de_motif(cle: Cle, origine: Option<f64>) -> Tuile {
     Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
 }
 
+/// Une tuile plus fine paraît peu à peu par-dessus celle qu'elle remplace. Longtemps, elle repartait de la carte de base : un éclair
+/// de flou à chaque niveau, quatre de suite en tournant la tête.
+#[test]
+fn un_fondu_part_de_la_tuile_d_avant() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    b.moteur.effets = Effets {
+        nuages: false,
+        air: false,
+        reflets: false,
+        villes: false,
+        halo: false,
+        ..effets_de_mesure()
+    };
+    let lon = f64::to_radians(20.0);
+    let archives = Archives {
+        tables: [(
+            "fin/terre-jour.ktui".to_owned(),
+            table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14),
+        )]
+        .into(),
+        pile: 128,
+    };
+    let mut gpu = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let unie = |couleur: [u8; 4]| {
+        let image = Image {
+            largeur: GRAND,
+            hauteur: GRAND,
+            canaux: Canaux::Rgba,
+            octets: couleur.repeat(GRAND * GRAND),
+        };
+        Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
+    };
+    let (large, fine) = (unie([200, 60, 60, 255]), unie([60, 200, 60, 255]));
+    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + 3_000.0, 60.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 3, 21, 11, 0));
+    let mut fines = Vec::new();
+    loop {
+        let demandes = gpu.demander(&c, TAILLE);
+        if demandes.is_empty() {
+            break;
+        }
+        for d in demandes {
+            if d.cle.niveau >= 10 {
+                fines.push(d);
+            } else {
+                gpu.poser(&b.p, d.carte, d.cle, Some(&large));
+            }
+        }
+    }
+    assert!(!fines.is_empty());
+    let centre = |b: &mut Banc, gpu: &mut SceneGpu, dt: f64, coupe: bool| {
+        let demande = Demande {
+            cliche: &c,
+            vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+            taille: TAILLE,
+            dt: Duration::from_secs_f64(dt),
+            coupe,
+        };
+        b.moteur.dessiner(&b.p, gpu, &demande).unwrap();
+        b.moteur.luminances(&b.p).unwrap()[(TAILLE.1 / 2 * TAILLE.0 + TAILLE.0 / 2) as usize]
+    };
+    let avant = centre(b, &mut gpu, 0.0, true);
+    for d in &fines {
+        gpu.poser(&b.p, d.carte, d.cle, Some(&fine));
+    }
+    // Elles paraissent, à peine commencées.
+    centre(b, &mut gpu, 0.001, false);
+    let debut = centre(b, &mut gpu, 0.001, false);
+    let mut apres = debut;
+    for _ in 0..4 {
+        apres = centre(b, &mut gpu, 1.0, false);
+    }
+    println!("avant {avant:?}, au début du fondu {debut:?}, après {apres:?}");
+    assert!(avant[0] > 1.5 * avant[1], "{avant:?}");
+    for (a, d) in avant.iter().zip(debut) {
+        assert!((d - a).abs() < 0.05 * avant[0], "{avant:?} puis {debut:?}");
+    }
+    assert!(apres[1] > 1.5 * apres[0], "{apres:?}");
+    b.moteur.effets = effets_de_mesure();
+}
+
 /// Tourner la tête au sol fait arriver des tuiles à chaque image. Préparer leurs ombres y tient dans un petit budget : la première
 /// version coûtait dix fois plus, et l'image passait de 60 à 30 par seconde pendant tout le tour.
 #[test]
@@ -2042,11 +2129,12 @@ fn les_tuiles_qui_arrivent_tiennent_dans_leur_budget() {
         d.sort_by(f64::total_cmp);
         d[d.len() / 2]
     };
-    let arrivee = mediane(&durees[3..13]);
+    // Trois par image : huit images de travail, la première encore froide.
+    let arrivee = mediane(&durees[2..8]);
     let repos = mediane(&durees[durees.len() - 10..]);
     println!("{reliefs} tuiles de relief : {arrivee:.2} ms par image pendant l'arrivée, {repos:.2} au repos");
-    assert!(reliefs > 30, "{reliefs}");
-    assert!(arrivee < 2.5 * repos, "{arrivee} ms contre {repos}");
+    assert!(reliefs >= 24, "{reliefs}");
+    assert!(arrivee < 3.5 * repos, "{arrivee} ms contre {repos}");
 }
 
 /// Un mur de 500 m, du sud au nord, lu dans une tuile de relief, porte son ombre à la bonne distance. Le parcours entier : la

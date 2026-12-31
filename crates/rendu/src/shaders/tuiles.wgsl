@@ -91,9 +91,9 @@ fn ranger(l: Lieu, niveau: u32) -> Rangement {
 // Tuiles présentes de chaque archive. Une table de hachage : elle ne pèse rien pour ce qui n'est pas là, à tout niveau.
 struct Index {
     // Par couche : part de son fondu, base et pas de ses hauteurs [m].
-    couches: array<vec4f, 256>,
+    couches: array<vec4f, 512>,
     // Clé, puis couche et couche d'avant. `tuiles.rs` l'écrit.
-    cases: array<vec2u, 2048>,
+    cases: array<vec2u, 4096>,
 };
 fn chercher(rang: u32, face: u32, tuile: vec2u, niveau: u32) -> u32 {
     let cle = tuile.x | tuile.y << 16u;
@@ -101,7 +101,7 @@ fn chercher(rang: u32, face: u32, tuile: vec2u, niveau: u32) -> u32 {
     var h = cle * 2654435761u ^ bas * 2246822519u;
     h ^= h >> 15u;
     for (var i = 0u; i < 16u; i++) {
-        let c = index_tuiles[rang].cases[(h + i) & 2047u];
+        let c = index_tuiles[rang].cases[(h + i) & 4095u];
         if c.y == 0u {
             return 0u;
         }
@@ -158,9 +158,9 @@ fn placer(rang: u32, l: Lieu, d: vec3f, largeur: f32, reglage: vec4f) -> PlaceTu
     p.face = axes_de_face(l.face);
     p.ma = dot(d, p.face.m);
     p.uv = vec2f(dot(d, p.face.s), dot(d, p.face.t)) / p.ma * 0.5 + 0.5;
-    p.couche = vec2i(i32((c >> 8u) & 255u), select(-1, i32((c >> 16u) & 255u), (c >> 28u) == 1u));
+    p.couche = vec2i(i32((c >> 8u) & 511u), select(-1, i32((c >> 17u) & 511u), ((c >> 30u) & 1u) == 1u));
     p.part = index_tuiles[rang].couches[p.couche.x].x;
-    let nb = (c >> 24u) & 15u;
+    let nb = (c >> 26u) & 15u;
     p.a = (ranger(l, u32(niveau)).dans * TUILE + TUILE_MARGE) / TUILE_GRANDE;
     p.b = (ranger(l, nb).dans * TUILE + TUILE_MARGE) / TUILE_GRANDE;
     p.echelle = vec2f(exp2(f32(niveau)), exp2(f32(nb))) * (TUILE / TUILE_GRANDE);

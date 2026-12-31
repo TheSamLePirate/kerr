@@ -2,6 +2,18 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Le paysage reste net quand on tourne la tête
+
+- **Défaut principal, à la session Terre, présent depuis le premier relief.** Une tuile plus fine doit paraître peu à peu par-dessus celle qu'elle remplace. Le programme cherchait la tuile d'avant avec un test toujours faux : l'image repartait de la carte de base, à des kilomètres par point, à chaque niveau. En tournant, quatre éclairs de flou de suite. La Lune avait le même.
+- **Un second derrière lui.** Deux niveaux arrivés ensemble : le plus fin se fondait avec l'intermédiaire, que personne n'avait vu. Chacun part maintenant de ce qui était à l'écran (`Fines::remplacee`), et tous se fondent en même temps.
+- **Tuiles masquées** (`terrain::visibles`). Au sol à Chamonix, une vue demandait 269 à 345 tuiles de relief pour 256 places : il en manquait sans bouger. Celles qu'une crête cache à coup sûr ne sont plus demandées : 152 à 229. Même calcul que pour les parcelles, éprouvé par le même essai.
+- **Débit.** Huit tuiles posées par image au lieu de quatre, trois horizons cuits au lieu de deux, 512 places pour la couleur d'un lieu au mètre. Demander plus de tuiles d'avance ne changeait rien. Un fondu se presse, 0,1 s au lieu de 0,3, quand une tuile plus fine attend derrière.
+- **Mesure, Mac mini M1, tuiles servies au rythme du jeu à 30 images par seconde** (`outils/flou.sh`, nouveau). Niveaux de détail manquants en médiane, 1 voulant dire deux fois trop flou. Tour complet en dix secondes : couleur 1,63 avant, 0,43 après ; relief 1,02 et 0,36. Quart de tour en cinq secondes : 0,61 et 0,08 ; 0,34 et 0,10. La note « avant » compte un fondu depuis sa mère, la note « après » depuis ce qui était à l'écran.
+- **Regardé.** La même image d'un tour avant, après, et toutes tuiles chargées : le grain de la forêt manquait avant, il y est après.
+- **Coût, Mac mini M1**, `outils/tour.sh`, médianes : vite 38,4 ms contre 39,8 sur la même branche avant ces corrections, vite sans nuages 28,8 contre 29,6. Le tri des tuiles rend ce que prend la troisième cuisson. Processeur, choisir et poser les tuiles : 4,1 ms par image contre 3,4 pendant le tour rapide. Mémoire graphique : 89 Mio de plus, 1 658 en tout.
+- **Preuve.** `un_fondu_part_de_la_tuile_d_avant` : sur un sol rouge couvert de tuiles vertes, le rouge tombait de 23 461 à 1 335 au début du fondu ; il y reste, 24 011.
+- **Limites.** Au pied de la caméra, la photo n'a qu'un point tous les 30 cm : le sol y reste flou, même tout chargé. Au pire moment d'un tour rapide, il manque encore un niveau.
+
 ## 2026-12-31 · J03 · Mêmes nuages sur toute carte graphique, et la Lune jouée d'un trait
 
 - **Défaut trouvé par la CI.** Sous Direct3D 12, 33 essais sur 34 : deux vues proches montraient les mêmes nuages, mais pas la même forme. 8,5 % des points à plus de huit niveaux.
