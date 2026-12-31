@@ -82,6 +82,16 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-033 · Scène de référence du moteur.** Demande de Sam, 31 décembre 2026 : nuages plus beaux avec ombres et lumière justes, tous les effets avec la meilleure technique connue, réglages et interrupteurs, « la terre AAA+ vue de l'orbite avec tous les effets », la Lune jusqu'au sol « avec les meilleures données », et « on doit valider cette scene ». Lu comme : la Terre de l'orbite, la Lune de l'espace jusqu'au sol. Deux scènes de validation, un parcours qui montre chaque effet, et l'accord de Sam avant de clore. Sources retenues : [étude des données](../../analyse-refonte-kerr/plan-rust/15-donnees-terre-lune.md).
 
+**D-034 · Des nuages mesurés, pas dessinés.** Demande de Sam, 31 décembre 2026 : « Les nuages sont pas assez bien/beau », et pour le direct, « j'ai ça : sat-clouds-lab ». Quatre grandeurs remplacent la carte de blanc de 2002 : couverture, sommet, base et épaisseur optique.
+
+- **Terre de référence** : une journée des satellites NOAA-20 et 21 (VIIRS, 750 m), le 2 octobre 2026. Près de l'équinoxe, les deux pôles sont éclairés, donc mesurés. Chaque lieu est vu vers 13 h 30, heure locale : ce n'est pas un instant, c'est un tour de la Terre.
+- **Temps réel, plus tard** : le champ de sat-clouds-lab, un pas toutes les dix minutes, à 5,5 km et entre 61° sud et nord. Mêmes quatre grandeurs, donc même rendu. Il passera par le cache de téléchargement (D-026), jamais par une scène de J03, qui reste sans réseau.
+- **Interprété** : les cumulus plus petits qu'un point de 750 m, la base là où elle n'est pas mesurée, et toute forme sous la maille de la carte, 2,4 km.
+
+**D-035 · Le blanc de l'image est celui du Soleil hors de l'air.** Remplace le blanc au sol de D-022. Vus de l'espace, la Lune et les sommets des nuages sont neutres ; avec l'ancien réglage, ils tiraient au lilas. Un réglage propre au sol viendra avec les scènes au sol.
+
+**D-036 · Un monde continu, de l'orbite au sol.** Demande de Sam, 31 décembre 2026 : le maximum de détail à chaque altitude, sans rupture, avec un niveau de détail virtuel pour le sol et les nuages ; puis le LiDAR de l'IGN, des États-Unis, de la Suisse et du Luxembourg, les bâtiments, les routes, l'eau et la météo ; aucun calcul fait deux fois sans raison ; 24 images par seconde au pire à la fin sur Mac mini M1, M1 Max et la L4 de Google ; et des preuves du niveau atteint. Principe, ordre et preuves : [plan 16](../../analyse-refonte-kerr/plan-rust/16-monde-continu.md). Les cibles des lots en cours ne baissent pas.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |
