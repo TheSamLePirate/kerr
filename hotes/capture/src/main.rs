@@ -9,7 +9,7 @@
 //! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-air, ombres-relief, detail-lune, detail-sol, air, villes, reflets,
 //! relief, halo>, maille-nuages=1 à 4, contraste=1.25, couleur=1.15.
 //!
-//! Film : film=<images> et fin-longitude, fin-latitude, fin-distance, fin-haut, fin-droite, fin-champ. La sortie est alors une
+//! Film : film=<images> et fin-longitude, fin-latitude, fin-distance, fin-haut, fin-droite, fin-cap, fin-champ. La sortie est alors une
 //! suite d'images brutes RGBA, à donner à ffmpeg. En attendant l'outil vidéo de J04.
 
 use std::collections::BTreeMap;
@@ -143,7 +143,8 @@ fn executer(args: &[String]) -> Resultat<()> {
             "haut" => p.ecart.1 = degres()?,
             "cap" => p.cap = degres()?,
             "film" => film = v.parse()?,
-            "fin-longitude" | "fin-latitude" | "fin-distance" | "fin-haut" | "fin-droite" | "fin-champ" => {
+            "fin-longitude" | "fin-latitude" | "fin-distance" | "fin-haut" | "fin-droite" | "fin-champ"
+            | "fin-cap" => {
                 fin.insert(&k[4..], v.parse::<f64>()?);
             }
             "bornes" => libre = v == "non",
@@ -267,6 +268,7 @@ fn executer(args: &[String]) -> Resultat<()> {
                     "latitude" => p.latitude = entre(p.latitude),
                     "haut" => p.ecart.1 = entre(p.ecart.1),
                     "droite" => p.ecart.0 = entre(p.ecart.0),
+                    "cap" => p.cap = entre(p.cap),
                     "champ" => p.champ = entre(p.champ),
                     // Au-dessus du sol, chaque seconde divise l'altitude d'autant.
                     _ => {
