@@ -2,6 +2,16 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Nuages : entrer dans un nuage sans boucle interne
+
+- **Mesuré.** En orbite, un rayon fait 11 tours de recherche et n'éclaire que 1,4 point, mais chaque entrée de nuage relançait jusqu'à cinq calculs de forme dans une boucle interne que tout le paquet du GPU attendait : 4 ms sur 8,5.
+- **Changé.** La distance au bord est connue des deux côtés de l'entrée : le bord se vise par interpolation, et le tour suivant de la même boucle regarde là. La densité se prend au milieu du pas, sans calcul de plus, au lieu de son début.
+- **Résultat, M1 Max, image entière, au plus court, 1 280 × 720, un point sur neuf.** Orbite 7,0 → 5,3 ms, vue de 17 km 12,4 → 9,9, avion 15,3 → 13,6, sol 11,8 → 10,4, sous la couche au couchant 13,0 → 11,9, orage 11,7 → 10,9. En 1 920 × 1 080, passe des corps seule : orbite 12,5 → 9,3, avion 24,7 → 20,7, sol 17,8 → 16,3.
+- **Justesse.** Écart moyen à la référence, avant et après : du sol 0,26 → 0,17 %, d'avion 0,82 → 0,25 %, de 370 km inchangé. En mouvement, un point sur neuf : 3,6 et 4,6 → 3,3 et 4,2 %. En orbite, l'image fixe s'en éloigne en revanche un peu : 2,5 → 3,0 niveaux, sur les plus petits nuages.
+- **Référence.** Poussées à 3 000 pas, les deux marches se rejoignent à 1 % près. À 400, l'ancienne est 1,5 % trop claire et la nouvelle 2 % trop sombre.
+- **Essayé et retiré.** Faire partir le premier pas du bord interpolé : écart doublé en avion. Viser moins profond : aucun effet.
+- **Limites.** Mac mini pas remesuré. Raccord avec la nappe le matin sur l'Atlantique : 1,118 pour une limite de 1,12, parce que la nappe y est environ 9 % trop claire.
+
 ## 2026-12-31 · J03 · Ombres douces des nuages, et plus un point noir à l'horizon
 
 - **Ombres au sol.** Leur bord tout ou rien faisait un escalier, et leur profondeur, comptée par pas de 90 m, un moutonnement. La profondeur était déjà rangée dans le volume de lumière : elle s'y relit. Le trajet vers le Soleil ne cherche plus que le bord, avec la pénombre du disque solaire et jamais plus fin que l'image. Le cœur d'un nuage épais fait maintenant une ombre vraiment sombre. Même temps de calcul.

@@ -97,6 +97,11 @@ struct Goutte {
     tau: f32,
     // Chemin [rayons] sans doute vide autour de ce point.
     libre: f32,
+    // Distance au bord du nuage [rayons], négative dehors. Zéro : inconnue.
+    bord: f32,
+    // Largeur du bord [rayons] et extinction une fois passé.
+    lisiere: f32,
+    coeur: f32,
 };
 
 // Bourgeons des trois tailles d'une lecture du grain, de moyenne à peu près nulle. Forme, érosion et creux d'air sec
@@ -301,7 +306,7 @@ fn vide_ici(f: vec4f, garde: f32) -> bool {
 fn goutte_lue(p: vec3f, lu: Lue, largeur: f32) -> Goutte {
     let km = 0.001 / corps.a.x;
     let f = lu.f;
-    var g = Goutte(0.0, clamp(f.w, 0.0, 1.0), 0.0, PLAFOND, 0.0, 1.0, 0.0, f.y * f.z * 2080.0, 0.0);
+    var g = Goutte(0.0, clamp(f.w, 0.0, 1.0), 0.0, PLAFOND, 0.0, 1.0, 0.0, f.y * f.z * 2080.0, 0.0, f.x / km, (BORD * f.z + 0.02) / km, 1.25 * f.y / corps.a.x);
     if vide_ici(f, lu.garde) {
         g.libre = libre_pres(f, largeur * km) / km;
         return g;
@@ -310,6 +315,7 @@ fn goutte_lue(p: vec3f, lu: Lue, largeur: f32) -> Goutte {
     g.extinction = v.x * f.y / corps.a.x;
     g.bosse = v.z;
     g.libre = franchir(v.y, f.z, largeur * km) / km;
+    g.bord = v.y / km;
     return g;
 }
 fn goutte_pres(p: vec3f, largeur: f32) -> Goutte {
@@ -320,7 +326,7 @@ fn goutte_pres(p: vec3f, largeur: f32) -> Goutte {
 fn goutte(p: vec3f, largeur: f32) -> Goutte {
     let h = altitude(p);
     if h > PLAFOND + 600.0 || h < 0.0 {
-        return Goutte(0.0, 0.0, h, PLAFOND, 0.0, 0.0, 0.0, 0.0, 0.0);
+        return Goutte(0.0, 0.0, h, PLAFOND, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     }
     let km = 0.001 / corps.a.x;
     let large = largeur * km;
@@ -329,7 +335,7 @@ fn goutte(p: vec3f, largeur: f32) -> Goutte {
     let k = champ(normale(p), niveau_champ(largeur));
     let e = k.sommet - k.base;
     let marge = 330.0 * clamp(e / 2600.0, 0.22, 1.25) * montre * (1.0 - k.glace);
-    var g = Goutte(0.0, 0.0, h, k.sommet + marge, k.base - 0.35 * marge, k.c, 0.0, k.tau, 0.0);
+    var g = Goutte(0.0, 0.0, h, k.sommet + marge, k.base - 0.35 * marge, k.c, 0.0, k.tau, 0.0, 0.0, 0.0, 1.25 * extinction_moyenne(k) / corps.a.x);
     if k.c < 0.008 || h > g.sommet || h < g.base {
         return g;
     }
@@ -344,9 +350,13 @@ fn goutte(p: vec3f, largeur: f32) -> Goutte {
             let v = finir(f, p * km, large, 0.0);
             part = mix(part, v.x, montre);
             g.libre = franchir(v.y, f.z, large) / km * montre;
+            g.bord = v.y / km;
+            g.coeur *= montre;
+            g.lisiere = (BORD * f.z + 0.02) / km;
         } else {
             part = 0.0;
             g.libre = franchir(f.x, f.z, large) / km;
+            g.bord = f.x / km;
         }
     }
     g.extinction = part * extinction_moyenne(k) / corps.a.x;
@@ -607,6 +617,42 @@ fn croissance(largeur: f32) -> f32 {
     return mix(0.16, 0.5, smoothstep(40.0 * corps.a.x, 300.0 * corps.a.x, largeur));
 }
 
+// Entrée dans un nuage au bout d'un long pas : la distance au bord est connue avant et après, le bord se vise entre les deux.
+// Ni boucle ni calcul de plus : le tour suivant regarde à la place visée.
+struct Retour {
+    // Distance au bord du dernier point vide [rayons], négative. Zéro : inconnue.
+    dehors: f32,
+    // Abscisse où un nuage est déjà trouvé.
+    plein: f32,
+    fois: i32,
+};
+// Faut-il encore chercher le bord ? Une première fois toujours, puis tant que le point trouvé est trop enfoncé.
+fn trop_loin(k: Goutte, o: Retour, pas: f32, serre: f32) -> bool {
+    return o.fois == 0 || (f32(o.fois) * serre < 4.0 && (k.bord == 0.0 || k.bord > 0.8 * pas));
+}
+fn jusqu_au_plein(o: Retour, s: f32) -> f32 {
+    return select(1.0e9, o.plein - s, o.plein > s + corps.a.x);
+}
+fn revenir(e: ptr<function, Marche>, o: ptr<function, Retour>, saut: ptr<function, f32>, bord: f32, dans: f32) {
+    let connu = (*o).dehors < 0.0 && bord > (*o).dehors;
+    let part = select(0.5, clamp((-18.0 * corps.a.x - (*o).dehors) / (bord - (*o).dehors), 0.05, 1.0), connu);
+    let arriere = *saut - min(part * *saut + dans, 0.95 * *saut);
+    (*o).plein = (*e).s;
+    (*o).fois += 1;
+    (*e).s -= arriere;
+    *saut -= arriere;
+}
+
+// Extinction au milieu du premier pas, quand le point trouvé est tout au bord : la distance au bord prolongée de `encore`,
+// à la pente relevée depuis le dernier point vide.
+fn au_milieu(k: Goutte, o: Retour, saut: f32, encore: f32) -> f32 {
+    if k.bord == 0.0 || o.dehors >= 0.0 || encore <= 0.0 {
+        return k.extinction;
+    }
+    let pente = clamp((k.bord - o.dehors) / max(saut, corps.a.x), 0.0, 1.0);
+    return max(k.extinction, k.coeur * smoothstep(-18.0 * corps.a.x, k.lisiere, k.bord + pente * encore));
+}
+
 // Nuages des volumes proches. Les rayons avancent par paquets sur le GPU, et chaque tour coûte à tous ce que fait le plus
 // lent. Une seule boucle plate, où chacun fait un petit pas par tour, coûte moitié moins que des boucles dans des boucles.
 // Attendre que des voisins demandent la même chose (Aila et Laine, HPG 2009) n'a rien apporté de plus.
@@ -617,14 +663,20 @@ fn marcher_pres(e: ptr<function, Marche>, r: Rayon, b: f32, graine: f32, serre: 
     }
     var saut = 0.0;
     var dedans = 0.0;
+    var retour = Retour(0.0, 1.0e9, 0);
     // Une image de contrôle ne se fie pas aux distances : elle avance à petits pas, même dans l'air clair.
     let prudence = select(1.0e9, 30.0 * m, serre < 1.0);
     for (var i = 0; i < i32(400.0 / serre); i++) {
-        let p = r.q + r.d * (*e).s;
         // Un point s'élargit avec la distance : fin près de la caméra, il suit l'image au loin.
         let loin = (*e).s - r.camera;
         let largeur = point_a(r, (*e).s);
         let fin = serre * max(0.55 * largeur, min(45.0 * m, 9.0 * m + 0.03 * loin) + min(0.008 * max(loin - 4.0e3 * m, 0.0), 350.0 * m));
+        let pas = fin * (0.7 + croissance(largeur) * (dedans + 1.0));
+        // Dans un nuage, la densité se prend au milieu du pas.
+        if dedans > 0.0 {
+            (*e).s += 0.5 * pas;
+        }
+        let p = r.q + r.d * (*e).s;
         let lu = lire_forme(p);
         if (*e).s > b || lu.garde <= 0.0 {
             return;
@@ -634,30 +686,34 @@ fn marcher_pres(e: ptr<function, Marche>, r: Rayon, b: f32, graine: f32, serre: 
             if serre >= 1.0 && lu.f.y <= 0.0 {
                 saut = max(saut, sortie_pres(altitude(p), dot(r.d, normalize(p))) - loin);
             }
-            (*e).s += min(saut, prudence);
+            saut = min(min(saut, prudence), jusqu_au_plein(retour, (*e).s));
+            retour.dehors = lu.f.x * 1000.0 * m;
+            (*e).s += saut;
             dedans = 0.0;
             continue;
         }
         var k = goutte_lue(p, lu, largeur);
         if k.extinction <= 0.0 {
             // Le bord le plus proche est connu. Tirage au sort sur les petits pas seulement.
-            saut = min(max(k.libre, 1.2 * fin * (0.7 + 0.6 * graine)), prudence);
+            saut = min(min(max(k.libre, 1.2 * fin * (0.7 + 0.6 * graine)), prudence), jusqu_au_plein(retour, (*e).s));
+            retour.dehors = k.bord;
             (*e).s += saut;
             dedans = 0.0;
             continue;
         }
-        // Entré d'un long pas : le bord se cherche par moitiés.
-        for (var j = 0; j < 3 && saut > 0.8 * fin; j++) {
-            saut *= 0.5;
-            let essai = goutte_pres(r.q + r.d * ((*e).s - saut), largeur);
-            if essai.extinction > 0.0 {
-                (*e).s -= saut;
-                k = essai;
-            }
+        if dedans <= 0.0 && saut > 1.3 * fin && trop_loin(k, retour, pas, serre) {
+            revenir(e, &retour, &saut, k.bord, 0.5 * pas);
+            continue;
+        }
+        // Le point trouvé est vers le milieu du premier pas.
+        let recul = select(0.5 * min(pas, saut), 0.5 * pas, dedans > 0.0);
+        (*e).s -= recul;
+        if retour.fois == 0 {
+            k.extinction = au_milieu(k, retour, saut, 0.5 * pas - recul);
         }
         saut = 0.0;
+        retour = Retour(0.0, 1.0e9, 0);
         dedans += 1.0;
-        let pas = fin * (0.7 + croissance(largeur) * dedans);
         // Dans un nuage dense, ce qu'on voit vient du premier libre parcours, pas du milieu du pas.
         let q = r.q + r.d * ((*e).s + min(0.5 * pas, 0.7 / k.extinction));
         recevoir(e, r, q);
@@ -677,6 +733,9 @@ fn marcher_loin(e: ptr<function, Marche>, r: Rayon, b: f32, pas_max: i32, graine
     var clair = true;
     var saut = 0.0;
     var dedans = 0.0;
+    var retour = Retour(0.0, 1.0e9, 0);
+    // Épaisseur du nuage traversé, vue le long du rayon.
+    var mince = 1.0e9;
     // Un saut dans le vide sûr ne compte pas dans le budget des pas.
     var reste = pas_max;
     for (var i = 0; i < 6 * pas_max + 24; i++) {
@@ -693,16 +752,23 @@ fn marcher_loin(e: ptr<function, Marche>, r: Rayon, b: f32, pas_max: i32, graine
                 // Arrivée à une place tirée au sort dans le premier pas : sinon toutes s'alignent en marches.
                 (*e).s += sur + graine * 0.5 * fin;
                 saut = 0.0;
+                retour.dehors = 0.0;
                 continue;
             }
         }
         reste--;
         // Le dernier quart du budget s'étire jusqu'au bout. Plus tôt, des pas longs passeraient à côté des nuages minces.
         let hate = 1.0 + 3.0 * max(1.0 - 4.0 * f32(reste) / f32(pas_max), 0.0);
-        var k = goutte(p, largeur);
         // Un point large ne doit pas enjamber une nappe mince : le pas suit aussi l'épaisseur de la colonne.
+        if dedans > 0.0 {
+            // Dans un nuage, la densité se prend au milieu du pas.
+            (*e).s += 0.5 * min(fin, 0.25 * mince) * (0.7 + croissance(largeur) * (dedans + 1.0)) * hate;
+            p = r.q + r.d * (*e).s;
+        }
+        var k = goutte(p, largeur);
         let raide = max(abs(vertical), 0.12);
-        let mince = max((k.sommet - k.base) * m / raide, 100.0 * m);
+        let avant = mince;
+        mince = max((k.sommet - k.base) * m / raide, 100.0 * m);
         let fin_ici = select(fin, min(fin, 0.25 * mince), k.c >= 0.008);
         if k.extinction <= 0.0 {
             // À côté d'un nuage, au plus la maille de la carte à l'horizontale. Au-dessus ou au-dessous, droit au bord.
@@ -729,36 +795,32 @@ fn marcher_loin(e: ptr<function, Marche>, r: Rayon, b: f32, pas_max: i32, graine
                 }
             }
             // Tirage au sort et hâte ne raccourcissent que la recherche : un saut calculé jusqu'à un bord reste exact.
-            saut *= vers_bord;
+            saut = min(saut * vers_bord, jusqu_au_plein(retour, (*e).s));
+            retour.dehors = k.bord;
             (*e).s += saut;
             dedans = 0.0;
             clair = dehors;
             continue;
         }
         clair = false;
-        if saut > 1.3 * fin_ici {
-            var libre = (*e).s - saut;
-            for (var j = 0; j < 4 && (*e).s - libre > 0.3 * fin_ici; j++) {
-                let moitie = 0.5 * (libre + (*e).s);
-                let essai = goutte(r.q + r.d * moitie, largeur);
-                if essai.extinction > 0.0 {
-                    (*e).s = moitie;
-                    k = essai;
-                } else {
-                    libre = moitie;
-                }
-            }
+        // Dans le nuage, le pas est celui qui a mené au milieu.
+        let fin_du_pas = select(fin_ici, min(fin, 0.25 * avant), dedans > 0.0);
+        let pas = fin_du_pas * (0.7 + croissance(largeur) * (dedans + 1.0)) * hate;
+        if dedans <= 0.0 && saut > 1.3 * fin_ici && trop_loin(k, retour, pas, serre) {
+            // Viser un bord ne fait pas avancer : ce tour ne compte pas.
+            reste++;
+            revenir(e, &retour, &saut, k.bord, 0.5 * pas);
+            continue;
+        }
+        // Le point trouvé est vers le milieu du premier pas.
+        let recul = select(0.5 * min(pas, saut), 0.5 * pas, dedans > 0.0);
+        (*e).s -= recul;
+        if retour.fois == 0 {
+            k.extinction = au_milieu(k, retour, saut, 0.5 * pas - recul);
         }
         saut = 0.0;
+        retour = Retour(0.0, 1.0e9, 0);
         dedans += 1.0;
-        let pas = fin_ici * (0.7 + croissance(largeur) * dedans) * hate;
-        if dedans <= 1.0 {
-            // Le bord d'un nuage est mince : sa densité vaudrait pour tout le pas. Celle du milieu est plus juste.
-            let milieu_du_pas = goutte(r.q + r.d * ((*e).s + 0.5 * pas), largeur);
-            if milieu_du_pas.extinction > 0.0 {
-                k = milieu_du_pas;
-            }
-        }
         // Dans un nuage dense, ce qu'on voit vient du premier libre parcours, pas du milieu du pas.
         p = r.q + r.d * ((*e).s + min(0.5 * pas, 0.7 / k.extinction));
         recevoir(e, r, p);
