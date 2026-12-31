@@ -2,6 +2,22 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Un vrai cap : au sol, l'horizon reste droit
+
+- **Trouvé en jouant la descente.** Arrivé au sol, tourner la tête penchait l'horizon jusqu'à le mettre debout. Les deux angles du regard étaient comptés depuis la verticale : face à l'horizon, l'un des deux ne tournait plus que l'image sur elle-même.
+- **Changé.** La vue a un cap. Au-dessus de 1 300 km rien ne change ; au-dessous de 190, un geste horizontal tourne autour de la verticale ; entre les deux, l'image se redresse sans que le regard soit détourné. On lève les yeux jusqu'au zénith, et non plus seulement jusqu'à l'horizon. Tirer le sol vers soi fait avancer droit devant, quel que soit le cap et la latitude.
+- **Parties enregistrées.** Une partie sans cap se rouvre le nord en haut, avec la même image. Un cap abîmé est refusé.
+- **Preuves.** `l_horizon_reste_droit_au_sol`, sur une descente et un tour complet, échoue sans le redressement. `un_cap_absent_vaut_le_nord`.
+- **Limites.** Le regard posé sur un autre corps garde l'ancienne règle. Après un tour au sol, on remonte en orbite sans retrouver le nord en haut : viser le corps le remet.
+
+## 2026-12-31 · J03 · Rythme des images, et crêtes devant les nuages
+
+- **Rythme.** Le GPU baisse son horloge quand il est peu chargé : la même image prend 10 à 13 ms, ou 20 à 24. L'ancien régulateur jugeait sur ce temps et restait bloqué à 30 images par seconde. Il juge maintenant sur les images montrées en retard, et essaie de temps en temps le rythme supérieur. Descente jouée sur M1 Max, images par seconde avant puis après : orbite 45,5 et 47,5, nuages 33,5 et 41,1, arrivée 38,2 et 52,3, au sol 47,5 et 63,7, remontée 33,5 et 63,8.
+- **Descente.** De 16 000 km à hauteur d'homme dans la vallée de Chamonix, et retour, sans coupure, avec l'archive de relief.
+- **Crêtes.** En mouvement, un escalier longeait les montagnes devant les nuages : le ciel et la montagne se mélangeaient d'une image à l'autre. Un point ne se mélange plus qu'avec ceux de son espèce, à distance semblable. Film de 60 images dans la vallée : escalier disparu, coût inchangé, 8,2 ms.
+- **Mac mini M1 au niveau « équilibré », `7149105`, 1 920 × 1 080, image entière, mesuré par la session Terre**, au plus court et médiane des deux passages. Vallée 29,2 à 29,6 et 29,9 à 30,6 ms ; avion 24,1 à 25,6 et 25,7 à 26,5 ; orbite 22,0 à 22,4 et 23,0 à 23,3 ; ciel à deux nappes 16,8 à 17,3 et 18. Les quatre vues tiennent sous 33,3 ms.
+- **Limites.** Mesures sans fenêtre sur Mac mini : la descente entière n'y a pas été jouée. Pas d'essai automatique des crêtes. Le bord d'une crête n'est pas encore adouci : il montre ses points.
+
 ## 2026-12-31 · J03 · Nuages et relief réunis
 
 - **Réuni.** La branche du relief (`be3f7d9`) et celle des nuages (`7059b01`). Conflits : des imports, le journal, sept images de référence refaites puis regardées. L'ombre des nuages garde un seul appel dans le programme de la Terre, comme Windows l'exige.

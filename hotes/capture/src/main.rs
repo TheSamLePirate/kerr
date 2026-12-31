@@ -3,7 +3,7 @@
 //!     kerr-capture <scène> <image.png> [clé=valeur…]
 //!
 //! Clés : taille=1920x1080, contenu=<dossier>, finesse=haute|moyenne|basse, adaptateur=logiciel, date=<UTC>,
-//! ancre, cible, longitude, latitude, distance, champ, droite, haut, correction, solidaire=oui|non, bornes=non,
+//! ancre, cible, longitude, latitude, distance, champ, droite, haut, cap, correction, solidaire=oui|non, bornes=non,
 //! sol=<hauteur au-dessus du sol sous la caméra, en mètres : remplace la distance>,
 //! pas-nuages=<pas du volume, 0 : plats>,
 //! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-air, ombres-relief, detail-lune, detail-sol, air, villes, reflets,
@@ -78,6 +78,7 @@ fn executer(args: &[String]) -> Resultat<()> {
         distance: v.distance,
         champ: v.champ,
         ecart: v.regard,
+        cap: Radians(0.0),
         correction: 0.0,
     };
     let (mut taille, mut finesse, mut adaptateur, mut quand) =
@@ -140,6 +141,7 @@ fn executer(args: &[String]) -> Resultat<()> {
             "champ" => p.champ = degres()?,
             "droite" => p.ecart.0 = degres()?,
             "haut" => p.ecart.1 = degres()?,
+            "cap" => p.cap = degres()?,
             "film" => film = v.parse()?,
             "fin-longitude" | "fin-latitude" | "fin-distance" | "fin-haut" | "fin-droite" | "fin-champ" => {
                 fin.insert(&k[4..], v.parse::<f64>()?);

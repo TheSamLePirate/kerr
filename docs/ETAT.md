@@ -60,12 +60,12 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 |---|---|
 | Éphémérides, orientation de la Terre et de la Lune, trajet de la lumière, aberration | Fait, conforme à SPICE et ERFA |
 | Paquet de scène, scènes dérivées par les données seules | Fait : `terre-lune`, `eclipse-2026`, `clair-de-terre` |
-| Vue : cible, orbite, transitions | Fait |
+| Vue : cible, orbite, transitions, cap et horizon droit près du sol | Fait |
 | Partie sans fenêtre : date, vitesse, visée, sauvegarde, réouverture | Fait, le parcours demandé passe |
 | Rendu : Terre, air, nuages, Lune en relief, Soleil, étoiles, éclipses, exposition | Fait sans fenêtre, vérifié en lux et en cd/m² |
-| Nuages mesurés par satellite, en volume, lumière et ombres | Fait : sommet, base et épaisseur VIIRS, quatre familles de formes, nappes superposées, de l'orbite au sol, au Soleil et sous la Lune. Reste : Mac mini à 30 images par seconde, vent |
+| Nuages mesurés par satellite, en volume, lumière et ombres | Fait : sommet, base et épaisseur VIIRS, quatre familles de formes, nappes superposées, de l'orbite au sol, au Soleil et sous la Lune. Mac mini sous 33,3 ms sur les vues mesurées. Reste : vent |
 | Tuiles fines : Terre à 611 m, Lune à 83 m en couleur et 167 m en relief | Fait. Toutes les archives, massif du Mont-Blanc compris : 5,6 Go, dont une part pas encore publiée. À télécharger par `contenu/telecharger.sh`. Sans elles, la scène garde ses cartes |
-| Sol de la Terre en triangles, tuiles creuses jusqu'à 30 cm, ombres et part de ciel cuites, air en volume | Écrit et mesuré sur Mac mini M1. Monde à 305 m, massif du Mont-Blanc à 1,2 m (LiDAR IGN) et jusqu'à 30 cm (photos). Reste : 30 images par seconde partout avec les nuages, publication des archives, autres lieux |
+| Sol de la Terre en triangles, tuiles creuses jusqu'à 30 cm, ombres et part de ciel cuites, air en volume | Écrit et mesuré sur Mac mini M1. Monde à 305 m, massif du Mont-Blanc à 1,2 m (LiDAR IGN) et jusqu'à 30 cm (photos). Reste : descente jouée sur Mac mini, publication des archives, autres lieux |
 | Mêmes images sur Metal et Direct3D 12 | Douze vues communes, dont deux sous 15 km. Sous Direct3D 12, en rendu logiciel, le blocage et le sol noir sont corrigés sur la branche du relief. La réunion avec les derniers nuages reste à confirmer par la CI |
 | Fenêtre, chargement en arrière-plan, reprise après perte du GPU | Fait sur Mac. Sous Windows, une séance sur un vrai GPU ([relevé](essais/2026-12-31-windows-l4.md)), avant les nuages en volume et le relief |
 | Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
@@ -79,7 +79,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 - Windows : exécuté sur une machine hébergée, sans écran, avec un rendu logiciel. Un seul GPU réel essayé, une NVIDIA L4 hébergée, 36 minutes, avant les nuages en volume et le relief. Aucun poste Windows de joueur.
 - La relecture part d'une copie de session. L'ajout ou le retrait d'une entité en cours de route n'est pas rejoué : elle le refuse avec un motif.
 - L'exploration exhaustive couvre les suites de cinq gestes parmi neuf, avec une machine d'essai. Elle ne dit rien des suites plus longues.
-- Vitesse : M1 Max et Mac mini M1 mesurés en images fixes. Sur Mac mini, au plus court puis en médiane : vallée 31,2 et 32 ms, avion à 11 km 31,5 et 34, orbite 24,6 et 25,5, au niveau « beau », avant la réunion. L'avion dépasse encore les 33,3 ms permis une image sur deux. Le niveau « équilibré » n'y est pas encore mesuré. Une descente de l'orbite à 100 km jouée dans l'application sur M1 Max : 85 images par seconde en route, 61 à l'arrivée. Pas encore jusqu'au sol.
+- Vitesse, en 1 920 × 1 080 au niveau « équilibré ». Mac mini M1, images fixes sans fenêtre, au plus court et en médiane : vallée 29,2 et 30,6 ms, avion à 11 km 24,1 et 26,5, orbite 22 et 23,3. Les vues mesurées tiennent sous les 33,3 ms permis ; la descente entière n'y a pas été jouée. M1 Max, descente de l'orbite à hauteur d'homme et retour dans l'application, sans coupure : 41 à 64 images par seconde selon l'étape. La cible de 60 n'est pas tenue dans les nuages.
 - Mémoire pendant les changements de scène : trop dispersée pour exclure une fuite lente.
 - Mémoire au chargement en finesse haute : jusqu'à 2,2 Gio, le temps de comprimer les cartes. La scène posée garde 28 Mio côté processeur et environ 1 Gio de cartes côté GPU, plus 308 Mio de volumes et d'images de travail en 1 920 × 1 080. macOS conserve en réserve ce qui a été rendu. Le cache de J05 supprimera la compression à l'ouverture.
 - Le corps libre ignore atmosphère, relief et perturbations.

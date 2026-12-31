@@ -8,7 +8,7 @@ use kerr_jeu::partie::{ErreurOuverture, Partie, RefusPartie};
 use kerr_mesures::identite::Nom;
 use kerr_mesures::math::{atan2, hypot};
 use kerr_mesures::temps::{DateUtc, Duree, QualiteUtc};
-use kerr_session::IdSession;
+use kerr_session::{Champ, IdSession};
 use kerr_vue::pilote::Geste;
 use proptest::prelude::*;
 
@@ -310,6 +310,29 @@ fn un_lieu_se_rejoint() {
     );
     let au_centre = atan2(v.z, hypot(v.x, v.y)).to_degrees();
     assert!((au_centre - 45.833).abs() > 0.15, "{au_centre}");
+}
+
+/// Une partie d'avant le cap se rouvre le nord en haut. Un cap abîmé est refusé.
+#[test]
+fn un_cap_absent_vaut_le_nord() {
+    let mut p = commencer("terre-lune");
+    faire(&mut p, &["approcher 60", "regard 0.3 1.1"]);
+    assert!(p.point().cap.0 != 0.0);
+    let d = Champ::decoder(&p.sauvegarder()).unwrap();
+    let avec = |cap: Option<Champ>| {
+        let mut d = d.clone();
+        let Champ::Objet(partie) = &mut d else { panic!() };
+        let Some(Champ::Objet(vue)) = partie.get_mut("vue") else {
+            panic!()
+        };
+        match cap {
+            Some(c) => vue.insert("cap".into(), c),
+            None => vue.remove("cap"),
+        };
+        Partie::rouvrir(&d.encoder(), IdSession(2), &lire)
+    };
+    assert_eq!(avec(None).unwrap().point().cap.0, 0.0);
+    assert!(avec(Some(Champ::Texte("nord".into()))).is_err());
 }
 
 #[test]

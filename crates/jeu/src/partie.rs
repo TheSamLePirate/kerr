@@ -112,6 +112,7 @@ fn depart(s: &Scene) -> Point {
         distance: v.distance,
         champ: v.champ,
         ecart: v.regard,
+        cap: Radians(0.0),
         correction: 0.0,
     }
 }
@@ -252,6 +253,7 @@ impl Partie {
                         distance: Metres(rayon * 3.5),
                         champ: Radians::depuis_degres(35.0),
                         ecart: (Radians(0.0), Radians(0.0)),
+                        cap: Radians(0.0),
                         ..avant
                     },
                     false,
@@ -263,6 +265,7 @@ impl Partie {
                 let point = Point {
                     cible: nom,
                     ecart: (Radians(0.0), Radians(0.0)),
+                    cap: Radians(0.0),
                     ..avant
                 };
                 self.pilote.aller(&self.systeme, point, false)?;
@@ -289,6 +292,7 @@ impl Partie {
                     longitude: Radians(atan2(sol.y, sol.x)),
                     latitude: Radians(atan2(sol.z, hypot(sol.x, sol.y))),
                     ecart: (Radians(0.0), Radians(0.0)),
+                    cap: Radians(0.0),
                     ..avant
                 };
                 self.pilote.aller(&self.systeme, point, false)?;
@@ -422,6 +426,7 @@ impl Partie {
                     ("champ", Champ::Reel(p.champ.0)),
                     ("ecart_droite", Champ::Reel(p.ecart.0.0)),
                     ("ecart_haut", Champ::Reel(p.ecart.1.0)),
+                    ("cap", Champ::Reel(p.cap.0)),
                     ("correction", Champ::Reel(p.correction)),
                 ]),
             ),
@@ -473,6 +478,12 @@ fn lire_point(d: &Champ) -> Option<Point> {
         distance: Metres(reel("distance")?),
         champ: Radians(reel("champ")?),
         ecart: (Radians(reel("ecart_droite")?), Radians(reel("ecart_haut")?)),
+        // Absent des parties d'avant le cap : le nord était toujours en haut.
+        cap: Radians(if d.lire("cap").is_some() {
+            reel("cap")?
+        } else {
+            0.0
+        }),
         correction: reel("correction")?,
     })
 }

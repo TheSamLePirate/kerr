@@ -133,6 +133,7 @@ fn point(ancre: &str, cible: &str, (longitude, latitude): (f64, f64), distance: 
         distance: Metres(distance),
         champ: Radians::depuis_degres(champ),
         ecart: (Radians(0.0), Radians(0.0)),
+        cap: Radians(0.0),
         correction: 0.0,
     }
 }

@@ -51,6 +51,7 @@ fn point(ancre: &str, cible: &str) -> Point {
         distance: Metres(2.0e7),
         champ: Radians(0.8),
         ecart: (Radians(0.0), Radians(0.0)),
+        cap: Radians(0.0),
         correction: 0.0,
     }
 }
@@ -630,4 +631,86 @@ proptest! {
             Ok(())
         })?;
     }
+}
+
+/// Près du sol, tourner la tête garde l'horizon droit, lever les yeux dépasse l'horizon et avancer suit le regard. De loin,
+/// l'image s'écarte dans son propre plan. Entre les deux, descendre ne détourne pas le regard.
+#[test]
+fn l_horizon_reste_droit_au_sol() {
+    let s = systeme();
+    let t = date(2026, 12, 30, 21, 0, 0);
+    let rayon = WGS84.demi_grand_axe().0;
+    // Droite, haut et avant de l'image, chacun vers l'est, le nord et le zénith du lieu.
+    let local = |p: &Point| {
+        let c = p.camera(&s, t).unwrap();
+        let m = p.repere(&s, t).unwrap().transposee();
+        let vers = |lon: f64, lat: f64| m.appliquer(kerr_vue::point::direction(Radians(lon), Radians(lat)));
+        let zenith = vers(p.longitude.0, p.latitude.0);
+        let est = vers(p.longitude.0 + std::f64::consts::FRAC_PI_2, 0.0);
+        let nord = zenith.vectoriel(est);
+        [c.axes.0[0], c.axes.0[1], -c.axes.0[2]]
+            .map(|v| [v.scalaire(est), v.scalaire(nord), v.scalaire(zenith)])
+    };
+    let azimut = |p: &Point| {
+        let [_, _, a] = local(p);
+        kerr_mesures::math::atan2(a[0], a[1])
+    };
+    let regard = |x: f64, y: f64| Geste {
+        regard: (x, y),
+        ..Geste::default()
+    };
+    let mut d = point("k:terre", "k:terre");
+    (d.distance, d.champ) = (Metres(rayon + 1.0e7), Radians(1.0));
+    let mut p = Pilote::new(&s, d);
+    // De loin : à droite puis en haut, le nord reste en haut de l'image et le cap ne bouge pas.
+    p.geste(&s, regard(0.4, 0.9));
+    assert_eq!((p.destination().ecart.0.0, p.destination().cap.0), (0.4, 0.0));
+    let avant = local(p.destination())[2];
+    // La descente redresse l'image sans détourner le regard.
+    for _ in 0..60 {
+        p.geste(
+            &s,
+            Geste {
+                approche: 1.0,
+                ..Geste::default()
+            },
+        );
+        let ici = local(p.destination())[2];
+        assert!(
+            (0..3).all(|i| (ici[i] - avant[i]).abs() < 1e-9),
+            "{ici:?} au lieu de {avant:?}"
+        );
+    }
+    assert!(local(p.destination())[0][2].abs() < 1e-12 && local(p.destination())[1][2] > 0.0);
+    // Un tour complet, vers la droite : l'azimut suit le geste, l'horizon ne penche jamais.
+    p.geste(&s, regard(0.0, 0.6));
+    for _ in 0..70 {
+        let a = azimut(p.destination());
+        p.geste(&s, regard(0.1, 0.0));
+        let tourne = (azimut(p.destination()) - a).rem_euclid(std::f64::consts::TAU);
+        assert!((tourne - 0.1).abs() < 1e-9, "{tourne}");
+        let [droite, haut, vers] = local(p.destination());
+        assert!(droite[2].abs() < 1e-12 && haut[2] > 0.99 && vers[2].abs() < 0.2);
+    }
+    // Lever les yeux : le ciel, jusqu'au zénith et pas au-delà.
+    p.geste(&s, regard(0.0, 9.0));
+    let [_, haut, vers] = local(p.destination());
+    assert!(vers[2] > 0.999 && haut[2] > 0.0, "{vers:?}");
+    p.geste(&s, regard(0.0, -1.57));
+    // Tirer le sol vers soi fait avancer droit devant.
+    let (a, avant) = (azimut(p.destination()), p.destination().clone());
+    p.geste(
+        &s,
+        Geste {
+            orbite: (0.0, 0.01),
+            ..Geste::default()
+        },
+    );
+    let ici = p.destination();
+    let est = (ici.longitude.0 - avant.longitude.0) * kerr_mesures::math::cos(avant.latitude.0);
+    let chemin = kerr_mesures::math::atan2(est, ici.latitude.0 - avant.latitude.0);
+    assert!((chemin - a).abs() < 1e-6, "{chemin} au lieu de {a}");
+    // Baisser les yeux s'arrête à la verticale : au-delà, le sol passerait en haut.
+    p.geste(&s, regard(0.0, -9.0));
+    assert!(p.destination().ecart.1.0 == 0.0);
 }

@@ -41,7 +41,7 @@ jobs:
         hote: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.hote }}
     # Le rendu logiciel de Windows dessine chaque essai sans GPU.
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - run: rustc -vV
