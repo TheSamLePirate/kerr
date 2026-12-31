@@ -1488,8 +1488,7 @@ fn les_sauts_ne_ratent_aucun_nuage() {
         let temoin = if i >= 3 {
             perdus > 2.0e-4
         } else {
-            // Deux fois plus faux avant les bords plissés, 1,93 depuis, au Soleil rasant.
-            faux.1 < 1.8 * ici.1
+            faux.1 < 2.0 * ici.1
         };
         if ici.0 > 0.015 || ici.1 > 0.12 || temoin {
             fautes.push((nom, ici, faux, perdus));
@@ -1806,7 +1805,7 @@ fn aucune_trouee_ne_devient_noire() {
         for x in 1..l - 1 {
             let autour = (0..9).map(|k| pleine[(y + k / 3 - 1) * l + x + k % 3 - 1][1]);
             let plus_sombre = autour.fold(f32::MAX, f32::min);
-            // Un bord de flocon tombe à 0,58 : le défaut, lui, rendait un point presque sans lumière.
+            // Un bord de flocon isolé tombe à 0,58 : le défaut, lui, rendait un point presque sans lumière.
             noirs += usize::from(reunies[y * l + x][1] < 0.5 * plus_sombre);
         }
     }

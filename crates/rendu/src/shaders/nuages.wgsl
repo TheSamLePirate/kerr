@@ -285,10 +285,11 @@ fn sculpter(p: vec3f, large: f32, garde: f32, coeur: f32) -> vec4f {
         // Jamais plus profond qu'un nuage moyen : entre deux tours d'orage, des puits de trois kilomètres se répétaient avec le pavé.
         let dessus = 1.0 - min(4500.0 / e, 1.0) * (0.26 - 0.42 * clamp(creuse, -0.7, 0.55) - 0.55 * (m.r - 0.5));
         d = mix(d, max(d, 0.001 * e * min(dessus - x, 0.6)), pleine);
+        // Les bourgeons dessinent le dessus : sans cette borne, la forme débordait du sommet mesuré et s'arrêtait net, en plaque.
+        d = min(d, 0.001 * (k.sommet - h) + 0.16 * taille);
         d += taille * (0.58 * (m.r - 0.5) + 0.52 * cellule(a) + 0.23 * (a.r - 0.5) + bourgeons(q, large, garde, 1.0e9));
         // La condensation commence à une altitude : le dessous est plat, à peine rongé. Au-dessus du sommet, l'air sec.
         d = min(d, 0.001 * (h - k.base) + taille * (0.10 + 0.16 * (m.g - 0.38) + 0.10 * cellule(a)));
-        d -= 0.001 * max(h - k.sommet, 0.0);
     }
     if k.glace > 0.0 {
         // Filaments tirés par le vent, dans le plan de la nappe.
@@ -551,7 +552,7 @@ fn eclairer_loin(p: vec3f, k: Goutte, u: vec3f, mu: f32, c: f32, direct: vec3f, 
         let vers = (f1.y - f2.y) / (7.2 * avant * km);
         face = clamp((0.3 + smoothstep(-0.4, 1.1, vers)) / (0.3 + smoothstep(-0.4, 1.1, mu)), 0.35, 1.45);
         // Au fond du nuage, la distance au bord ne dit plus de quel côté il penche.
-        face = mix(face, 1.0, smoothstep(0.10, 0.4, f1.y));
+        face = mix(face, 1.0, smoothstep(0.15, 0.5, f1.y));
     }
     let ici = place_lueur(p);
     let loin = place_lueur(p + u * jusque);
