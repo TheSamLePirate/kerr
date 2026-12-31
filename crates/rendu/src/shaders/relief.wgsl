@@ -1,7 +1,8 @@
 // Relief d'un astre : carte de base, tuiles fines par-dessus, pentes et ombres portées. Commun à la Lune et à la Terre.
 
-// Plus haut horizon gardé dans une tuile [rad]. Sa racine y est rangée : un dixième de degré près de l'horizon.
-const HORIZON_MAX = 1.05;
+// Plus haut horizon gardé dans une tuile [rad], le pied d’une falaise sous un Soleil d’été. Sa racine y est rangée : moins de deux
+// dixièmes de degré près de l’horizon, sous le rayon du Soleil.
+const HORIZON_MAX = 1.5;
 
 fn direction_de_face(face: u32, s: f32, t: f32) -> vec3f {
     switch face {
@@ -71,6 +72,13 @@ fn maille_ici(n: vec3f, largeur: f32) -> f32 {
 fn pente_mesuree(n: vec3f, b: Base, pas: f32) -> vec2f {
     let x = hauteur(normalize(n + b.est * pas), pas) - hauteur(normalize(n - b.est * pas), pas);
     let y = hauteur(normalize(n + b.nord * pas), pas) - hauteur(normalize(n - b.nord * pas), pas);
+    return vec2f(x, y) / (2.0 * pas);
+}
+
+// La même sur la carte de base seule : à sa finesse ou plus large, aucune tuile n'y ajoute rien.
+fn pente_de_base(n: vec3f, b: Base, pas: f32) -> vec2f {
+    let x = hauteur_de_base(normalize(n + b.est * pas), pas) - hauteur_de_base(normalize(n - b.est * pas), pas);
+    let y = hauteur_de_base(normalize(n + b.nord * pas), pas) - hauteur_de_base(normalize(n - b.nord * pas), pas);
     return vec2f(x, y) / (2.0 * pas);
 }
 

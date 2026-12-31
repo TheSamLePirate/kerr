@@ -150,7 +150,7 @@ pub(crate) fn choisir(
     let Some(regard) = Regard::new(vu, p) else {
         return 0.0;
     };
-    if altitudes.partout.1 * p.focale / regard.hauteur < RELIEF_VISIBLE {
+    if altitudes.partout.1 * p.focale / regard.hauteur.max(1.0) < RELIEF_VISIBLE {
         return 0.0;
     }
     let reference = altitudes.sous(SousCamera::new(regard.camera, regard.rayons).verticale);
@@ -410,7 +410,13 @@ impl Terrain {
     }
 
     /// Refait l'horizon de ces tuiles, à tous leurs niveaux de réduction.
-    pub fn cuire(&self, p: &Peripherique, corps: &wgpu::BindGroup, tuiles: &[Cuisson]) {
+    pub fn cuire(
+        &self,
+        p: &Peripherique,
+        corps: &wgpu::BindGroup,
+        tuiles: &[Cuisson],
+        mut marque: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) {
         for lot in tuiles.chunks(CUISSONS_MAX) {
             let places: Vec<f64> = lot
                 .iter()
@@ -449,6 +455,7 @@ impl Terrain {
                                 store: wgpu::StoreOp::Store,
                             },
                         })],
+                        timestamp_writes: marque.take(),
                         ..Default::default()
                     });
                     r.set_pipeline(if t.tout { &self.cuire_tout } else { &self.cuire });
@@ -662,6 +669,20 @@ mod essais {
                 }
             }
         }
+    }
+
+    /// Au bord de la mer Morte, la caméra est 420 m sous l'ellipsoïde : le sol se dessine quand même, jusqu'aux montagnes.
+    #[test]
+    fn sous_le_niveau_de_la_mer() {
+        let (vu, p) = vue(0.619, 0.551, -418.0, 1.4, 900.0);
+        let mut sortie = Vec::new();
+        choisir(&vu, &p, &Altitudes::new(RELIEF), (8, ERREUR), &mut sortie);
+        let loin = sortie.iter().map(|q| q.points[0].norme()).fold(0.0, f64::max);
+        assert!(
+            sortie.len() > 100 && loin > 50_000.0,
+            "{} parcelles, {loin} m",
+            sortie.len()
+        );
     }
 
     /// Des montagnes tirées au hasard : toute parcelle retirée est bien cachée. De son plus haut point possible à la caméra, le

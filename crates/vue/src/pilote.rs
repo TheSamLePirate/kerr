@@ -75,6 +75,29 @@ impl Pilote {
         }
     }
 
+    /// Reprend une vue enregistrée, au-dessus du sol qu'elle survolait. Sans lui, une caméra posée au sol remonterait au plancher
+    /// de la scène : le relief n'est pas encore chargé. Un sol à plus d'un centième du rayon n'est pas cru.
+    pub fn rouvrir(systeme: &Systeme, mut point: Point, sol: Option<f64>) -> Self {
+        let figure = systeme.rang(&point.ancre).map(|i| systeme.astres()[i].figure);
+        let sol = sol.filter(|s| {
+            figure.is_some_and(|f| (0.99 * f.demi_petit_axe().0..=1.01 * f.demi_grand_axe().0).contains(s))
+        });
+        let brut = point.clone();
+        point.borner_sur(systeme, &brut, sol.map(|s| s + DEBOUT));
+        Self {
+            montre: point.clone(),
+            destination: point,
+            passage: None,
+            pose: None,
+            sol,
+        }
+    }
+
+    /// Distance du centre au sol sous la destination [m], si ce sol est connu.
+    pub fn sol(&self) -> Option<f64> {
+        self.sol
+    }
+
     /// Ce que le joueur a choisi, même si l'image n'y est pas encore.
     pub fn destination(&self) -> &Point {
         &self.destination
@@ -90,10 +113,14 @@ impl Pilote {
     /// Hauteur de la dernière caméra montrée au-dessus du sol [m], telle que l'image la connaît. Les gestes s'y mesurent, et la
     /// caméra ne descend pas plus bas que lui.
     pub fn survoler(&mut self, systeme: &Systeme, hauteur: f64) {
+        // En passage, l'image n'est pas encore au-dessus de la destination.
+        if self.passage.is_some() {
+            return;
+        }
         let ici = systeme.rang(&self.montre.ancre);
         self.sol = self
             .pose
-            .filter(|p| self.passage.is_none() && Some(p.astre) == ici && hauteur.is_finite())
+            .filter(|p| Some(p.astre) == ici && hauteur.is_finite())
             .map(|p| p.ecart.norme() - hauteur);
     }
     fn plancher(&self) -> Option<f64> {
@@ -133,7 +160,11 @@ impl Pilote {
             rang(systeme, n)?;
         }
         let avant = self.destination.clone();
-        point.borner(systeme, &avant);
+        // Regarder ailleurs sans bouger : le sol sous la caméra reste le même.
+        let lieu = |p: &Point| (p.ancre.clone(), p.solidaire, p.longitude, p.latitude, p.distance);
+        self.sol = self.sol.filter(|_| lieu(&point) == lieu(&avant));
+        let plancher = self.plancher();
+        point.borner_sur(systeme, &avant, plancher);
         self.passage = self.pose.filter(|_| !coupe).map(|depart| Passage {
             depart,
             ecoule: 0.0,
@@ -149,7 +180,6 @@ impl Pilote {
             ..point.clone()
         };
         self.destination = point;
-        self.sol = None;
         Ok(())
     }
 

@@ -8,6 +8,7 @@ use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::CorpsVu;
 
 use crate::geometrie::Projection;
+use crate::terrain::RELIEF;
 
 /// Abscisse, ordonnée et perpendiculaire de chaque face, comme `axes_de_face` dans `tuiles.wgsl`.
 const AXES: [[Vec3; 3]; 6] = {
@@ -110,11 +111,11 @@ pub(crate) struct Regard {
 }
 
 impl Regard {
-    /// `None` : la caméra n'est pas au-dessus de l'ellipsoïde.
+    /// `None` : la caméra est sous le plus bas des sols. Au bord de la mer Morte, elle est 430 m sous l'ellipsoïde.
     pub fn new(vu: &CorpsVu, p: &Projection) -> Option<Self> {
         let camera = vu.axes.appliquer(-vu.vers);
         let hauteur = SousCamera::new(camera, vu.rayons).hauteur;
-        if hauteur <= 0.0 {
+        if hauteur <= RELIEF.0 {
             return None;
         }
         let [droite, haut, arriere] = p.axes.0.map(|a| vu.axes.appliquer(a));
@@ -125,7 +126,7 @@ impl Regard {
             demi: (p.largeur * 0.5 / p.focale, p.hauteur * 0.5 / p.focale),
             focale: p.focale,
             hauteur,
-            horizon: portee(hauteur, vu.rayons.1),
+            horizon: portee(hauteur.max(0.0), vu.rayons.1),
         })
     }
 
@@ -158,8 +159,11 @@ impl Regard {
     /// Vrai si la tuile est sous la caméra : son sol l'arrête, même quand elle regarde ailleurs.
     pub fn sous(&self, c: Cle) -> bool {
         let ici = case(SousCamera::new(self.camera, self.rayons).verticale);
+        // En 32 bits : la tuile qui couvre toute une face est seize niveaux plus haut, plus que les 16 bits d'un rang.
         let k = ici.niveau - c.niveau;
-        (c.face, c.ligne, c.colonne) == (ici.face, ici.ligne >> k, ici.colonne >> k)
+        let la_haut = |rang: u16| u32::from(rang) >> k;
+        (c.face, u32::from(c.ligne), u32::from(c.colonne))
+            == (ici.face, la_haut(ici.ligne), la_haut(ici.colonne))
     }
 
     /// Coins et milieu d'une tuile, vus de la caméra.

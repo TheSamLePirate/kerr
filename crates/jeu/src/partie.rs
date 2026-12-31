@@ -8,6 +8,7 @@ use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::{HauteurEllipsoidale, Metres};
 use kerr_mesures::math::{atan2, hypot};
+use kerr_mesures::repere::Position;
 use kerr_mesures::temps::{DateUtc, Duree, Instant, QualiteUtc, Tai};
 use kerr_mesures::unite::Unite;
 use kerr_monde::figure::Geodesique;
@@ -16,7 +17,7 @@ use kerr_session::{
     Action, Attendu, Auteur, Canal, Champ, ErreurDocument, ErreurSauvegarde, Fabriques, IdOrdre, IdSession,
     Issue, Ordre, Permission, Quand, Refus, Session, Valeur, cible_session,
 };
-use kerr_vue::cliche::Cliche;
+use kerr_vue::cliche::{Cliche, CorpsVu};
 use kerr_vue::pilote::Pilote;
 use kerr_vue::point::{ErreurVue, Point};
 
@@ -360,6 +361,15 @@ impl Partie {
         self.systeme.rang(&self.point().ancre).unwrap_or(0)
     }
 
+    /// Hauteur au-dessus de l'ellipsoïde du corps [m]. Depuis un pôle, le rayon de l'équateur se trompait de 21 km.
+    fn altitude(&self, rang: usize, vu: &CorpsVu) -> f64 {
+        let camera = Position::new(vu.axes.appliquer(-vu.vers));
+        self.systeme.astres()[rang]
+            .figure
+            .depuis_corps_fixe(camera)
+            .map_or(vu.vers.norme() - vu.rayons.0, |g| g.hauteur.0.0)
+    }
+
     pub fn tableau(&self, c: &Cliche) -> Tableau {
         let p = self.point();
         let rang = |n: &Nom| self.systeme.rang(n).unwrap_or(0);
@@ -380,7 +390,7 @@ impl Partie {
             ancre: titre(&p.ancre),
             cible: titre(&p.cible),
             solidaire: p.solidaire,
-            altitude: a.vers.norme() - a.rayons.0,
+            altitude: self.altitude(rang(&p.ancre), a),
             distance: b.vers.norme(),
             champ: c.champ.to_degrees(),
             correction: p.correction,
@@ -407,6 +417,8 @@ impl Partie {
                     ("longitude", Champ::Reel(p.longitude.0)),
                     ("latitude", Champ::Reel(p.latitude.0)),
                     ("distance", Champ::Reel(p.distance.0)),
+                    // Zéro : aucun sol connu sous la caméra.
+                    ("sol", Champ::Reel(self.pilote.sol().unwrap_or(0.0))),
                     ("champ", Champ::Reel(p.champ.0)),
                     ("ecart_droite", Champ::Reel(p.ecart.0.0)),
                     ("ecart_haut", Champ::Reel(p.ecart.1.0)),
@@ -434,11 +446,12 @@ impl Partie {
                 ErreurSauvegarde::Contenu => Illisible,
             })?
             .session;
-        let point = d.lire("vue").and_then(lire_point).ok_or(Illisible)?;
+        let vue = d.lire("vue").ok_or(Illisible)?;
+        let point = lire_point(vue).ok_or(Illisible)?;
         if systeme.rang(&point.ancre).is_none() || systeme.rang(&point.cible).is_none() {
             return Err(Illisible);
         }
-        let pilote = Pilote::new(&systeme, point);
+        let pilote = Pilote::rouvrir(&systeme, point, vue.reel("sol"));
         let p = Self::assembler(nom, scene, systeme, session, pilote);
         let (debut, fin) = p.bornes();
         if p.date() < debut || p.date() > fin {

@@ -2,6 +2,12 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Nuages et relief réunis
+
+- **Réuni.** La branche du relief (`be3f7d9`) et celle des nuages (`7059b01`). Conflits : des imports, le journal, sept images de référence refaites puis regardées. L'ombre des nuages garde un seul appel dans le programme de la Terre, comme Windows l'exige.
+- **Preuves.** 34 essais de scène sur 34 sur Metal. Raccord entre nappe et volume : 0,990, 1,096, 0,997 et 0,968. Air sous les nuages : 28 % de lumière en moins, contre 31 avant, la lumière diffuse du relief comprise.
+- **Limites.** Direct3D 12 et Mac mini à confirmer sur cette réunion.
+
 ## 2026-12-31 · J03 · Le jeu s'endormait, et une descente jouée dans l'application
 
 - **Trouvé en jouant la première descente dans la vraie fenêtre.** Au bout de 26 secondes, le jeu tombait de 115 à 9 images par seconde, sur Terre immobile comme en mouvement, et y restait. macOS endort une application dont la fenêtre n'a pas le clavier : priorité 4 au lieu de l'ordinaire, processeur presque au repos.
@@ -70,6 +76,38 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Défaut trouvé en chemin.** Une teinte violette en plaques au loin : à la première image, l'air se calculait avant les nuages, donc sans leur ombre. Il vient maintenant après.
 - **Limites.** Les volumes d'air ont 64 crans en azimut : pas de rayon fin. Par temps clair, l'air d'altitude porte peu d'aérosols et l'effet reste discret. Mac mini pas mesuré.
 
+## 2026-12-31 · J03 · Sous Windows, le sol proche était noir
+
+- **Défaut.** Près du sol, le rendu logiciel de Windows (WARP) dessinait un ciel juste et un sol entièrement noir. Le Mac n'en montrait rien. Six machines hébergées, un réglage éteint à la fois, puis chaque valeur écrite une à une : les entrées de `relief_ici` étaient justes, sa sortie n'était pas un nombre. La même formule écrite de cinq autres façons donnait cinq nombres faux.
+- **Correction.** `relief_ici` n'a plus qu'une sortie, et la carte de base s'y mesure à un seul endroit (`pente_de_base`, sans chercher de tuile là où aucune n'ajoute rien). La recherche du niveau présent a un nombre de pas borné. Sur Mac, les valeurs contrôlées sont les mêmes au dernier chiffre ; sous Windows, elles s'en écartent de 2 % au plus. Quel passage le traducteur de Direct3D comprenait mal reste inconnu : c'est la réécriture entière qui a réglé le défaut.
+- **Première image qui ne finissait pas.** Mon entrée précédente disait la recherche d'ombre des nuages réduite à un seul appel : cela ne suffisait pas. La passe pleine n'en contient plus du tout et lit l'ombre de la passe réduite. L'ombre des nuages est un peu plus douce tout au bord de la Terre : `eclipse.png` refaite, 0,502 % des points au-delà de huit niveaux pour 0,5 permis, comparée à l'œil.
+- **Débordement.** `Regard::sous` décalait un rang de tuile de seize bits sur seize. Les essais de Windows l'ont arrêté, le calcul se fait en 32 bits.
+- **Mesure, Mac mini M1, 1 920 × 1 080, GPU, au plus court (médiane), deux passages.** Vallée 31,2 ms (31,6 à 32,0), orbite 24,3 à 24,9 (25,5), avion 31,3 à 31,7 (33,8 à 34,1). L'avion dépasse encore 33,3 ms en médiane.
+- **Limite.** WARP atteste un résultat, pas une vitesse. Aucune carte graphique de Windows n'a dessiné ce sol.
+
+## 2026-12-31 · J03 · Ombres du relief à leur longueur, sol sous la mer, Windows
+
+- **Ombres trop courtes.** Aucun essai ne chargeait de tuile de relief sur le GPU, la contre-revue l'a relevé. Le premier (`l_ombre_d_un_relief_a_sa_longueur`, un mur de 500 m) a trouvé deux défauts. La recherche de l'horizon avançait de 39 % à chaque pas et enjambait une crête étroite : 590 m d'ombre pour 864 attendus, 834 maintenant qu'elle s'affine autour de la crête. Et aucune ombre du relief n'existait au-dessus de 37° de Soleil : l'horizon cuit va maintenant jusqu'à 86°.
+- **Sous le niveau de la mer.** Au bord de la mer Morte ou de la Caspienne, le sol en triangles et les tuiles disparaissaient. `sous_le_niveau_de_la_mer`.
+- **Une tuile illisible** était abandonnée jusqu'à la fin de la partie. Elle revient après deux secondes, puis de plus en plus rarement. `une_tuile_refusee_revient`.
+- **Chronomètre.** La cuisson des horizons n'était pas comptée dans le temps GPU de l'image. Elle l'est.
+- **Windows bloqué.** Le rendu logiciel de la CI ne finissait plus la première image. Situé par six machines en parallèle, étape par étape et commit par commit : le programme complet contenait plusieurs copies de la recherche d'ombre des nuages. Elle s'appelle maintenant à un seul endroit.
+
+## 2026-12-31 · J03 · Le sol tient quand on enregistre, quand on vise et aux pôles
+
+Trois défauts reproduits par la contre-revue de J03.
+
+- **Partie rouverte à cent kilomètres.** Enregistrée au ras du sol, elle remontait au plancher de la scène, parce que le relief n'est pas encore chargé. J'avais écrit 15 km dans ce journal : c'était faux, la Terre n'a pas de plancher à elle et prend celui de 100 km. La partie garde maintenant la hauteur du sol qu'elle survolait. Une hauteur absurde est ignorée. `une_partie_se_rouvre_au_sol`.
+- **Viser un corps depuis le sol** envoyait la caméra aussi haut. Regarder ailleurs sans bouger garde le sol. `viser_depuis_le_sol_y_reste`.
+- **Altitude affichée.** Elle se comptait depuis le rayon de l'équateur, soit 21 km d'erreur aux pôles. Elle se compte depuis l'ellipsoïde. `altitude_au_dessus_de_l_ellipsoide`.
+
+## 2026-12-31 · J03 · Sous les nuages, la lumière arrive de partout
+
+- **Défaut.** Toute la lumière qui traversait un nuage gardait la direction du Soleil. Sous un ciel couvert, la mer avait un reflet éclatant, qui assombrissait tout le reste de l'image, et une forêt sur un versant à l'ombre devenait presque noire. Relevé par la session des nuages pour le reflet, dans la vallée de Chamonix pour la forêt.
+- **Correction** (`sol.wgsl`). Seule la part restée droite, exp(−τ), éclaire comme un rayon et se reflète. Le reste s'ajoute à la lumière du ciel, à énergie égale sur un sol plat.
+- **Preuve.** `un_ciel_couvert_eteint_le_reflet`, océan Austral : le reflet valait 81,8 fois le reste de la mer sous les nuages, il vaut 1,29. Sans nuages, 186 dans les deux cas. Cinq images de référence refaites après les avoir regardées côte à côte : au limbe, une tache claire au-dessus de nuages épais était ce faux reflet.
+- **Limite.** La lumière diffuse d'un nuage voisin n'éclaire pas encore un versant : seul le nuage traversé compte.
+
 ## 2026-12-31 · J03 · Le sol de la Terre en relief, de l'orbite au LiDAR de l'IGN
 
 - **Demande de Sam.** « la terre AAA+ avec le maximum de details », « le but c'est d'arriver au lidar IGN france et autres zones couvertes », puis « Encore plus de detail, et une meilleure optimisation ». Tout est fait et mesuré sur Mac mini M1.
@@ -87,7 +125,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Ombres des nuages perdues sur les plateaux.** Le calcul supposait un sol au niveau de la mer : à plus de mille mètres, il lisait déjà la lumière au-dessus du nuage. J'avais refait l'image de référence sans voir que les ombres y manquaient. Le rayon solaire se prolonge maintenant jusqu'à la mer. `un_plateau_garde_l_ombre_des_nuages` : 0,42 et 0,00 de l'ombre attendue avec l'ancien calcul, 0,85 et 0,77 avec le nouveau. Au passage, un nuage sur dix avait sa base sous le sol entre 1 000 et 2 000 m : la recette le relève (`nuages.py --sol`).
 - **Ligne droite sur les montagnes.** Juste au-dessus de l'horizon, l'ombre des nuages se calculait cent kilomètres derrière la montagne. `les_programmes_allegent_sans_rien_changer` n'avait aucun relief au-dessus de l'œil : il regarde maintenant les Alpes et retient la pire rangée de l'image, 34,5 niveaux avant, 3,5 après.
 - **Preuves.** `l_air_du_volume_est_le_meme`, `les_programmes_allegent_sans_rien_changer`, `seul_le_cache_est_retire` (chaque parcelle retirée, rayon par rayon), `pas_de_fente_entre_niveaux`, `seize_points_suffisent`, `detail_d_une_tuile`, `ce_qu_une_parcelle_ignore`, `le_champ_couvre_l_image`, `la_camera_descend_jusqu_au_sol`. Images de référence refaites après les avoir regardées.
-- **Limites.** Avec les nuages, la vallée et l'avion tiennent 30 images par seconde sur Mac mini sans aucune marge. Sous un nuage épais, une forêt à l'ombre est presque noire : la lumière qui traverse le nuage est encore traitée comme un rayon. Un seul lieu fin, le massif du Mont-Blanc. Le relief est celui du sol nu : ni arbres ni bâtiments en volume. Archives du Mont-Blanc encore sur le Mac mini, consignées « à publier » ; le relief de la Terre à 305 m est en préversion `relief-terre`. La descente au sol est vérifiée par essai et en images fixes, pas encore jouée dans l'application. Une partie enregistrée au ras du sol se rouvre à 15 km : le relief n'est pas encore là au chargement. Rien d'essayé sous Windows avant la CI.
+- **Limites.** Avec les nuages, la vallée et l'avion tiennent 30 images par seconde sur Mac mini sans aucune marge. Un seul lieu fin, le massif du Mont-Blanc. Le relief est celui du sol nu : ni arbres ni bâtiments en volume. Archives du Mont-Blanc encore sur le Mac mini, consignées « à publier » ; le relief de la Terre à 305 m est en préversion `relief-terre`. La descente au sol est vérifiée par essai et en images fixes, pas encore jouée dans l'application. Rien d'essayé sous Windows avant la CI.
 
 ## 2026-12-31 · J03 · Ombres au Soleil bas, et le plancher du Mac mini
 

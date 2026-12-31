@@ -91,6 +91,9 @@ fn part_de_ciel(e: Endroit) -> f32 {
 
 // Pas du trajet, chacun plus long que le précédent.
 const PAS_HORIZON = 30;
+// Puis autour de la crête trouvée, d'un pas avant à un pas après : à un kilomètre, un pas large en fait quatre cents mètres et
+// moyennerait une crête étroite avec le vide qui l'entoure.
+const PAS_CRETE = 12;
 // Bout du trajet [rad] : 190 km, d'où un sommet de 9 km dépasse encore d'un degré et demi.
 const PORTEE_HORIZON = 0.03;
 
@@ -103,6 +106,7 @@ fn horizon_du_soleil(e: Endroit) -> f32 {
     let a = normalize(vers);
     let croissance = pow(PORTEE_HORIZON / e.point, 1.0 / f32(PAS_HORIZON));
     var tangente = 0.0;
+    var crete = 0.0;
     var s = e.point;
     for (var i = 0; i < PAS_HORIZON; i++) {
         // Au-delà, la courbure cache tout ce que la Terre porte.
@@ -111,8 +115,21 @@ fn horizon_du_soleil(e: Endroit) -> f32 {
             break;
         }
         let h = hauteur_vers(e, a, s, max(e.point, (croissance - 1.0) * 0.5 * s));
-        tangente = max(tangente, (h - e.hauteur - baisse) / s);
+        let ici = (h - e.hauteur - baisse) / s;
+        if ici > tangente {
+            tangente = ici;
+            crete = s;
+        }
         s *= croissance;
+    }
+    if crete > 0.0 {
+        let fine = pow(croissance, 2.0 / f32(PAS_CRETE));
+        s = max(crete / croissance, e.point);
+        for (var i = 0; i <= PAS_CRETE; i++) {
+            let h = hauteur_vers(e, a, s, max(e.point, (fine - 1.0) * 0.5 * s));
+            tangente = max(tangente, (h - e.hauteur - 0.5 * s * s) / s);
+            s *= fine;
+        }
     }
     return sqrt(atan(tangente) / HORIZON_MAX);
 }

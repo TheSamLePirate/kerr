@@ -66,20 +66,20 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Nuages mesurés par satellite, en volume, lumière et ombres | Fait : sommet, base et épaisseur VIIRS, quatre familles de formes, nappes superposées, de l'orbite au sol, au Soleil et sous la Lune. Reste : Mac mini à 30 images par seconde, vent |
 | Tuiles fines : Terre à 611 m, Lune à 83 m en couleur et 167 m en relief | Fait. Toutes les archives, massif du Mont-Blanc compris : 5,6 Go, dont une part pas encore publiée. À télécharger par `contenu/telecharger.sh`. Sans elles, la scène garde ses cartes |
 | Sol de la Terre en triangles, tuiles creuses jusqu'à 30 cm, ombres et part de ciel cuites, air en volume | Écrit et mesuré sur Mac mini M1. Monde à 305 m, massif du Mont-Blanc à 1,2 m (LiDAR IGN) et jusqu'à 30 cm (photos). Reste : 30 images par seconde partout avec les nuages, publication des archives, autres lieux |
-| Mêmes images sur Metal et Direct3D 12 | Douze vues communes, dont deux sous 15 km. Sous Direct3D 12, la CI bloque dès la première image depuis la réunion des nuages et du relief : correction en essai |
+| Mêmes images sur Metal et Direct3D 12 | Douze vues communes, dont deux sous 15 km. Sous Direct3D 12, en rendu logiciel, le blocage et le sol noir sont corrigés sur la branche du relief. La réunion avec les derniers nuages reste à confirmer par la CI |
 | Fenêtre, chargement en arrière-plan, reprise après perte du GPU | Fait sur Mac. Sous Windows, une séance sur un vrai GPU ([relevé](essais/2026-12-31-windows-l4.md)), avant les nuages en volume et le relief |
 | Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
 | Mesure des images et du délai geste-image, parcours rejouables | Fait |
 | Autonomie : fichiers, requêtes, cent changements entre deux scènes, coupures, mémoire | Fait sur Mac par `outils/autonomie.sh`, aucune fuite détectée. Sous Windows par la CI, sur rendu logiciel |
 | Relevé de référence sur M1 Max | À refaire. Au niveau « beau », 13 à 20 ms par image près de la Terre en 1 920 × 1 080, 28 sous deux nappes serrées. Au niveau « équilibré », celui du départ, 4 à 5 ms de moins : la cible de 60 images par seconde devient possible, pas encore mesurée dans le jeu |
-| Revue indépendante | Faite, puis contre-revue : ne pas clore. Quatorze constats : sept corrigés ici, sept par la session Terre, à réunir. Une relecture suivra |
+| Revue indépendante | Faite, puis contre-revue : ne pas clore. Quatorze constats, tous corrigés et réunis. Une relecture reste à faire |
 
 ## Limites connues
 
 - Windows : exécuté sur une machine hébergée, sans écran, avec un rendu logiciel. Un seul GPU réel essayé, une NVIDIA L4 hébergée, 36 minutes, avant les nuages en volume et le relief. Aucun poste Windows de joueur.
 - La relecture part d'une copie de session. L'ajout ou le retrait d'une entité en cours de route n'est pas rejoué : elle le refuse avec un motif.
 - L'exploration exhaustive couvre les suites de cinq gestes parmi neuf, avec une machine d'essai. Elle ne dit rien des suites plus longues.
-- Vitesse : M1 Max et Mac mini M1 mesurés en images fixes. Sur Mac mini, au plus court puis en médiane : vallée 32,6 et 33,2 ms, avion à 11 km 30,7 et 34, orbite 25,8 et 26,5. L'avion dépasse encore les 33,3 ms permis une image sur deux. Aucun trajet long mesuré depuis les nuages en volume.
+- Vitesse : M1 Max et Mac mini M1 mesurés en images fixes. Sur Mac mini, au plus court puis en médiane : vallée 31,2 et 32 ms, avion à 11 km 31,5 et 34, orbite 24,6 et 25,5, au niveau « beau », avant la réunion. L'avion dépasse encore les 33,3 ms permis une image sur deux. Le niveau « équilibré » n'y est pas encore mesuré. Une descente de l'orbite à 100 km jouée dans l'application sur M1 Max : 85 images par seconde en route, 61 à l'arrivée. Pas encore jusqu'au sol.
 - Mémoire pendant les changements de scène : trop dispersée pour exclure une fuite lente.
 - Mémoire au chargement en finesse haute : jusqu'à 2,2 Gio, le temps de comprimer les cartes. La scène posée garde 28 Mio côté processeur et environ 1 Gio de cartes côté GPU, plus 308 Mio de volumes et d'images de travail en 1 920 × 1 080. macOS conserve en réserve ce qui a été rendu. Le cache de J05 supprimera la compression à l'ouverture.
 - Le corps libre ignore atmosphère, relief et perturbations.

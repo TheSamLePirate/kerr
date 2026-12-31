@@ -49,8 +49,11 @@ fn lire_tuile_relief(p: PlaceTuile, uv: vec2f, couche: i32, echelle: f32, b: Bas
     }
     return vec4f(vec2f(dx, dy) * k, e.x * e.x * HORIZON_MAX, e.y);
 }
+// Une seule sortie, et la carte de base mesurée à un seul endroit : Direct3D traduisait mal la version à trois sorties, et le sol
+// proche était noir.
 fn relief_ici(l: Lieu, n: vec3f, b: Base, largeur: f32) -> ReliefIci {
-    let part = corps.fines[2].z * (1.0 - smoothstep(0.6, 1.0, largeur / maille()));
+    var o = ReliefIci(vec2f(0.0), -1.0, -1.0, maille());
+    var part = corps.fines[2].z * (1.0 - smoothstep(0.6, 1.0, largeur / maille()));
     if part > 0.0 {
         let p = placer(2u, l, n, largeur, corps.fines[2]);
         if p.presente {
@@ -58,13 +61,15 @@ fn relief_ici(l: Lieu, n: vec3f, b: Base, largeur: f32) -> ReliefIci {
             if p.part < 1.0 && p.couche.y >= 0 {
                 f = mix(lire_tuile_relief(p, p.b, p.couche.y, p.echelle.y, b, largeur), f, p.part);
             }
-            if part < 1.0 {
-                f = vec4f(mix(pente_mesuree(n, b, max(largeur, maille())), f.xy, part), f.zw);
-            }
-            return ReliefIci(f.xy, f.z, f.w, 0.5 * PI / TUILE_GRANDE / p.echelle.x);
+            o = ReliefIci(f.xy, f.z, f.w, 0.5 * PI / TUILE_GRANDE / p.echelle.x);
+        } else {
+            part = 0.0;
         }
     }
-    return ReliefIci(pente_mesuree(n, b, max(largeur, maille())), -1.0, -1.0, maille());
+    if part < 1.0 {
+        o.pente = mix(pente_de_base(n, b, max(largeur, maille())), o.pente, part);
+    }
+    return o;
 }
 
 // Matière sous la mesure : grain, mottes, éboulis. Inventée, et tenue à sa place : le même caillou au même endroit au retour.
@@ -108,9 +113,16 @@ fn matiere_du_sol(l: Lieu, hauteur: f32, point: f32, mesure: f32) -> Matiere {
     return o;
 }
 
-// `s` : abscisse du sol, `t` : sa distance à la caméra. `ombre_lue` : ombre des nuages
-// déjà calculée, pour l'astre qui éclaire ce lieu. Négative : à calculer ici.
-fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
+// Part de la lumière restée droite sous un nuage, d'après toute celle qui le traverse (`lumiere_sous`) : exp(-tau), à deux centièmes
+// près. Le reste arrive de partout.
+fn droite(ombre: f32) -> f32 {
+    let x = clamp((ombre - 0.68) / 0.32, 0.0, 1.0);
+    return x * x;
+}
+
+// `s` : abscisse du sol, `t` : sa distance à la caméra. `ombre` : ombre des nuages
+// pour l'astre qui éclaire ce lieu.
+fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre: f32) -> vec3f {
     let e = empreinte(r, s, n);
     let q = prises(n, e);
     let lieu = lieu_vu(r.d * t * corps.rayons.xyz, n);
@@ -162,19 +174,18 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
         if mu < -0.12 {
             continue;
         }
-        var ombre = ombre_lue;
-        if TRAJETS && (ombre < 0.0 || (j > 0 && hauteur_soleil > -0.12)) {
-            ombre = ombre_nuages(p, u, mu, largeur, true);
-        }
         let cache = select(1.0, eclipse(p), j == 0);
-        let direct = l.eclairement.rgb * vers_source(rayon_ici, mu, l.direction.w) * (ombre * cache);
-        let diffus = l.eclairement.rgb * eclairement_ciel(rayon_ici, mu) * (mix(0.22, 1.0, ombre) * cache);
+        let franche = l.eclairement.rgb * vers_source(rayon_ici, mu, l.direction.w) * cache;
+        let direct = franche * droite(ombre);
+        let diffus = l.eclairement.rgb * eclairement_ciel(rayon_ici, mu) * (mix(0.22, 1.0, ombre) * cache)
+            + franche * ((ombre - droite(ombre)) * max(mu, 0.0));
         var frappe = max(dot(bosse, u), 0.0) * smoothstep(-0.01, 0.02, mu);
         // Au-delà de deux kilomètres par point, une vallée dans l'ombre ne se voit plus.
-        if j == 0 && frappe > 0.0 && mu < 0.6 && largeur < 3.0e-4 && effet(OMBRES_RELIEF) && effet(RELIEF) {
+        if j == 0 && frappe > 0.0 && largeur < 3.0e-4 && effet(OMBRES_RELIEF) && effet(RELIEF) {
             if ici.horizon >= 0.0 {
                 frappe *= smoothstep(-l.direction.w, l.direction.w, asin(clamp(mu, -1.0, 1.0)) - ici.horizon);
-            } else {
+            } else if mu < 0.6 {
+                // Sans tuile, le trajet entier : au Soleil haut, il ne trouverait presque rien.
                 let h = hauteur_au(lieu, n, largeur);
                 frappe *= ombre_relief(n * (1.0 + h + 0.3 * largeur), u, l.direction.w, largeur, ici.maille, vec2f(0.0, EVEREST * corps.a.x));
             }
