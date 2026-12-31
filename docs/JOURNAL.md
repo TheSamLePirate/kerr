@@ -2,6 +2,14 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Air et ombres un point sur quatre : un tiers plus rapide
+
+- L'air et l'ombre des nuages varient doucement. Ils se calculent avec le volume, à demi-définition. Ce qui reste de la lumière jusqu'à la caméra vient de la table déjà prête. Le bord de la planète, sur douze points, se calcule toujours en entier.
+- **Mesure ABBA, 40 images par relevé, M1 Max, 1 920 × 1 080, au plus court** : scène des Alpes 9,58 et 9,62 ms avant, 6,90 et 6,95 après. Terre entière 6,24 et 6,25 avant, 4,15 et 4,17 après. Pression thermique « Heavy » : le rapport tient, les valeurs absolues sont prudentes.
+- **Écart d'image** : 0,14 niveau sur 255 en moyenne sur les Alpes. Seuls des bords d'ombre s'adoucissent. Références inchangées.
+- **Direct3D** : son compilateur refusait un indice variable dans une boucle des petits cratères. Attrapé par la CI Windows, réécrit.
+- **Captures dans la vraie fenêtre** : 73 à 86 ms par capture, au lieu de 600 à 1 500. Pendant ce passage, le jeu tournait à 38 images par seconde sur une machine partagée et chaude, avant cette accélération.
+
 ## 2026-12-31 · J03 · Lune de près, captures sans blocage, fabrique lunaire
 
 - **Descente jusqu'à 15 km** au-dessus de la Lune, au lieu de 100 : juste au-dessus du plus haut sommet. Chaque corps dit sa marge dans la scène (`altitude-min`).

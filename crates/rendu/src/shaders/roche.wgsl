@@ -31,19 +31,21 @@ fn hauteur_de_base(n: vec3f, largeur: f32) -> f32 {
 // Chaque maille d'une grille en trois dimensions porte au plus un cratère, tout entier dans la maille : une seule lecture
 // par taille, sans voisines. La surface coupe la maille où elle veut, ce qui varie encore les rayons.
 const CRATERE_GROS = 420.0;
+fn battre(x: u32) -> u32 {
+    var h = x ^ (x >> 15u);
+    h *= 2246822519u;
+    h ^= h >> 13u;
+    h *= 3266489917u;
+    return h ^ (h >> 16u);
+}
+// Quatre nombres de 0 à 1. Écrit sans boucle : le compilateur de Direct3D refuse d'écrire à un indice variable.
 fn semer(p: vec3i) -> vec4f {
-    var h = vec4u(bitcast<vec3u>(p), 1u) * vec4u(1597334677u, 3812015801u, 2798796415u, 1979697957u);
-    var x = h.x ^ h.y ^ h.z ^ h.w;
-    var o: vec4f;
-    for (var i = 0; i < 4; i++) {
-        x ^= x >> 15u;
-        x *= 2246822519u;
-        x ^= x >> 13u;
-        x *= 3266489917u;
-        x ^= x >> 16u;
-        o[i] = f32(x & 65535u) / 65535.0;
-    }
-    return o;
+    let q = bitcast<vec3u>(p) * vec3u(1597334677u, 3812015801u, 2798796415u);
+    let a = battre(q.x ^ q.y ^ q.z ^ 1979697957u);
+    let b = battre(a);
+    let c = battre(b);
+    let d = battre(c);
+    return vec4f(vec4u(a, b, c, d) & vec4u(65535u)) / 65535.0;
 }
 // Plus grand écart que ces cratères ajoutent au sol [m].
 const CRATERE_HAUT = 60.0;

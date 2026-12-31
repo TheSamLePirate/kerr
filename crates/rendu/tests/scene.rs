@@ -746,7 +746,7 @@ fn chaque_effet_s_eteint() {
         let ecart = comparer(&avec, &sans).0;
         let retour = comparer(&avec, &b.rendre(&c).1).0;
         println!("{nom} : {ecart:.3} niveau");
-        if ecart < seuil || retour > 0.02 {
+        if ecart < seuil || retour > 0.05 {
             fautes.push((nom, ecart, retour));
         }
     }

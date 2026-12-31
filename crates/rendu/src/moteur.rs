@@ -154,6 +154,8 @@ struct Dessin<'a> {
     format: wgpu::TextureFormat,
     melange: Option<wgpu::BlendState>,
     bande: bool,
+    /// Images écrites à la fois, toutes du même format.
+    cibles: usize,
 }
 
 fn programme(p: &Peripherique, d: &Dessin<'_>) -> wgpu::RenderPipeline {
@@ -186,11 +188,14 @@ fn programme(p: &Peripherique, d: &Dessin<'_>) -> wgpu::RenderPipeline {
             module: d.module,
             entry_point: Some(d.points),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: d.format,
-                blend: d.melange,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &vec![
+                Some(wgpu::ColorTargetState {
+                    format: d.format,
+                    blend: d.melange,
+                    write_mask: wgpu::ColorWrites::ALL,
+                });
+                d.cibles
+            ],
         }),
         multiview_mask: None,
         cache: None,
@@ -470,8 +475,8 @@ struct Cible {
     /// Exposition appliquée à cette image. Celle du tampon d'état sert déjà à la suivante.
     appliquee: wgpu::Buffer,
     halo: Vec<wgpu::TextureView>,
-    /// Volume des nuages, à demi-définition.
-    volume: wgpu::TextureView,
+    /// Volume des nuages, air au-dessus et en dessous, à demi-définition.
+    volume: [wgpu::TextureView; 3],
     g_volume: wgpu::BindGroup,
     g_compter: wgpu::BindGroup,
     g_reduire: Vec<wgpu::BindGroup>,
@@ -569,7 +574,7 @@ impl Moteur {
                 Grille, Pile, Grille, Pile, Volume, Filtre,
             ],
         );
-        let d_volume = disposition(p, "volume", points, &[Image]);
+        let d_volume = disposition(p, "volume", points, &[Image, Image, Image]);
         let d_ciel = disposition(p, "ciel", tout, &[Image, Filtre, Stockage]);
         let d_halo = disposition(p, "halo", points, &[Image, Filtre]);
         let d_sortie = disposition(p, "sortie", points, &[Image, Image, Filtre, Uniforme]);
@@ -631,6 +636,7 @@ impl Moteur {
                         format,
                         melange,
                         bande,
+                        cibles: 1,
                     },
                 )
             };
@@ -680,14 +686,18 @@ impl Moteur {
                 LUMIERE,
                 false,
             ),
-            nuager: dessin(
-                &m_terre,
-                "plein_ecran",
-                "nuager",
-                &[&d_image, &d_terre],
-                None,
-                LUMIERE,
-                false,
+            nuager: programme(
+                p,
+                &Dessin {
+                    module: &m_terre,
+                    sommets: "plein_ecran",
+                    points: "nuager",
+                    dispositions: &[&d_image, &d_terre],
+                    format: LUMIERE,
+                    melange: None,
+                    bande: false,
+                    cibles: 3,
+                },
             ),
             d_volume,
             voie: corps(&m_ciel, "voie_lactee", &d_ciel, derriere),
@@ -787,7 +797,7 @@ impl Moteur {
         let halo: Vec<_> = (1..=NIVEAUX_HALO)
             .map(|n| texture(taille.0 >> n, taille.1 >> n))
             .collect();
-        let volume = texture(taille.0.div_ceil(2), taille.1.div_ceil(2));
+        let volume = [(); 3].map(|()| texture(taille.0.div_ceil(2), taille.1.div_ceil(2)));
         let filtre = || wgpu::BindingResource::Sampler(&self.atelier.lisse);
         let lit = |v: &wgpu::TextureView| groupe(p, &self.d_halo, &[image(v), filtre()]);
         self.cible = Some(Cible {
@@ -818,7 +828,7 @@ impl Moteur {
             ),
             appliquee: p.tampon(&[0; 16], wgpu::BufferUsages::COPY_SRC),
             taille,
-            g_volume: groupe(p, &self.d_volume, &[image(&volume)]),
+            g_volume: groupe(p, &self.d_volume, &volume.each_ref().map(image)),
             volume,
             lumiere,
             halo,
@@ -979,9 +989,25 @@ impl Moteur {
         let terre = lots
             .iter()
             .rfind(|l| matches!(scene.corps[l.corps].genre, Genre::Terre { .. }))
-            .filter(|_| self.effets.nuages && self.effets.pas_nuages > 0 && !self.effets.nuages_pleins);
+            .filter(|_| !self.effets.nuages_pleins);
         if let Some(l) = terre {
-            let mut r = self.passe(e, 0, (true, false), &c.volume, vide);
+            let cibles = c.volume.each_ref().map(|view| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: vide,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
+            });
+            let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("air et nuages"),
+                color_attachments: &cibles,
+                timestamp_writes: self.chrono.as_ref().and_then(|c| c.marques(0, true, false)),
+                ..Default::default()
+            });
             let (x, y, largeur, hauteur) = l.rectangle;
             let (x1, y1) = ((x + largeur).div_ceil(2), (y + hauteur).div_ceil(2));
             r.set_scissor_rect(x / 2, y / 2, x1 - x / 2, y1 - y / 2);
