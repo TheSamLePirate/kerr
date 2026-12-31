@@ -11,7 +11,8 @@ Les nuages d'eau minces lus comme une nappe sont rendus en cumulus épars de mê
 l'épaisseur optique : méthode de sat-clouds-lab (`vertical.py`, Sam, décembre 2026).
 
 Sortie, une image grise par face. `forme/<face>.jpg` : couverture en haut, sommet en bas (0 à 18 km). `matiere/<face>.jpg` :
-base en haut (0 à 18 km), épaisseur optique en bas (logarithme décimal, de −1 à 2,5). Sommet, base et épaisseur se
+base en haut (0 à 18 km), part de lumière renvoyée en bas, τ / (9 + τ) pour une épaisseur optique τ. C'est cette part qui se
+moyenne : la moyenne des logarithmes de τ assombrissait un mélange de voiles et de tours. Sommet, base et épaisseur se
 prolongent doucement là où le ciel est clair, pour que les lectures entre points restent justes au bord des nuages.
 """
 import bisect, concurrent.futures, datetime, pathlib, re, sys, time, urllib.parse, urllib.request, zlib
@@ -24,7 +25,6 @@ PRODUITS = {"CloudHeight": ["Latitude", "Longitude", "Latitude_Pc", "Longitude_P
 FACES = ["xp", "xm", "yp", "ym", "zp", "zm"]
 N = 4096
 PLAFOND = 18000.0
-TAU = (-1.0, 2.5)
 # Épaisseur optique d'un cumulus de beau temps.
 CUMULUS = 8.0
 
@@ -184,7 +184,7 @@ def grain(adresses, t):
     somme = lambda v, m: np.bincount(rang, np.where(m, v, 0)[ok], len(cases))
     p = poids * np.where(connu, part, 0)
     return cases, np.stack([somme(poids, ok), somme(poids * part, ok), somme(p, connu), somme(p * np.nan_to_num(sommet), connu),
-                            somme(p * np.nan_to_num(base), connu), somme(p * np.log10(tau), connu)])
+                            somme(p * np.nan_to_num(base), connu), somme(p * tau / (9 + tau), connu)])
 
 
 def prolonger(v, w):
@@ -268,7 +268,7 @@ def main():
         base = np.minimum(base, sommet - 200)
         octet = lambda v: (np.clip(v, 0, 1) * 255 + .5).astype(np.uint8)
         demi = lambda v: v.reshape(N // 2, 2, N // 2, 2).mean((1, 3))
-        for dossier, haut, bas in (("forme", couverture, sommet / PLAFOND), ("matiere", demi(base) / PLAFOND, (demi(tau) - TAU[0]) / (TAU[1] - TAU[0]))):
+        for dossier, haut, bas in (("forme", couverture, sommet / PLAFOND), ("matiere", demi(base) / PLAFOND, demi(tau))):
             f = sortie / dossier / f"{face}.jpg"
             f.parent.mkdir(parents=True, exist_ok=True)
             Image.fromarray(np.concatenate([octet(haut), octet(bas)])).save(f, quality=88, optimize=True)
