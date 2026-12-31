@@ -6,8 +6,12 @@ use kerr_mesures::repere::Vec3;
 /// Constante gravitationnelle de la Terre de WGS 84, atmosphère comprise [m³/s²].
 pub const MU_TERRE: f64 = 3.986_004_418e14;
 
-/// Newton converge en 14 itérations au plus sur les essais. La bissection seule en demanderait plus de cinquante.
-const ITERATIONS_MAX: usize = 40;
+/// Newton converge en 14 itérations au plus sur les orbites courantes. La bissection seule en demanderait plus de
+/// cinquante.
+const ITERATIONS: usize = 40;
+/// Pour une hyperbole rapide suivie longtemps, l'intervalle de départ est bien trop grand et le temps y croît comme une
+/// exponentielle : Newton n'y gagne qu'une unité d'anomalie par pas. L'exponentielle déborde vers 700.
+const ITERATIONS_LONGUES: usize = 1000;
 
 /// Au-dessous, les fonctions de Stumpff viennent de leurs séries. Les parties enregistrées dépendent de cette valeur
 /// au dernier bit : elle ne change pas.
@@ -52,10 +56,17 @@ pub fn propager(mu: f64, r0: Vec3, v0: Vec3, t: f64) -> Option<(Vec3, Vec3)> {
     if t == 0.0 {
         return Some((r0, v0));
     }
-    resoudre(mu, r0, v0, t, SERIE).or_else(|| resoudre(mu, r0, v0, t, SERIE_LONGUE))
+    // Dans cet ordre : une orbite déjà résolue garde ses bits, les essais suivants ne servent qu'aux autres.
+    [
+        (SERIE, ITERATIONS),
+        (SERIE_LONGUE, ITERATIONS),
+        (SERIE_LONGUE, ITERATIONS_LONGUES),
+    ]
+    .into_iter()
+    .find_map(|(serie, iterations)| resoudre(mu, r0, v0, t, serie, iterations))
 }
 
-fn resoudre(mu: f64, r0: Vec3, v0: Vec3, t: f64, serie: f64) -> Option<(Vec3, Vec3)> {
+fn resoudre(mu: f64, r0: Vec3, v0: Vec3, t: f64, serie: f64, iterations: usize) -> Option<(Vec3, Vec3)> {
     let rn = r0.norme();
     let rmu = racine(mu);
     let sigma = r0.scalaire(v0) / rmu;
@@ -91,11 +102,13 @@ fn resoudre(mu: f64, r0: Vec3, v0: Vec3, t: f64, serie: f64) -> Option<(Vec3, Ve
         (bas + haut) / 2.0
     };
     let mut converge = None;
-    for _ in 0..ITERATIONS_MAX {
+    for _ in 0..iterations {
         let (temps, taille, rayon, c, s) = evaluer(chi);
         let ecart = temps - but;
         // Au-dessous de l'arrondi des termes et du dernier bit de chi, une correction de plus n'apprend rien.
-        if ecart.abs() <= 4.0 * f64::EPSILON * (taille + rayon * chi.abs()) {
+        // Un débordement n'est pas une solution : chi est trop grand, l'intervalle se resserre.
+        let tolerance = 4.0 * f64::EPSILON * (taille + rayon * chi.abs());
+        if tolerance.is_finite() && ecart.abs() <= tolerance {
             converge = Some((rayon, c, s));
             break;
         }
@@ -161,7 +174,9 @@ pub fn passage_periapside(mu: f64, r: Vec3, v: Vec3) -> Option<(f64, Option<f64>
 #[cfg(test)]
 mod essais {
     use super::*;
+    use core::f64::consts::SQRT_2;
     use kerr_mesures::math::{cos, cosh};
+    use kerr_mesures::releve::{Empreinte, Puits};
 
     #[test]
     fn stumpff_continue_au_raccord() {
@@ -177,5 +192,50 @@ mod essais {
         assert!((stumpff(z, SERIE).0 - (cosh(2.0) - 1.0) / 4.0).abs() < 1e-15);
         let z: f64 = 4.0;
         assert!((stumpff(z, SERIE).0 - (1.0 - cos(2.0)) / 4.0).abs() < 1e-15);
+    }
+
+    /// Une partie enregistrée se relit au bit près : la loi ne change pas, même au dernier chiffre (D-029).
+    /// Cette empreinte ne se met jamais à jour. Une loi meilleure prend un autre nom.
+    #[test]
+    fn la_loi_garde_tous_ses_bits() {
+        let mut e = Empreinte::default();
+        let mut trouves = 0;
+        for rayon in [6.6e6, 4.2e7, 3.8e8] {
+            // De la chute presque droite à l'hyperbole, parabole comprise.
+            for part in [0.05, 0.4, 0.8, 1.0, 1.2, 1.41, SQRT_2, 1.415, 1.6, 3.0] {
+                for pente in [-1.3, -0.3, 0.0, 0.7, 1.5] {
+                    let v = part * racine(MU_TERRE / rayon);
+                    let r0 = Vec3::new(rayon * 0.6, rayon * -0.48, rayon * 0.64);
+                    let radial = r0 * (1.0 / r0.norme());
+                    let travers = radial.vectoriel(Vec3::new(0.0, 0.0, 1.0)).unitaire().unwrap();
+                    let v0 = radial * (v * sin(pente)) + travers * (v * cos(pente));
+                    for t in [
+                        -3.0e6,
+                        -700.0,
+                        -0.02,
+                        0.0,
+                        1.0 / 60.0,
+                        5.0,
+                        5_400.0,
+                        86_400.0,
+                        2.0e7,
+                    ] {
+                        let vu = propager(MU_TERRE, r0, v0, t);
+                        trouves += i32::from(vu.is_some());
+                        let (r, v) = vu.unwrap_or((Vec3::NUL, Vec3::NUL));
+                        for x in [r.x, r.y, r.z, v.x, v.y, v.z] {
+                            e.reel("x", x);
+                        }
+                    }
+                    let (delai, periode) = passage_periapside(MU_TERRE, r0, v0).unwrap_or((0.0, None));
+                    e.reel("d", delai);
+                    e.reel("p", periode.unwrap_or(0.0));
+                }
+            }
+        }
+        assert_eq!(
+            (trouves, e.to_string().as_str()),
+            (1350, "509961e44aa26bb6c54134a5dfd417f2")
+        );
     }
 }

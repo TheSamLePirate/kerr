@@ -120,3 +120,27 @@ proptest! {
         prop_assert!((r2 - r).norme() < 1e-8 * (r.norme() + v.norme() * t), "{}", (r2 - r).norme());
     }
 }
+
+/// Trouvé en figeant la loi : loin sur une hyperbole rapide, la résolution s'arrêtait avant d'aboutir.
+#[test]
+fn hyperbole_rapide_suivie_longtemps() {
+    let r0 = Vec3::new(6.6e6, 0.0, 0.0);
+    for facteur in [2.0, 3.0, 10.0, 100.0] {
+        let v0 = Vec3::new(1.0e3, facteur * 7_771.4, 0.0);
+        for jours in [1.0, 231.0, 3_650.0, 36_500.0] {
+            for sens in [-1.0, 1.0] {
+                let t = sens * jours * 86_400.0;
+                let (r, v) = propager(MU_TERRE, r0, v0, t).unwrap_or_else(|| panic!("{facteur} {jours}"));
+                let ((e0, h0), (e, h)) = (invariants(MU_TERRE, r0, v0), invariants(MU_TERRE, r, v));
+                assert!(
+                    (e / e0 - 1.0).abs() < 1e-12,
+                    "{facteur} {jours} : énergie {e} au lieu de {e0}"
+                );
+                assert!((h - h0).norme() / h0.norme() < 1e-6, "{facteur} {jours} : moment");
+                // Très loin, l'attraction ne compte plus : la distance suit la vitesse restante, au logarithme près.
+                let loin = r.norme() / (v.norme() * t.abs());
+                assert!((loin - 1.0).abs() < 0.02, "{facteur} {jours} : {loin}");
+            }
+        }
+    }
+}

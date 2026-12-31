@@ -2,6 +2,14 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Hyperboles rapides, loi du mouvement figée
+
+- **Défaut trouvé en figeant la loi** : 5 orbites sur 1 350 étaient refusées. Toutes à 23 km/s près de la Terre, suivies 231 jours. L'intervalle de départ est trop grand, et 40 pas de Newton n'en sortaient pas. Plus vite encore, le calcul débordait et un écart infini passait pour une convergence : l'état non fini était ensuite refusé.
+- **Correction** : un troisième essai plus patient, seulement si les deux premiers échouent, et un débordement ne vaut plus solution. Vérifié jusqu'à 100 fois la vitesse circulaire et 100 ans : énergie conservée à 1e-12 près.
+- **Aucune partie enregistrée ne change** (D-029) : l'ancienne et la nouvelle loi donnent les mêmes bits sur les 1 345 cas que l'ancienne savait résoudre. L'essai `la_loi_garde_tous_ses_bits` fige désormais les 1 350.
+- **Compression de texture** : l'ajustement des deux couleurs d'un bloc est vérifié sur des couleurs calculées d'avance.
+- `outils/reference.sh` prend le nombre d'images d'avance. `outils/windows` ne passe plus pour un paquet Rust.
+
 ## 2026-12-31 · J03 · Défauts injectés dans la caméra et les tuiles
 
 Mutations sur `e44676f`, 11 lots sur 12 lus : 2 651 défauts vus, 18 trop longs, **2 760 non vus**.

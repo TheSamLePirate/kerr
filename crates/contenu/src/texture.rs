@@ -342,6 +342,34 @@ mod essais {
     use super::*;
     use proptest::prelude::*;
 
+    /// Des couleurs posées exactement aux seize poids rendent les deux bouts dont elles viennent.
+    #[test]
+    fn l_ajustement_retrouve_les_bouts() {
+        let (a, b) = ([10.0f32, 200.0, 90.0], [250.0f32, 20.0, 91.0]);
+        let entre = |i: u8| {
+            let t = POIDS[usize::from(i)] as f32 / 64.0;
+            std::array::from_fn(|c| a[c] * (1.0 - t) + b[c] * t)
+        };
+        let suites: [[u8; 16]; 3] = [
+            std::array::from_fn(|k| k as u8),
+            std::array::from_fn(|k| (k as u8 * 7) % 5),
+            std::array::from_fn(|k| if k == 0 { 15 } else { 2 }),
+        ];
+        for indices in suites {
+            let (x, y) = ajuster(&indices.map(entre), &indices).unwrap();
+            for c in 0..3 {
+                assert!(
+                    (x[c] - a[c]).abs() < 0.01 && (y[c] - b[c]).abs() < 0.01,
+                    "{x:?} {y:?}"
+                );
+            }
+        }
+        // Un seul indice ne dit rien de deux bouts.
+        for i in [0, 6, 15] {
+            assert_eq!(ajuster(&[entre(i); 16], &[i; 16]), None);
+        }
+    }
+
     /// Décodeurs écrits depuis la spécification, sans rien partager avec les codeurs.
     fn decoder_bc4(b: &[u8]) -> [u8; 16] {
         let (r0, r1) = (u32::from(b[0]), u32::from(b[1]));

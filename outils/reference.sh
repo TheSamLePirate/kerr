@@ -1,15 +1,16 @@
 #!/bin/sh
 # Mesure de référence de J03 : un trajet fixe de 100 s, en 1 920 × 1 080, bilan par phase.
-#   sh outils/reference.sh <programme kerr> <dossier de sortie>
+#   sh outils/reference.sh <programme kerr> <dossier de sortie> [images d'avance, 1 ou 2]
 # À lancer sur une machine calme, écran allumé. Ne construit rien. La fenêtre doit rester devant.
 set -eu
 programme=$1
 sortie=$2
+avance=${3:-1}
 mkdir -p "$sortie"
 # Gestes continus, soixante par seconde : phase, début, durée, geste.
 glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i++) printf "%.4f %s\n", t + i / 60, g }'; }
 {
-  echo "titre Mesure de référence de J03, ne pas toucher à la fenêtre"
+  echo "titre Mesure de référence de J03, $avance image(s) d'avance, ne pas toucher à la fenêtre"
   echo "0 etape La Terre entière tourne lentement | Mouvement régulier, sans à-coup. Terre nette, nuages blancs, bord bleu."
   echo "0 date 2026-06-21T11:00:00Z"
   echo "0 aller kerr:terre"
@@ -41,7 +42,7 @@ glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i
   sysctl -n machdep.cpu.brand_string hw.memsize 2>/dev/null || true
   uptime
   pmset -g therm 2>/dev/null | tail -3 || true
-  "$programme" terre-lune taille=1920x1080 devant=oui sauvegardes="$sortie/parties" releve="$sortie/images.tsv" parcours="$sortie/parcours.txt"
+  "$programme" terre-lune taille=1920x1080 devant=oui avance="$avance" sauvegardes="$sortie/parties" releve="$sortie/images.tsv" parcours="$sortie/parcours.txt"
   uptime
   pmset -g therm 2>/dev/null | tail -3 || true
 } 2>&1 | tee "$sortie/rapport.txt"

@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "hotes/*", "outils/*"]
+# Scripts de la machine Windows d'essai, pas un paquet.
+exclude = ["outils/windows"]
 
 [workspace.package]
 version = "0.0.1"
