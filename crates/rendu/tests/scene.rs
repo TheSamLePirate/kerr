@@ -2290,6 +2290,109 @@ fn un_fondu_part_de_la_tuile_d_avant() {
     b.moteur.effets = effets_de_mesure();
 }
 
+/// Un programme plus court dessine le sol quand toutes ses tuiles sont là : il ne sait plus lire la carte de base. Au milieu d'un lieu, puis
+/// à cheval sur son bord, l'image reste celle du programme entier.
+#[test]
+fn le_sol_couvert_garde_son_image() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    // Sans nuages : ils cacheraient le sol.
+    b.moteur.effets.nuages = false;
+    b.moteur.effets.ombres_air = false;
+    let depart = b.moteur.effets;
+    let lon = f64::to_radians(20.0);
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 9);
+    let gris = |v: u8| {
+        let image = Image {
+            largeur: GRAND,
+            hauteur: GRAND,
+            canaux: Canaux::Gris,
+            octets: vec![v; GRAND * GRAND],
+        };
+        Tuile::Texture(comprimer_tuile(image, Codage::Lineaire, NIVEAUX))
+    };
+    // Des collines de 800 m, tous les dix kilomètres : des crêtes devant d'autres sols.
+    let collines = |cle: Cle| {
+        let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+        let v = (0..GRAND * GRAND)
+            .map(|i| {
+                let d = direction_de_tuile(cle, place(i % GRAND), place(i / GRAND));
+                let onde = |x: f64| sin(x * 6_378_137.0 / 1_600.0);
+                (400.0 + 400.0 * onde(atan2(d.y, d.x)) * onde(asin(d.z))) as i16
+            })
+            .collect();
+        Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0))
+    };
+    let mut fautes = Vec::new();
+    // Le bord du lieu : la fin d'une tuile du niveau 4, à `atan(1/2)`.
+    for (nom, longitude) in [
+        ("au milieu", 20.0),
+        ("sur le bord", f64::to_degrees(atan2(0.5, 1.0))),
+    ] {
+        let archives = Archives {
+            tables: ["jour", "eau", "relief"]
+                .map(|n| (format!("fin/terre-{n}.ktui"), lieu()))
+                .into(),
+            pile: 128,
+        };
+        let neuve = b
+            .moteur
+            .atelier()
+            .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+            .unwrap();
+        let vraie = std::mem::replace(&mut b.gpu, neuve);
+        let mut p = point("terre", "terre", (longitude, 0.0), 6_378_137.0 + 2_000.0, 40.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(70.0);
+        let c = b.cliche(&p, date(2026, 3, 21, 8, 0));
+        loop {
+            let demandes = b.gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                break;
+            }
+            for d in demandes {
+                let tuile = match d.nature {
+                    Nature::Hauteurs => collines(d.cle),
+                    Nature::Grandeur => gris(0),
+                    Nature::Couleur(_) => tuile_de_motif(d.cle, None),
+                };
+                b.gpu.poser(&b.p, d.carte, d.cle, Some(&tuile));
+            }
+        }
+        // Les horizons se préparent sur plusieurs images, puis les fondus finissent.
+        for _ in 0..40 {
+            let demande = Demande {
+                cliche: &c,
+                vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+                taille: TAILLE,
+                dt: Duration::from_secs(1),
+                coupe: false,
+            };
+            b.moteur.dessiner(&b.p, &mut b.gpu, &demande).unwrap();
+        }
+        let court = b.rendre(&c).1;
+        b.moteur.effets.air_par_point = 16;
+        let entier = b.rendre(&c).1;
+        b.moteur.effets = depart;
+        b.gpu = vraie;
+        let (ecart, loin) = comparer(&court, &entier);
+        println!("{nom} : {ecart:.3} niveau, {:.3} % au-delà de 8", 100.0 * loin);
+        if let Ok(d) = std::env::var("KERR_AIR") {
+            for (quoi, o) in [("court", &court), ("entier", &entier)] {
+                ecrire_png(
+                    &std::path::Path::new(&d).join(format!("couvert-{nom}-{quoi}.png")),
+                    o,
+                );
+            }
+        }
+        if ecart > 0.6 || loin > 0.008 {
+            fautes.push((nom, ecart, loin));
+        }
+    }
+    b.moteur.effets = effets_de_mesure();
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
 /// Tourner la tête au sol fait arriver des tuiles à chaque image. Préparer leurs ombres y tient dans un petit budget : la première
 /// version coûtait dix fois plus, et l'image passait de 60 à 30 par seconde pendant tout le tour.
 #[test]

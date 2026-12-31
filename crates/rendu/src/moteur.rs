@@ -19,6 +19,7 @@ use kerr_vue::cliche::{Cliche, CorpsVu};
 use crate::aerien::{Aerien, Champ};
 use crate::bornes;
 use crate::cartes::{Carte, FORMES, Pret, depuis_demi, envoyer, envoyer_bornes, envoyer_relief};
+use crate::cretes::{Cretes, Tri};
 use crate::formes::{self, Formes};
 use crate::geometrie::{Projection, Rayons, Reprojection};
 use crate::lissage::{Lissage, Sujet};
@@ -248,7 +249,7 @@ pub(crate) struct Dessin<'a> {
     /// Images écrites à la fois, toutes du même format.
     pub cibles: usize,
     pub masque: wgpu::ColorWrites,
-    /// Valeurs des `override` du programme de points.
+    /// Valeurs des `override` du programme de points. Celui des sommets garde les siennes.
     pub constantes: &'a [(&'a str, f64)],
 }
 
@@ -484,6 +485,8 @@ pub struct Atelier {
     carte: wgpu::Sampler,
     /// Détail des nuages, commun à toutes les planètes, et de quoi le lire bout à bout.
     bruit: wgpu::TextureView,
+    /// Grain du sol de la Terre, et sa pente.
+    bruit_du_sol: wgpu::TextureView,
     repete: wgpu::Sampler,
     /// Pentes du même bruit, une tranche par taille. `regolithe.rs`.
     pentes: wgpu::TextureView,
@@ -614,6 +617,11 @@ pub struct Moteur {
     terre_eteindre: wgpu::RenderPipeline,
     /// Un programme par allure, voir `Allure`.
     terre_ajouter: [wgpu::RenderPipeline; 4],
+    /// Les mêmes quand tout le sol visible a ses tuiles, voir `Allure::COUVERTES`.
+    terre_couverte: [wgpu::RenderPipeline; 4],
+    tri: Tri,
+    /// Ce qui se voit derrière une crête : dans tous les cas, puis avec des tuiles partout.
+    terre_seconde: [wgpu::RenderPipeline; 2],
     nuager: [wgpu::RenderPipeline; 4],
     d_volume: wgpu::BindGroupLayout,
     cumuler: wgpu::RenderPipeline,
@@ -765,6 +773,7 @@ struct Cible {
     profondeur: wgpu::TextureView,
     /// Faux : aucun sol en triangles dans `sol`.
     sol_present: bool,
+    cretes: Cretes,
     lumiere: wgpu::TextureView,
     /// Exposition appliquée à cette image. Celle du tampon d'état sert déjà à la suivante.
     appliquee: wgpu::Buffer,
@@ -859,6 +868,32 @@ impl Allure {
         &[("TRAJETS", 0.0), ("ECLIPSES", 0.0), ("PROCHES", 0.0)],
         &[("TRAJETS", 0.0), ("ECLIPSES", 0.0), ("NAPPES", 0.0)],
     ];
+    /// Les mêmes quand tout le sol visible a ses tuiles. L'entière sait déjà tout faire.
+    const COUVERTES: [&'static [(&'static str, f64)]; 4] = [
+        &[("TRAJETS", 0.0), ("ECLIPSES", 0.0), ("SANS_TUILE", 0.0)],
+        &[
+            ("TRAJETS", 0.0),
+            ("ECLIPSES", 0.0),
+            ("PROCHES", 0.0),
+            ("SANS_TUILE", 0.0),
+        ],
+        &[
+            ("TRAJETS", 0.0),
+            ("ECLIPSES", 0.0),
+            ("NAPPES", 0.0),
+            ("SANS_TUILE", 0.0),
+            ("BASE", 0.0),
+        ],
+        // De près encore, quand aucune tuile de relief ne se fond dans une autre.
+        &[
+            ("TRAJETS", 0.0),
+            ("ECLIPSES", 0.0),
+            ("NAPPES", 0.0),
+            ("SANS_TUILE", 0.0),
+            ("BASE", 0.0),
+            ("FONDUS", 0.0),
+        ],
+    ];
 }
 
 /// Une scène copiée sur le GPU. La lâcher rend sa mémoire.
@@ -915,7 +950,9 @@ impl Moteur {
             p,
             "image",
             tout,
-            &[Uniforme, Stockage, Prises, Volume, Volume, Volume, Uniforme],
+            &[
+                Uniforme, Stockage, Prises, Volume, Volume, Volume, Uniforme, Stockage,
+            ],
         );
         let d_terrain = terrain::disposition_corps(p);
         let terrain = Terrain::new(p, &d_terrain, &[constantes, corps, cartes, tuiles, relief]);
@@ -936,7 +973,7 @@ impl Moteur {
             &[
                 Uniforme, Uniforme, Image, Image, Image, Filtre, Filtre, Cube, Cube, Cube, Cube, Image,
                 Stockage, Pile, Pile, Pile, Volume, Filtre, Cube, Pile, Cube, Filtre, Cube, Volume, Uniforme,
-                Volume, Cube,
+                Volume, Cube, Volume,
             ],
         );
         let d_volume = disposition(p, "volume", points, &[Image, Image, Image, Volume, Uniforme]);
@@ -1066,6 +1103,23 @@ impl Moteur {
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         );
         let bruit = crate::bruit::niveaux();
+        let terre = |sommets, constantes| {
+            programme(
+                p,
+                &Dessin {
+                    module: &m_terre,
+                    sommets,
+                    points: "ajouter",
+                    dispositions: &[&d_image, &d_terre, &d_volume, &pres.d_lire],
+                    format: LUMIERE,
+                    melange: Some(ajouter),
+                    bande: false,
+                    cibles: 1,
+                    masque: wgpu::ColorWrites::ALL,
+                    constantes,
+                },
+            )
+        };
         let lissage = Lissage::new(p);
         Self {
             etoile: corps(&m_etoile, "dessiner", &d_etoile, couvrir),
@@ -1098,23 +1152,21 @@ impl Moteur {
                 LUMIERE,
                 false,
             ),
-            terre_ajouter: Allure::CONSTANTES.map(|constantes| {
-                programme(
-                    p,
-                    &Dessin {
-                        module: &m_terre,
-                        sommets: "plein_ecran",
-                        points: "ajouter",
-                        dispositions: &[&d_image, &d_terre, &d_volume, &pres.d_lire],
-                        format: LUMIERE,
-                        melange: Some(ajouter),
-                        bande: false,
-                        cibles: 1,
-                        masque: wgpu::ColorWrites::ALL,
-                        constantes,
-                    },
-                )
-            }),
+            terre_ajouter: Allure::CONSTANTES.map(|c| terre("plein_ecran", c)),
+            terre_couverte: Allure::COUVERTES.map(|c| terre("plein_ecran", c)),
+            tri: Tri::new(p),
+            terre_seconde: [
+                terre("couvrir_les_cretes", &[("SECONDE", 1.0)]),
+                terre(
+                    "couvrir_les_cretes",
+                    &[
+                        ("SECONDE", 1.0),
+                        ("TRAJETS", 0.0),
+                        ("ECLIPSES", 0.0),
+                        ("SANS_TUILE", 0.0),
+                    ],
+                ),
+            ],
             nuager: Allure::CONSTANTES.map(|constantes| {
                 programme(
                     p,
@@ -1215,6 +1267,13 @@ impl Moteur {
                     wgpu::TextureFormat::Rgba8Snorm,
                     &signes(&bruit),
                 ),
+                bruit_du_sol: envoyer_volume(
+                    p,
+                    "bruit du sol",
+                    (crate::bruit::COTE, crate::bruit::COTE),
+                    wgpu::TextureFormat::Rgba8Snorm,
+                    &crate::bruit::avec_pentes(&bruit),
+                ),
                 repete: p.device.create_sampler(&wgpu::SamplerDescriptor {
                     label: Some("bout à bout"),
                     address_mode_u: wgpu::AddressMode::Repeat,
@@ -1289,6 +1348,7 @@ impl Moteur {
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
         let sol = prises(terrain::DISTANCE, wgpu::TextureUsages::TEXTURE_BINDING);
+        let cretes = self.tri.pour(p, taille, &sol);
         let halo: Vec<_> = (1..=NIVEAUX_HALO)
             .map(|n| texture(taille.0 >> n, taille.1 >> n))
             .collect();
@@ -1308,8 +1368,10 @@ impl Moteur {
                     image(&self.aerien.vues[1]),
                     image(&self.aerien.vues[2]),
                     self.aerien.champ.as_entire_binding(),
+                    cretes.liste.as_entire_binding(),
                 ],
             ),
+            cretes,
             profondeur: prises(wgpu::TextureFormat::Depth32Float, wgpu::TextureUsages::empty()),
             sol,
             sol_present: true,
@@ -1737,6 +1799,9 @@ impl Moteur {
                 self.terrain.dessiner(&mut r, corps);
             }
         }
+        if parcelles > 0 {
+            self.tri.trier(&mut e, &c.cretes);
+        }
         p.queue.submit([e.finish()]);
         true
     }
@@ -1937,6 +2002,7 @@ impl Moteur {
         let mut r = self.passe(e, 0, (premier, true), &c.lumiere, vide);
         r.set_bind_group(0, &c.g_image, &[]);
         let volume = &c.g_volume[c.neuve][self.lueur.avant()];
+        let carres = c.sol_present.then_some(&c.cretes.appel);
         r.set_bind_group(3, self.pres.lire(), &[]);
         for l in lots {
             let c = &scene.corps[l.corps];
@@ -1949,14 +2015,31 @@ impl Moteur {
                 Genre::Etoile { .. } => &[&self.etoile],
                 Genre::Roche { .. } if lisse.is_some() => &[&self.roche_poser],
                 Genre::Roche { .. } => &[&self.roche],
-                Genre::Terre { .. } => &[
-                    &self.terre_eteindre,
-                    &self.terre_ajouter[self.allure(c, proj) as usize],
-                ],
+                Genre::Terre { .. } => &[&self.terre_eteindre],
             };
             for q in programmes {
                 r.set_pipeline(q);
                 r.draw(0..3, 0..1);
+            }
+            if !matches!(c.genre, Genre::Terre { .. }) {
+                continue;
+            }
+            let allure = self.allure(c, proj);
+            let couverte = allure != Allure::Entiere
+                && c.fines
+                    .iter()
+                    .all(|f| f.is_some_and(|f| scene.fines[f].partout()));
+            let calme = !c.fines[2].is_some_and(|f| scene.fines[f].en_fondu());
+            r.set_pipeline(match allure as usize {
+                3 if couverte && calme => &self.terre_couverte[3],
+                a @ 1.. if couverte => &self.terre_couverte[a - 1],
+                a => &self.terre_ajouter[a],
+            });
+            r.draw(0..3, 0..1);
+            // Là seulement où une crête laisse voir un second sol.
+            if let Some(appel) = carres {
+                r.set_pipeline(&self.terre_seconde[usize::from(couverte)]);
+                r.draw_indirect(appel, 0);
             }
         }
     }
@@ -2333,6 +2416,7 @@ impl Atelier {
                             sculptes.seuils.as_entire_binding(),
                             image(&self.bruit),
                             image(&nappes),
+                            image(&self.bruit_du_sol),
                         ],
                     );
                     terrain = Some(terrain_de(&carte, &index, &pile_relief, &sommets, &reglages));

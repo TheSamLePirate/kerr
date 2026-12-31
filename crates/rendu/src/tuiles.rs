@@ -109,6 +109,8 @@ pub(crate) struct Fines {
     pub revision: u64,
     /// Tuiles que la dernière image voulait, de la plus large à la plus fine. La mémoire n'en tient peut-être pas autant.
     voulues: Vec<Cle>,
+    /// Un bout du sol visible n'a de tuile à aucun niveau.
+    nue: bool,
     /// Horizon vers le Soleil de chaque tuile de relief, dans les mêmes couches.
     horizons: Option<wgpu::Texture>,
 }
@@ -182,7 +184,12 @@ fn en_pile(t: &wgpu::Texture) -> wgpu::TextureView {
 
 /// Tuiles que cette image devrait avoir, des plus larges aux plus fines, les plus grossières à l'écran d'abord.
 /// `sol` : celles sous la caméra comptent aussi, vues ou non. Jamais plus que la pile n'en tient : une tuile demandée doit pouvoir rester, ou elle serait relue sans fin.
-fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], sol: bool) -> Vec<Cle> {
+///
+/// Puis les places visibles sans aucune tuile : le sol y vient de la carte de base. Une archive n'écrit pas la mer unie, un lieu fin ne
+/// couvre pas la Terre, et de très loin aucune tuile ne sert.
+fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], sol: bool) -> (Vec<Cle>, Vec<Cle>) {
+    let premier = archives.iter().map(|a| a.1.premier()).min().unwrap_or(0);
+    let mut nues = Vec::new();
     let mut a_voir: Vec<Cle> = (0..6)
         .map(|face| Cle {
             niveau: 0,
@@ -200,11 +207,16 @@ fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], sol: bool) -
         };
         let maille = core::f64::consts::FRAC_PI_2 * r.rayons.0 / (COTE as f64 * f64::from(1u32 << c.niveau));
         let point = maille / distance.max(0.5) * r.focale;
-        if archives.iter().any(|a| a.1.place(c).is_some()) {
+        let presente = archives.iter().any(|a| a.1.place(c).is_some());
+        if presente {
             trouvees.push((c, point));
         }
         // Une tuile absente peut avoir des filles présentes : un îlot dans une mer unie.
-        if point <= GROSSIER || !archives.iter().any(|a| a.1.continue_sous(c)) {
+        let fin = point <= GROSSIER || !archives.iter().any(|a| a.1.continue_sous(c));
+        if !presente && (c.niveau == premier || c.niveau < premier && fin) {
+            nues.push(c);
+        }
+        if fin {
             continue;
         }
         for k in 0..4 {
@@ -217,7 +229,7 @@ fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], sol: bool) -
         }
     }
     trouvees.sort_by(|a, b| a.0.niveau.cmp(&b.0.niveau).then(b.1.total_cmp(&a.1)));
-    trouvees.into_iter().map(|t| t.0).collect()
+    (trouvees.into_iter().map(|t| t.0).collect(), nues)
 }
 
 /// Case où commence la recherche d'une tuile. Même calcul que `chercher` dans `tuiles.wgsl`.
@@ -262,6 +274,7 @@ impl Fines {
             changee: true,
             revision: 0,
             voulues: Vec::new(),
+            nue: true,
             horizons: None,
         }
     }
@@ -393,6 +406,20 @@ impl Fines {
         somme / f64::from(nombre.max(1))
     }
 
+    /// Vrai si tout le sol de l'image a sa tuile, aussi large soit-elle, et parue en entier : plus rien à chercher sur la carte de base.
+    pub fn partout(&self) -> bool {
+        let Some(premier) = self.voulues.first().map(|c| c.niveau) else {
+            return false;
+        };
+        let mut larges = self.voulues.iter().take_while(|c| c.niveau == premier);
+        !self.nue && larges.all(|c| self.presentes.get(c).is_some_and(|t| t.publiee && t.fondu >= 1.0))
+    }
+
+    /// Vrai si une tuile prend en ce moment la place d'une autre.
+    pub fn en_fondu(&self) -> bool {
+        self.presentes.values().any(|t| t.publiee && t.fondu < 1.0)
+    }
+
     /// Niveau le plus fin en mémoire.
     pub fn present(&self) -> Option<u8> {
         self.presentes
@@ -423,10 +450,12 @@ impl Fines {
             return demandes;
         };
         let pile = self.pile.depth_or_array_layers() as usize;
-        self.voulues = voulues(&r, altitudes, &self.archives, self.nature == Nature::Hauteurs);
+        let (voulues, nues) = voulues(&r, altitudes, &self.archives, self.nature == Nature::Hauteurs);
+        self.voulues = voulues;
         if let Some(v) = visibles {
             self.voulues.retain(|c| v.contient(*c));
         }
+        self.nue = nues.iter().any(|c| visibles.is_none_or(|v| v.contient(*c)));
         for &c in self.voulues.iter().take(pile) {
             if let Some(t) = self.presentes.get_mut(&c) {
                 t.vue = image;
@@ -704,7 +733,7 @@ mod essais {
     }
     fn tuiles(vu: &CorpsVu, p: &Projection, t: &[Archive]) -> Vec<Cle> {
         let a = Altitudes::new((0.0, 1.0e4), true);
-        voulues(&Regard::new(vu, p, &a).unwrap(), &a, t, false)
+        voulues(&Regard::new(vu, p, &a).unwrap(), &a, t, false).0
     }
     fn vue(altitude: f64, focale: f64) -> (CorpsVu, Projection) {
         // À l'aplomb de la longitude 0, le regard vers le centre.

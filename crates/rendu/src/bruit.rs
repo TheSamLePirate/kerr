@@ -105,6 +105,26 @@ pub(crate) fn volutes(p: [f64; 3], n: i32) -> f64 {
 /// formes mêlées, rang de cette forme parmi toutes, bourgeons à 8 par côté, bourgeons à 16 par côté.
 ///
 /// Le rang prend chaque valeur aussi souvent qu'une autre : garder ce qui dépasse un seuil garde une part connue de ciel.
+/// Première composante du bruit, et ce dont elle change au point suivant dans chaque sens. Le grain du sol lit sa pente d'un coup.
+pub fn avec_pentes(niveaux: &[Vec<i8>]) -> Vec<Vec<u8>> {
+    niveaux
+        .iter()
+        .enumerate()
+        .map(|(k, v)| {
+            let n = COTE >> k;
+            let lu = |x: usize, y: usize, z: usize| i32::from(v[4 * ((z % n * n + y % n) * n + x % n)]);
+            (0..n * n * n)
+                .flat_map(|i| {
+                    let (x, y, z) = (i % n, i / n % n, i / (n * n));
+                    let h = lu(x, y, z);
+                    [h, lu(x + 1, y, z) - h, lu(x, y + 1, z) - h, lu(x, y, z + 1) - h]
+                        .map(|d| (d.clamp(-127, 127) as i8).cast_unsigned())
+                })
+                .collect()
+        })
+        .collect()
+}
+
 pub fn niveaux() -> Vec<Vec<i8>> {
     let mut v: [Vec<f64>; 4] = std::array::from_fn(|_| Vec::with_capacity(COTE * COTE * COTE));
     for z in 0..COTE {

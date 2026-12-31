@@ -171,7 +171,7 @@ fn eclairer(r: Rayon, c: Contact) -> vec3f {
     var albedo = teinte_possible(mix(large, detail.rgb, detail.a)) * corps.a.w;
 
     let b = base_locale(n);
-    let ici = relief_ici(lieu, n, b, largeur);
+    let ici = relief_ici(lieu, n, b, largeur, false);
     var pente = ici.pente;
     var ajoute = Sol(vec3f(0.0), 0.0, 1.0, -9.0, 0.0);
     if effet(DETAIL_LUNE) {
