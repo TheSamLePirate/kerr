@@ -1,6 +1,7 @@
 #!/bin/sh
 # De l'orbite au sol et retour, dans la vraie fenêtre : un seul trajet, sans coupure, mesuré par altitude. 80 s.
-#   sh outils/descente.sh <programme kerr> <dossier de sortie> [longitude latitude] [date]
+#   sh outils/descente.sh <programme kerr> <dossier de sortie> [longitude latitude] [date] [terre|lune]
+#   Tycho, sur la Lune : … -11.36 -43.31 2027-01-17T01:00:00Z lune
 # Avec les archives du Mont-Blanc (contenu/telecharger.sh), le sol y va jusqu'au mètre. Ailleurs, jusqu'à la carte.
 set -eu
 if [ -z "${KERR_LAB_RUN:-}" ] && [ -x "$HOME/.kerr-lab/bin/file-labo" ]; then
@@ -11,21 +12,31 @@ sortie=$2
 longitude=${3:-6.87}
 latitude=${4:-45.923}
 date=${5:-2026-10-02T08:30:00Z}
+astre=${6:-terre}
+if [ "$astre" = lune ]; then
+  haut="Le relief et ses ombres se précisent. Aucun saut de lumière ni de forme."
+  milieu="Les petits cratères apparaissent sans surgir."
+  tour="Horizon droit, ombres et cratères en place, aucun trou."
+else
+  haut="Les nuages prennent du relief. Aucun saut de lumière ni de forme."
+  milieu="On passe à travers la couche, le sol se précise au-dessous."
+  tour="Horizon droit, montagnes et nuages en place, aucun trou."
+fi
 mkdir -p "$sortie"
 # Gestes continus, soixante par seconde : début, durée, geste.
 glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i++) printf "%.4f %s\n", t + i / 60, g }'; }
 {
   echo "titre Descente de l'orbite jusqu'au sol, puis retour"
-  echo "0 etape On se place au-dessus du lieu | La Terre tourne sans à-coup jusqu'aux Alpes."
+  echo "0 etape On se place au-dessus du lieu | L'astre tourne sans à-coup jusqu'au lieu."
   echo "0 date $date"
-  echo "0 aller kerr:terre"
+  echo "0 aller kerr:$astre"
   echo "5 lieu $longitude $latitude"
   echo "10 mesurer"
-  echo "10 etape Descente de 16 000 à 100 km | Les nuages prennent du relief. Aucun saut de lumière ni de forme."
+  echo "10 etape Descente depuis l'orbite | $haut"
   glisser 10 16 "approcher 0.03"
   echo "26 ecran $sortie/1-cent-km.png"
   echo "27 bilan orbite"
-  echo "27 etape Traversée des nuages, de 100 à 2 km | On passe à travers la couche, le sol se précise au-dessous."
+  echo "27 etape Approche du sol | $milieu"
   glisser 27 14 "approcher 0.026"
   echo "41 ecran $sortie/2-sous-les-nuages.png"
   echo "42 bilan nuages"
@@ -34,7 +45,7 @@ glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i
   glisser 46 6 "regard 0 0.0068"
   echo "54 ecran $sortie/3-au-sol.png"
   echo "55 bilan arrivée"
-  echo "55 etape Un tour sur soi-même, au sol | Horizon droit, montagnes et nuages en place, aucun trou."
+  echo "55 etape Un tour sur soi-même, au sol | $tour"
   glisser 55 10 "regard 0.0158 0"
   echo "57.5 ecran $sortie/4a-quart.png"
   echo "60 ecran $sortie/4b-demi.png"

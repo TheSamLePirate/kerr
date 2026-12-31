@@ -186,9 +186,9 @@ fn dalle(n: vec3f) -> Dalle {
 }
 // Angles depuis le centre d'une face : l'échelle n'y varie que d'un quart, au lieu du double pour un cube simple.
 fn place_dalle(n: vec3f, axe: u32) -> vec2f {
-    if axe == 0u { return atan(n.yz / n.x); }
-    if axe == 1u { return atan(n.zx / n.y); }
-    return atan(n.xy / n.z);
+    if axe == 0u { return arctangente(n.yz / n.x); }
+    if axe == 1u { return arctangente(n.zx / n.y); }
+    return arctangente(n.xy / n.z);
 }
 fn lire_dalle(d: Dalle, x: f32, niveau: f32) -> vec4f {
     let z = clamp(x, 0.5 / 48.0, 1.0 - 0.5 / 48.0);

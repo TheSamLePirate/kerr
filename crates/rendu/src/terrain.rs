@@ -75,10 +75,14 @@ pub(crate) struct Invente<'a> {
     /// Hauteur exacte d'un lieu [m], tout détail compris. `None` : inconnue.
     pub hauteur: &'a dyn Fn(Lieu, Vec3) -> Option<f64>,
     pub memoire: &'a mut Memoire,
+    /// Hauteurs que cette image peut encore calculer.
+    pub reste: usize,
 }
 /// Hauteurs du milieu des parcelles déjà vues : d'une image à l'autre, presque toutes reviennent.
 pub(crate) type Memoire = HashMap<(u8, u8, u32, u32), f64>;
 const MEMOIRE_MAX: usize = 50_000;
+/// Hauteurs calculées par image, au plus : une à deux millisecondes. Au-delà, une parcelle garde les bornes de sa mère, plus larges.
+const HAUTEURS_PAR_IMAGE: usize = 1200;
 /// Plus haut bloc du sol inventé [m].
 const BLOC_MAX: f64 = 1.7;
 
@@ -92,6 +96,7 @@ impl Invente<'_> {
         let h = match self.memoire.get(&cle) {
             Some(h) => *h,
             None => {
+                self.reste = self.reste.checked_sub(1)?;
                 let cote = cote_en_lieux(niveau);
                 let milieu = [colonne, ligne].map(|x| (f64::from(x) + 0.5) * cote);
                 let l = Lieu {
@@ -124,7 +129,8 @@ struct Choix<'a> {
 }
 
 impl Choix<'_> {
-    fn descendre(&mut self, niveau: u8, face: u8, ligne: u32, colonne: u32) {
+    /// `mere` : hauteurs possibles de la parcelle qui contient celle-ci [m].
+    fn descendre(&mut self, (niveau, face, ligne, colonne): (u8, u8, u32, u32), mere: (f64, f64)) {
         let pas = 2.0 / f64::from(1u32 << niveau);
         let mut points = [Vec3::NUL; 16];
         let mut proche = f64::INFINITY;
@@ -137,18 +143,23 @@ impl Choix<'_> {
             proche = proche.min((*p + n * self.reference).norme());
         }
         let mut assez = false;
-        let mut bornes = self.altitudes.partout;
+        let mut bornes = mere;
         if niveau >= PREMIER {
             let (cle, sous) = lieu(niveau, face, ligne, colonne);
-            bornes = self.altitudes.bornes(cle);
+            // Celles de la mère valent aussi ici.
+            let (bas, haut) = self.altitudes.bornes(cle);
+            bornes = (bas.max(mere.0), haut.min(mere.1));
+            // Un niveau sur deux suffit : entre-temps, la mère sert.
             let exactes = self
                 .invente
                 .as_mut()
-                .filter(|_| c < bornes.1 - bornes.0)
+                .filter(|_| niveau % 2 == 0 && c < bornes.1 - bornes.0)
                 .and_then(|i| i.bornes((niveau, face, ligne, colonne), c));
             if let Some((bas, haut)) = exactes {
-                bornes = (bas.max(bornes.0), haut.min(bornes.1).max(bas));
+                bornes = (bas.max(bornes.0), haut.min(bornes.1));
             }
+            // Deux mesures en désaccord d'un rien ne font pas une parcelle vide.
+            bornes.1 = bornes.1.max(bornes.0);
             let Some(distance) = self.regard.distance(&points, bornes) else {
                 return;
             };
@@ -167,7 +178,7 @@ impl Choix<'_> {
         let proche = proche - 0.25 * c;
         if niveau < PREMIER || (!assez && niveau < self.dernier && proche < self.rapport * 0.5 * c) {
             for k in 0..4 {
-                self.descendre(niveau + 1, face, ligne * 2 + k / 2, colonne * 2 + k % 2);
+                self.descendre((niveau + 1, face, ligne * 2 + k / 2, colonne * 2 + k % 2), bornes);
             }
             return;
         }
@@ -237,7 +248,7 @@ pub(crate) fn choisir(
         sortie,
     };
     for face in 0..6 {
-        c.descendre(0, face, 0, 0);
+        c.descendre((0, face, 0, 0), altitudes.partout);
     }
     cacher(&regard, sortie);
     reference
@@ -569,6 +580,7 @@ impl Terrain {
         let invente = invente.map(|hauteur| Invente {
             hauteur,
             memoire: &mut self.memoire.1,
+            reste: HAUTEURS_PAR_IMAGE,
         });
         let reference = choisir(
             vu,
@@ -848,7 +860,7 @@ mod essais {
                 sortie: &mut toutes,
             };
             for face in 0..6 {
-                c.descendre(0, face, 0, 0);
+                c.descendre((0, face, 0, 0), a.partout);
             }
             for q in toutes.iter().filter(|q| !gardees.contains(q)) {
                 retirees += 1;

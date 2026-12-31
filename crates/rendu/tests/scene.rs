@@ -713,16 +713,17 @@ fn comparer(a: &[u8], b: &[u8]) -> (f64, f64) {
     (somme as f64 / (3.0 * points), loin as f64 / points)
 }
 
-/// Moyenne par carrés de quatre points.
+/// Moyenne par carrés de dix points.
 fn pave(a: &[u8]) -> Vec<u8> {
+    const COTE: usize = 10;
     let (l, h) = (TAILLE.0 as usize, TAILLE.1 as usize);
-    (0..h / 4 * (l / 4) * 4)
+    (0..h / COTE * (l / COTE) * 4)
         .map(|i| {
-            let (c, x, y) = (i % 4, i / 4 % (l / 4) * 4, i / 4 / (l / 4) * 4);
-            let somme: u32 = (0..16)
-                .map(|k| u32::from(a[((y + k / 4) * l + x + k % 4) * 4 + c]))
+            let (c, x, y) = (i % 4, i / 4 % (l / COTE) * COTE, i / 4 / (l / COTE) * COTE);
+            let somme: u32 = (0..COTE * COTE)
+                .map(|k| u32::from(a[((y + k / COTE) * l + x + k % COTE) * 4 + c]))
                 .sum();
-            (somme / 16) as u8
+            (somme / (COTE * COTE) as u32) as u8
         })
         .collect()
 }
@@ -820,7 +821,8 @@ fn memes_images_sur_chaque_plateforme() {
     ];
     let mesure = b.moteur.effets;
     let mut fautes = Vec::new();
-    // Le grain des nuages est tiré au sort et dépend des derniers bits de chaque GPU. Leur forme, non.
+    // Le grain des nuages est tiré au sort et dépend des derniers bits de chaque GPU ; leur contour bouge d'un point. Leur forme, non :
+    // par carrés de dix points, un pavé déplacé d'un kilomètre par une arctangente fausse donnait cinq à sept fois ce qui est permis.
     let en_volume = |nom| matches!(nom, "nuages" | "avion" | "sous-les-nuages");
     for (nom, p, t) in vues {
         let c = b.cliche(&p, t);
@@ -844,7 +846,8 @@ fn memes_images_sur_chaque_plateforme() {
             "{nom} : écart moyen {moyenne:.3} niveau, {:.3} % des points au-delà de huit",
             100.0 * loin
         );
-        if moyenne > if en_volume(nom) { 1.0 } else { 0.5 } || loin > 0.005 {
+        let (admis, part) = if en_volume(nom) { (1.0, 0.01) } else { (0.5, 0.005) };
+        if moyenne > admis || loin > part {
             ecrire_png(
                 &racine.join("../../target/ecarts").join(format!("{nom}.png")),
                 &vue,
