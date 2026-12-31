@@ -108,6 +108,13 @@ fn matiere_du_sol(l: Lieu, hauteur: f32, point: f32, mesure: f32) -> Matiere {
     return o;
 }
 
+// Part de la lumière restée droite sous un nuage, d'après toute celle qui le traverse (`lumiere_sous`) : exp(-tau), à deux centièmes
+// près. Le reste arrive de partout.
+fn droite(ombre: f32) -> f32 {
+    let x = clamp((ombre - 0.68) / 0.32, 0.0, 1.0);
+    return x * x;
+}
+
 // `s` : abscisse du sol, `t` : sa distance à la caméra. `ombre_lue` : ombre des nuages
 // déjà calculée, pour l'astre qui éclaire ce lieu. Négative : à calculer ici.
 fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
@@ -167,8 +174,10 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
             ombre = ombre_nuages(p, u, mu, largeur, true);
         }
         let cache = select(1.0, eclipse(p), j == 0);
-        let direct = l.eclairement.rgb * vers_source(rayon_ici, mu, l.direction.w) * (ombre * cache);
-        let diffus = l.eclairement.rgb * eclairement_ciel(rayon_ici, mu) * (mix(0.22, 1.0, ombre) * cache);
+        let franche = l.eclairement.rgb * vers_source(rayon_ici, mu, l.direction.w) * cache;
+        let direct = franche * droite(ombre);
+        let diffus = l.eclairement.rgb * eclairement_ciel(rayon_ici, mu) * (mix(0.22, 1.0, ombre) * cache)
+            + franche * ((ombre - droite(ombre)) * max(mu, 0.0));
         var frappe = max(dot(bosse, u), 0.0) * smoothstep(-0.01, 0.02, mu);
         // Au-delà de deux kilomètres par point, une vallée dans l'ombre ne se voit plus.
         if j == 0 && frappe > 0.0 && mu < 0.6 && largeur < 3.0e-4 && effet(OMBRES_RELIEF) && effet(RELIEF) {

@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Sous les nuages, la lumière arrive de partout
+
+- **Défaut.** Toute la lumière qui traversait un nuage gardait la direction du Soleil. Sous un ciel couvert, la mer avait un reflet éclatant, qui assombrissait tout le reste de l'image, et une forêt sur un versant à l'ombre devenait presque noire. Relevé par la session des nuages pour le reflet, dans la vallée de Chamonix pour la forêt.
+- **Correction** (`sol.wgsl`). Seule la part restée droite, exp(−τ), éclaire comme un rayon et se reflète. Le reste s'ajoute à la lumière du ciel, à énergie égale sur un sol plat.
+- **Preuve.** `un_ciel_couvert_eteint_le_reflet`, océan Austral : le reflet valait 81,8 fois le reste de la mer sous les nuages, il vaut 1,29. Sans nuages, 186 dans les deux cas. Cinq images de référence refaites après les avoir regardées côte à côte : au limbe, une tache claire au-dessus de nuages épais était ce faux reflet.
+- **Limite.** La lumière diffuse d'un nuage voisin n'éclaire pas encore un versant : seul le nuage traversé compte.
+
 ## 2026-12-31 · J03 · Le sol de la Terre en relief, de l'orbite au LiDAR de l'IGN
 
 - **Demande de Sam.** « la terre AAA+ avec le maximum de details », « le but c'est d'arriver au lidar IGN france et autres zones couvertes », puis « Encore plus de detail, et une meilleure optimisation ». Tout est fait et mesuré sur Mac mini M1.
@@ -19,7 +26,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Ombres des nuages perdues sur les plateaux.** Le calcul supposait un sol au niveau de la mer : à plus de mille mètres, il lisait déjà la lumière au-dessus du nuage. J'avais refait l'image de référence sans voir que les ombres y manquaient. Le rayon solaire se prolonge maintenant jusqu'à la mer. `un_plateau_garde_l_ombre_des_nuages` : 0,42 et 0,00 de l'ombre attendue avec l'ancien calcul, 0,85 et 0,77 avec le nouveau. Au passage, un nuage sur dix avait sa base sous le sol entre 1 000 et 2 000 m : la recette le relève (`nuages.py --sol`).
 - **Ligne droite sur les montagnes.** Juste au-dessus de l'horizon, l'ombre des nuages se calculait cent kilomètres derrière la montagne. `les_programmes_allegent_sans_rien_changer` n'avait aucun relief au-dessus de l'œil : il regarde maintenant les Alpes et retient la pire rangée de l'image, 34,5 niveaux avant, 3,5 après.
 - **Preuves.** `l_air_du_volume_est_le_meme`, `les_programmes_allegent_sans_rien_changer`, `seul_le_cache_est_retire` (chaque parcelle retirée, rayon par rayon), `pas_de_fente_entre_niveaux`, `seize_points_suffisent`, `detail_d_une_tuile`, `ce_qu_une_parcelle_ignore`, `le_champ_couvre_l_image`, `la_camera_descend_jusqu_au_sol`. Images de référence refaites après les avoir regardées.
-- **Limites.** Avec les nuages, la vallée et l'avion tiennent 30 images par seconde sur Mac mini sans aucune marge. Sous un nuage épais, une forêt à l'ombre est presque noire : la lumière qui traverse le nuage est encore traitée comme un rayon. Un seul lieu fin, le massif du Mont-Blanc. Le relief est celui du sol nu : ni arbres ni bâtiments en volume. Archives du Mont-Blanc encore sur le Mac mini, consignées « à publier » ; le relief de la Terre à 305 m est en préversion `relief-terre`. La descente au sol est vérifiée par essai et en images fixes, pas encore jouée dans l'application. Une partie enregistrée au ras du sol se rouvre à 15 km : le relief n'est pas encore là au chargement. Rien d'essayé sous Windows avant la CI.
+- **Limites.** Avec les nuages, la vallée et l'avion tiennent 30 images par seconde sur Mac mini sans aucune marge. Un seul lieu fin, le massif du Mont-Blanc. Le relief est celui du sol nu : ni arbres ni bâtiments en volume. Archives du Mont-Blanc encore sur le Mac mini, consignées « à publier » ; le relief de la Terre à 305 m est en préversion `relief-terre`. La descente au sol est vérifiée par essai et en images fixes, pas encore jouée dans l'application. Une partie enregistrée au ras du sol se rouvre à 15 km : le relief n'est pas encore là au chargement. Rien d'essayé sous Windows avant la CI.
 
 ## 2026-12-31 · J03 · Ombres au Soleil bas, et le plancher du Mac mini
 

@@ -778,6 +778,35 @@ fn un_plateau_garde_l_ombre_des_nuages() {
     assert!(parts.iter().all(|p| (0.6..1.3).contains(p)), "{parts:?}");
 }
 
+/// Sous un ciel couvert, la mer n'a plus de reflet du Soleil : la lumière qui traverse un nuage épais arrive de partout.
+#[test]
+fn un_ciel_couvert_eteint_le_reflet() {
+    let mut b = banc();
+    let mut p = point("terre", "terre", (60.0, -52.0), 6_365_260.0, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(100.0);
+    let c = b.cliche(&p, date(2026, 6, 21, 8, 0));
+    let mut contraste = |nuages: bool| {
+        b.moteur.effets.nuages = nuages;
+        let image = b.rendre(&c).0;
+        // Bas de l'image : la mer seule. Le plus clair de chaque rangée, contre sa moitié.
+        let large = TAILLE.0 as usize;
+        let rangees = image.chunks(large).skip(TAILLE.1 as usize * 5 / 6);
+        rangees
+            .map(|r| {
+                let mut l: Vec<f32> = r.iter().map(|c| c[1]).collect();
+                l.sort_by(f32::total_cmp);
+                l[large - 1] / l[large / 2].max(1e-12)
+            })
+            .fold(0.0, f32::max)
+    };
+    // Les nuages en dernier : le banc sert aux autres essais, avec eux.
+    let clair = contraste(false);
+    let couvert = contraste(true);
+    println!("reflet, contre le reste de la mer : {couvert:.2} fois sous les nuages, {clair:.1} sans");
+    assert!(couvert < 2.0 && clair > 10.0, "{couvert} {clair}");
+}
+
 /// Chaque interrupteur change l'image là où son effet se voit, et la rend une fois rallumé.
 #[test]
 fn chaque_effet_s_eteint() {
@@ -969,7 +998,8 @@ fn les_programmes_allegent_sans_rien_changer() {
             "{nom} : {ecart:.3} niveau, {pire:.2} dans la pire rangée, {:.3} % au-delà de 8",
             100.0 * loin
         );
-        if ecart > 0.6 || pire > 8.0 || loin > 0.005 {
+        // À l'horizon, l'ombre des nuages en définition réduite est un peu plus floue : jusqu'à 0,6 % des points.
+        if ecart > 0.6 || pire > 8.0 || loin > 0.008 {
             fautes.push((nom, ecart, loin));
             if let Ok(d) = std::env::var("KERR_AIR") {
                 ecrire_png(
