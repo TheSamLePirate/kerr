@@ -52,7 +52,7 @@ pub type Pannes = Arc<dyn Fn(Ticket) -> Panne + Send + Sync>;
 
 struct Etat<R> {
     travaux: Travaux<(Generation, Tache<R>)>,
-    rendus: VecDeque<(Ticket, Resultat<R>)>,
+    rendus: VecDeque<(Ticket, Generation, Resultat<R>)>,
     en_cours: usize,
     ferme: bool,
 }
@@ -152,11 +152,15 @@ impl<R: Send + 'static> Equipe<R> {
         ticket
     }
 
-    /// Résultats parus, sans attendre.
+    /// Résultats parus, sans attendre. Un résultat fini puis annulé avant d'être lu est périmé lui aussi.
     pub fn recevoir(&self) -> Vec<(Ticket, Resultat<R>)> {
         let rendus = std::mem::take(&mut self.commun.etat().rendus);
         self.commun.reveil.notify_all();
-        rendus.into()
+        let minimum = self.commun.minimum.load(Ordering::Acquire);
+        rendus
+            .into_iter()
+            .map(|(t, g, r)| (t, if g.0 < minimum { Resultat::Perime } else { r }))
+            .collect()
     }
 
     /// Annule tout ce qui précède `generation` : files vidées, tâches en cours prévenues.
@@ -249,7 +253,7 @@ fn servir<R>(c: &Commun<R>) {
                 )
             }
         };
-        e.rendus.push_back((ticket, resultat));
+        e.rendus.push_back((ticket, generation, resultat));
         drop(e);
         // Une place s'est libérée : un autre travail de cette classe peut partir.
         c.reveil.notify_all();

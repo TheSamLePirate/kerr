@@ -134,6 +134,10 @@ impl Partie {
         }
     }
 
+    /// Nom de la scène dans le dossier des contenus.
+    pub fn nom(&self) -> &str {
+        &self.nom
+    }
     pub fn scene(&self) -> &Arc<Scene> {
         &self.scene
     }

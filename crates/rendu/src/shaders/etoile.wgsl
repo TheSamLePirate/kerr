@@ -9,8 +9,8 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
     }
     let b = sqrt(r.b2);
     let point_image = max(point_a(r, 0.0), 1e-9);
-    // Plus petite qu'un point, l'étoile garde son flux : sa part s'éteint avec son aire.
-    let part = clamp(0.5 + (1.0 - b) / point_image, 0.0, 1.0);
+    // Trop petite pour un disque, elle passe la main à un point de flux connu.
+    let part = clamp(0.5 + (1.0 - b) / point_image, 0.0, 1.0) * corps.d0.w;
     if part <= 0.0 {
         discard;
     }

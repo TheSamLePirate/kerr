@@ -211,15 +211,16 @@ fn executer(args: &[String]) -> Resultat<()> {
     let octets = gpu.lire_image(&image).map_err(|e| e.to_string())?;
     let (facteur, mesure) = moteur.exposition(&gpu).map_err(|e| e.to_string())?;
     println!("exposition {facteur:.3e}, luminance de référence {mesure:.3e} cd/m²");
-    let mut e = png::Encoder::new(
-        std::io::BufWriter::new(std::fs::File::create(sortie)?),
-        taille.0,
-        taille.1,
-    );
+    let mut fichier = Vec::new();
+    let mut e = png::Encoder::new(&mut fichier, taille.0, taille.1);
     e.set_color(png::ColorType::Rgba);
     e.set_depth(png::BitDepth::Eight);
     e.set_source_srgb(png::SrgbRenderingIntent::RelativeColorimetric);
-    e.write_header()?.write_image_data(&octets)?;
+    let mut w = e.write_header()?;
+    w.write_image_data(&octets)?;
+    w.finish()?;
+    // D'un bloc : un disque plein se voit ici, pas à la fermeture silencieuse d'un tampon.
+    std::fs::write(sortie, fichier)?;
     println!("{sortie} en {:.2} s", depuis());
     Ok(())
 }

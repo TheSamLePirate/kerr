@@ -2,9 +2,6 @@
 
 use crate::peripherique::{Adaptateur, ErreurGpu, Peripherique};
 
-/// Images préparées d'avance au plus. Une seule en attente : la main ne traîne pas derrière l'image.
-const AVANCE: u32 = 1;
-
 pub struct Surface {
     surface: wgpu::Surface<'static>,
     reglages: wgpu::SurfaceConfiguration,
@@ -34,11 +31,13 @@ impl ImageFenetre {
 }
 
 impl Surface {
-    /// Ouvre le périphérique capable de présenter dans cette fenêtre, et sa surface.
+    /// Ouvre le périphérique capable de présenter dans cette fenêtre, et sa surface. `avance` : images préparées
+    /// d'avance au plus. Chacune ajoute du retard entre la main et l'image.
     pub fn ouvrir(
         fenetre: impl Into<wgpu::SurfaceTarget<'static>>,
         choix: Adaptateur,
         (largeur, hauteur): (u32, u32),
+        avance: u32,
     ) -> Result<(Peripherique, Self), ErreurGpu> {
         let cible = fenetre.into();
         let creer = |i: &wgpu::Instance| {
@@ -67,7 +66,7 @@ impl Surface {
                 width: largeur.max(1),
                 height: hauteur.max(1),
                 present_mode: wgpu::PresentMode::AutoVsync,
-                desired_maximum_frame_latency: AVANCE,
+                desired_maximum_frame_latency: avance,
                 alpha_mode: wgpu::CompositeAlphaMode::Auto,
                 view_formats: vec![],
             },
@@ -114,7 +113,13 @@ impl Surface {
                 self.configurer(p)?;
                 Prise::Refaire
             }
-            C::Validation => return Err(ErreurGpu::Validation("image de fenêtre refusée".into())),
+            // Un périphérique perdu refuse aussi l'image : c'est une perte, dont on se relève.
+            C::Validation => {
+                return Err(p.perte_derriere_un_refus().map_or_else(
+                    || ErreurGpu::Validation("image de fenêtre refusée".into()),
+                    ErreurGpu::Perdu,
+                ));
+            }
         })
     }
 }

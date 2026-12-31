@@ -121,6 +121,18 @@ fn une_reponse_tardive_ne_touche_pas_la_nouvelle_scene() {
     assert_eq!(attendre(&e, 1), [(ancien, Resultat::Perime)]);
 }
 
+/// La tâche finit, la scène change, et seulement ensuite on lit : le résultat ne sert plus.
+#[test]
+fn un_resultat_pas_encore_lu_perime_aussi() {
+    let e = equipe(None);
+    let t = urgent(&e, |_| "ancienne scène").unwrap();
+    while e.mesures(Classe::Urgent).faits == 0 {
+        std::thread::yield_now();
+    }
+    e.annuler_avant(G.suivante());
+    assert_eq!(attendre(&e, 1), [(t, Resultat::Perime)]);
+}
+
 /// Un lecteur qui ne lit plus arrête les fils au lieu de remplir la mémoire, et tout repart quand il revient.
 #[test]
 fn les_resultats_non_lus_sont_bornes() {

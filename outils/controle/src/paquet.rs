@@ -1,4 +1,5 @@
-//! Paquet autonome d'une scène : le programme, les seuls contenus qu'elle nomme, leurs origines et les licences.
+//! Paquet autonome d'une ou plusieurs scènes : le programme, les seuls contenus qu'elles nomment, leurs origines et les
+//! licences.
 
 use std::path::Path;
 
@@ -14,23 +15,32 @@ const COMMUNS: [&str; 3] = [
 ];
 const TEXTES: [&str; 2] = ["LICENSE", "AVIS-TIERS.md"];
 
-pub fn faire(racine: &Path, scene: &str, programme: &Path, dossier: &Path) -> Resultat {
+/// `scenes` : noms séparés par des virgules.
+pub fn faire(racine: &Path, scenes: &str, programme: &Path, dossier: &Path) -> Resultat {
     if dossier.exists() {
         return Err(vec![format!("{} existe déjà", dossier.display())]);
     }
     let contenu = racine.join("contenu");
     let lecture = |f: &str| std::fs::read(contenu.join(f));
     let faute = |e: kerr_contenu::ErreurContenu| vec![e.to_string()];
-    let ouverte = Scene::ouvrir(scene, &lecture).map_err(faute)?;
-    let mut fichiers = manifestes(scene, &lecture).map_err(faute)?;
-    fichiers.extend(ouverte.ressources());
-    fichiers.extend(COMMUNS.map(String::from));
-    // Facultatives : la scène s'ouvre sans elles.
-    let archives: Vec<String> = ouverte
-        .archives()
-        .into_iter()
-        .filter(|a| contenu.join(a).is_file())
-        .collect();
+    let mut fichiers: Vec<String> = COMMUNS.map(String::from).to_vec();
+    let mut archives = Vec::new();
+    for scene in scenes.split(',') {
+        let ouverte = Scene::ouvrir(scene, &lecture).map_err(faute)?;
+        fichiers.extend(manifestes(scene, &lecture).map_err(faute)?);
+        fichiers.extend(ouverte.ressources());
+        // Facultatives : la scène s'ouvre sans elles.
+        archives.extend(
+            ouverte
+                .archives()
+                .into_iter()
+                .filter(|a| contenu.join(a).is_file()),
+        );
+    }
+    for l in [&mut fichiers, &mut archives] {
+        l.sort();
+        l.dedup();
+    }
 
     let mut octets = 0;
     let mut copier = |de: &Path, vers: &Path| -> Result<(), Vec<String>> {
@@ -48,6 +58,14 @@ pub fn faire(racine: &Path, scene: &str, programme: &Path, dossier: &Path) -> Re
     for t in TEXTES {
         copier(&racine.join(t), &dossier.join(t))?;
     }
+    // Le programme dit pour quel système il est fait par son nom.
+    let cible = if nom.to_string_lossy().ends_with(".exe") {
+        "x86_64-pc-windows-msvc"
+    } else {
+        "aarch64-apple-darwin"
+    };
+    let avis = crate::licences::rassembler(racine, cible)?;
+    std::fs::write(dossier.join("LICENCES-TIERS.txt"), avis).map_err(|e| vec![e.to_string()])?;
     for f in fichiers.iter().chain(&archives) {
         copier(&contenu.join(f), &dossier.join("contenu").join(f))?;
     }

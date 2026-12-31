@@ -254,6 +254,12 @@ impl Peripherique {
         self.perte.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    /// Après un refus inexpliqué : wgpu n'annonce une perte qu'une fois le travail en cours fini, on le laisse finir.
+    pub fn perte_derriere_un_refus(&self) -> Option<String> {
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        self.perte()
+    }
+
     /// Exécute `f` et rend la première erreur de validation, de mémoire ou interne au lieu de paniquer.
     pub fn surveiller<T>(&self, f: impl FnOnce() -> T) -> Result<T, ErreurGpu> {
         if let Some(p) = self.perte() {

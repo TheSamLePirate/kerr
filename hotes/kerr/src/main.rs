@@ -2,11 +2,13 @@
 //!
 //!     kerr [scène] [clé=valeur…]
 //!
-//! Clés : contenu=<dossier>, sauvegardes=<dossier>, finesse=haute|moyenne|basse, taille=1920x1080,
+//! Clés : contenu=<dossier>, sauvegardes=<dossier>, finesse=haute|moyenne|basse, taille=1920x1080, devant=oui, avance=1|2,
 //! parcours=<fichier> (une ligne « seconde commande » par geste), releve=<fichier.tsv> (une ligne par image).
 
 #[cfg(any(target_os = "macos", windows))]
 mod application;
+#[cfg(any(target_os = "macos", windows))]
+mod cadence;
 #[cfg(any(target_os = "macos", windows))]
 mod chargement;
 #[cfg(any(target_os = "macos", windows))]

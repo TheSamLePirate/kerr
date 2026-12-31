@@ -13,6 +13,7 @@ glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i
   echo "0 etape La Terre entière tourne lentement | Mouvement régulier, sans à-coup. Terre nette, nuages blancs, bord bleu."
   echo "0 date 2026-06-21T11:00:00Z"
   echo "0 aller kerr:terre"
+  echo "4 ecran $sortie/debut.png"
   echo "5 mesurer"
   glisser 5 20 "orbite 0.004 0"
   echo "25 bilan terre-entière"
@@ -40,7 +41,12 @@ glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i
   sysctl -n machdep.cpu.brand_string hw.memsize 2>/dev/null || true
   uptime
   pmset -g therm 2>/dev/null | tail -3 || true
-  "$programme" terre-lune taille=1920x1080 sauvegardes="$sortie/parties" releve="$sortie/images.tsv" parcours="$sortie/parcours.txt"
+  "$programme" terre-lune taille=1920x1080 devant=oui sauvegardes="$sortie/parties" releve="$sortie/images.tsv" parcours="$sortie/parcours.txt"
   uptime
   pmset -g therm 2>/dev/null | tail -3 || true
 } 2>&1 | tee "$sortie/rapport.txt"
+# Un relevé incomplet ne se lit pas.
+if grep -q -e "aucune image montrée" -e "fenêtre cachée" "$sortie/rapport.txt" || [ "$(grep -c "par seconde" "$sortie/rapport.txt")" -lt 5 ]; then
+  echo "✗ relevé à jeter : fenêtre cachée ou phase sans image" | tee -a "$sortie/rapport.txt"
+  exit 1
+fi

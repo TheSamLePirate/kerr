@@ -2,6 +2,37 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Mesure de référence et relecture indépendante
+
+**Mesure, M1 Max, 1 920 × 1 080, écran à 120 Hz, machine calme** (`outils/reference.sh`, deux passages concordants à 2 % près). Avant les corrections de ce lot.
+
+| Étape | Images/s | Médiane | p95 | Pire | Au-delà de 20,8 ms | GPU médian, p95 |
+|---|---|---|---|---|---|---|
+| Terre entière | 74 à 77 | 15,4 ms | 19,5 | 51 | 3 à 4 % | 6,3 · 10,4 |
+| Terre proche | 55 à 56 | 16,9 | 25,8 | 32 | 16 à 18 % | 10,4 · 14,2 |
+| Voyage | 84 à 85 | 8,8 | 23,8 | 31 | 6 % | 5,0 · 12,2 |
+| Lune rasante | 56 | 16,9 | 25,9 | 34 | 16 à 17 % | 9,3 · 14,0 |
+| Terre depuis la Lune | 115 | 8,3 | 10,1 | 35 | 0,1 à 0,3 % | 2,8 · 4,0 |
+
+**La cible de 60 images par seconde n'est pas tenue** près de la Terre ni au ras de la Lune. Une seule image en route : processeur et GPU s'additionnent, et dépasser 16,7 ms coûte un rafraîchissement entier.
+
+**Relecture indépendante de `e44676f` : ne pas clore.** Dix constats, tous repris ici, chacun reproduit avant correction quand un essai le permettait.
+
+| Constat | Correction | Preuve |
+|---|---|---|
+| Un blocage de plus d'une seconde disparaissait des mesures, un passage caché passait pour bon | Période de présentation à présentation, relevé refusé s'il est incomplet | `reference.sh` a refusé puis accepté |
+| Les épreuves de changement de scène passaient avec des scènes vides | Comptes égaux exigés, tout refus arrête le test, seconde scène aux contenus différents, coupures à six avancements | `endurance.rs`, trois témoins fautifs |
+| Un résultat fini puis annulé était appliqué | Génération contrôlée à la lecture | `un_resultat_pas_encore_lu_perime_aussi` |
+| Une perte du GPU fermait le jeu | Le refus d'image attend l'annonce de la perte | Perte provoquée trois fois, scène revenue |
+| Terre disparue vue de loin, Lune 6 magnitudes trop brillante | Sous 2 à 4 points de rayon, un point de flux connu | `un_corps_lointain_garde_son_flux` |
+| Ombre de l'éclipse décalée de 48 km | Soleil à distance finie. Reste 17 km, l'ombre sur les nuages à 6 km d'altitude | `l_ombre_de_l_eclipse_est_centree` |
+| Avis de licence manquants | `LICENCES-TIERS.txt` écrit dans chaque paquet, texte de BakingLab, liens HYG et nuages | `kerr-controle licences` échoue si un texte manque |
+| Écran noir après un chargement raté, photo perdue sur disque plein | Rechargement, écriture d'un bloc | Lecture seulement |
+| Ciel pris pour du sol au ras de l'équateur, îlots absents, Lune éclipsée encore brillante, marge des tuiles | Corrigés | Épreuves de lumière et images communes |
+
+- **Cadence.** Le jeu choisit un rythme que la machine tient, 120, 60, 40 ou 30, au lieu d'alterner. Une ou deux images d'avance se comparent par `avance=`. À mesurer au calme.
+- **Fenêtre.** Le jeu s'ouvre à la taille de l'écran. Un test dit pourquoi la sienne est petite.
+
 ## 2026-12-31 · J03 · Première passe de vitesse
 
 Temps GPU au plus court sur 200 images fixes, 1 920 × 1 080, M1 Max partagé avec d'autres travaux (`kerr-capture … mesurer=200`). Images comparées avant et après.

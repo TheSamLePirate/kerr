@@ -5,11 +5,13 @@
 //!     kerr-controle sortie-j00                    échoue tant qu'une entrée n'a pas de décision approuvée
 //!     kerr-controle frontieres                    dépendances entre paquets autorisées
 //!     kerr-controle origines                      provenance de chaque fichier de contenu/
-//!     kerr-controle paquet <scène> <programme> <dossier neuf>     tout ce qu'il faut à une scène, rien d'autre
+//!     kerr-controle licences <cible>              avis des bibliothèques liées au programme
+//!     kerr-controle paquet <scène,scène…> <programme> <dossier neuf>     tout ce qu'il faut à ces scènes, rien d'autre
 
 mod frontieres;
 mod importer;
 mod jeu;
+mod licences;
 mod origines;
 mod paquet;
 mod registre;
@@ -31,6 +33,7 @@ fn main() -> ExitCode {
         ["sortie-j00"] => registre::sortie_j00(racine),
         ["frontieres"] => frontieres::verifier(racine),
         ["origines"] => origines::verifier(racine),
+        ["licences", cible] => licences::rassembler(racine, cible),
         ["paquet", scene, programme, dossier] => {
             paquet::faire(racine, scene, Path::new(programme), Path::new(dossier))
         }

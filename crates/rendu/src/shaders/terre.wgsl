@@ -253,7 +253,8 @@ struct Couverture {
 };
 fn couverture(r: Rayon) -> Couverture {
     let b = sqrt(r.b2);
-    let part = clamp(0.5 + (1.0 - b) / max(point_a(r, 0.0), 1e-9), 0.0, 1.0);
+    // Le point le plus bas est derrière la caméra : elle regarde vers le ciel, sans sol, même tout près de lui.
+    let part = select(clamp(0.5 + (1.0 - b) / max(point_a(r, 0.0), 1e-9), 0.0, 1.0), 0.0, r.camera > 0.0);
     return Couverture(part, -sqrt(max(1.0 - r.b2, 0.0)));
 }
 
@@ -270,7 +271,8 @@ fn eteindre(@builtin(position) place: vec4f) -> @location(0) vec4f {
     // Du point le plus bas jusqu'au sommet, deux fois : l'air est symétrique.
     let demi = textureSampleLevel(transmission, lisse, place_transmission(air, bas, 0.0), 0.0).rgb;
     let t = demi * demi * (1.0 - c.sol);
-    return vec4f(t, dot(t, vec3f(0.2126, 0.7152, 0.0722)));
+    let reste = mix(vec3f(1.0), t, corps.d0.w);
+    return vec4f(reste, dot(reste, vec3f(0.2126, 0.7152, 0.0722)));
 }
 
 @fragment
@@ -310,5 +312,5 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let voilee = nuage(n_nuage, r, brut, v, q);
         lumiere += c.sol * (dessus.lumiere + dessus.passe * mix(fond, voilee, v.opacite));
     }
-    return vec4f(exposer(lumiere), 0.0);
+    return vec4f(exposer(lumiere * corps.d0.w), 0.0);
 }

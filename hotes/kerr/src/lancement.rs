@@ -13,6 +13,10 @@ pub struct Options {
     pub sauvegardes: PathBuf,
     pub finesse: Finesse,
     pub taille: Option<(u32, u32)>,
+    /// Fenêtre toujours devant les autres : une image cachée ne se mesure pas.
+    pub devant: bool,
+    /// Images préparées d'avance : une pour la main la plus directe, deux pour un GPU à la peine.
+    pub avance: u32,
     pub parcours: Parcours,
     pub releve: Option<PathBuf>,
 }
@@ -43,6 +47,8 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
         sauvegardes: sauvegardes_par_defaut(),
         finesse: Finesse::Haute,
         taille: None,
+        devant: false,
+        avance: 1,
         parcours: Parcours::default(),
         releve: None,
     };
@@ -71,6 +77,14 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
             "parcours" => {
                 let t = std::fs::read_to_string(Path::new(v)).map_err(|e| format!("{v} : {e}"))?;
                 o.parcours = crate::parcours::lire(&t)?;
+            }
+            "devant" => o.devant = v == "oui",
+            "avance" => {
+                o.avance = match v {
+                    "1" => 1,
+                    "2" => 2,
+                    _ => return Err("avance=1 ou avance=2 attendu".into()),
+                }
             }
             "releve" => o.releve = Some(v.into()),
             _ => return Err(format!("clé inconnue : {k}")),

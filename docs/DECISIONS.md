@@ -80,6 +80,7 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |
 |---|---|---|
+| Machine Windows avec GPU à la demande, 1 h, moins de 2 € ([étude](../../analyse-refonte-kerr/plan-rust/14-infrastructure.md)) | Direct3D 12 vérifié sur rendu logiciel seulement | Relevé D3D12 matériel, retiré par D-017 |
 | Crew : page web ou application native ? | Les deux possibles | Hôtes de J04 |
 | Taux d'images manquées toléré | À proposer après la première mesure | J03 |
 | Lignes particulières du registre et jalons | Lecture du plan | Clôture de J00 |

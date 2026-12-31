@@ -102,7 +102,11 @@ impl Chargeur {
         for t in liste {
             let chemin = self.contenu.join(&t.fichier);
             let finesse = self.finesse;
-            self.proposer(move || {
+            self.proposer(move |jeton| {
+                // La fermeture ou une autre scène n'attendent pas une carte que personne ne verra.
+                if jeton.est_annule() {
+                    return Rendu::Pret(t.fichier, Err("annulé".into()));
+                }
                 let r = std::fs::read(chemin)
                     .map_err(|e| format!("{} : {e}", t.fichier))
                     .and_then(|o| t.preparer(&o, finesse).map_err(|e| e.to_string()));
@@ -111,12 +115,10 @@ impl Chargeur {
         }
     }
 
-    fn proposer(&self, tache: impl FnOnce() -> Rendu + Send + 'static) {
+    fn proposer(&self, tache: impl FnOnce(&Jeton) -> Rendu + Send + 'static) {
         let limite = self.horloge.maintenant() + Duree::secondes(60);
         // La file contient plus de places que la plus grande scène n'a de fichiers.
-        let _ = self
-            .equipe
-            .proposer(Classe::Fond, limite, self.generation, move |_| tache());
+        let _ = self.equipe.proposer(Classe::Fond, limite, self.generation, tache);
     }
 
     /// À appeler à chaque image.
@@ -145,7 +147,7 @@ impl Chargeur {
                         let prets = std::mem::take(&mut d.prets);
                         d.attendus = usize::MAX;
                         let (contenu, pile) = (self.contenu.clone(), self.pile);
-                        self.proposer(move || {
+                        self.proposer(move |_| {
                             let (tables, fautes) = contenus::tables(&contenu, &scene);
                             for f in fautes {
                                 eprintln!("! {f}");
@@ -180,14 +182,20 @@ impl Chargeur {
         // Une seconde : au-delà, la caméra est ailleurs et une demande plus fraîche passe devant.
         let limite = self.horloge.maintenant() + Duree::secondes(1);
         let tache = move |_: &Jeton| {
-            let tuile = contenus::tuile(&contenu, &d.archive, d.place, d.nature);
-            if let Err(e) = &tuile {
-                eprintln!("! {e}");
-            }
+            // Même une panique rend sa place : sinon la tuile resterait en route pour toujours.
+            let lire = || contenus::tuile(&contenu, &d.archive, d.place, d.nature);
+            let tuile = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(lire)) {
+                Ok(Ok(t)) => Some(t),
+                Ok(Err(e)) => {
+                    eprintln!("! {e}");
+                    None
+                }
+                Err(_) => None,
+            };
             Rendu::Tuile(TuileLue {
                 carte: d.carte,
                 cle: d.cle,
-                tuile: tuile.ok(),
+                tuile,
             })
         };
         self.equipe

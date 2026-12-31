@@ -20,6 +20,8 @@ pub enum Etape {
     /// Oublie les mesures faites jusque-là.
     Mesurer,
     Note(String),
+    /// Détruit le périphérique graphique : le jeu doit s'en relever.
+    Perdre,
     /// Ce que le test fait à partir de maintenant, et ce qu'on doit voir.
     Expliquer {
         fait: String,
@@ -111,6 +113,7 @@ pub fn lire(texte: &str) -> Result<Parcours, String> {
             ("sauver", "") => Etape::Sauver,
             ("ouvrir", "") => Etape::Ouvrir,
             ("mesurer", "") => Etape::Mesurer,
+            ("perdre", "") => Etape::Perdre,
             ("quitter", "") => Etape::Quitter,
             _ => Etape::Jeu(Commande::lire(geste).ok_or_else(faute)?),
         };

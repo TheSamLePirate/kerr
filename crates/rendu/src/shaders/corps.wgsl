@@ -9,6 +9,7 @@ struct Lumiere {
 };
 
 struct Corps {
+    // d0.w : part du disque, le reste de l'éclat étant un point posé avec les étoiles.
     // Rayon du point de référence, puis sa variation par point vers la droite et vers le bas. Espace unité.
     d0: vec4f,
     dx: vec4f,
@@ -112,7 +113,10 @@ fn vers_ecran(p: vec3f) -> vec2f {
     let v = corps.ecran.xyz - p;
     let l = length(v);
     let u = v / l;
-    let etoile = corps.lumieres[0].direction.xyz;
+    // L'étoile n'est pas à l'infini : d'un bord de la Terre à l'autre, le Soleil bouge de 17 secondes d'arc, et l'ombre
+    // de la Lune de 90 km. corps.b.w : inverse de sa distance [1/m].
+    let c = corps.lumieres[0].direction.xyz;
+    let etoile = normalize(c - (p - c * dot(p, c)) * corps.b.w);
     if dot(u, etoile) <= 0.0 {
         return vec2f(-1.0, 0.0);
     }

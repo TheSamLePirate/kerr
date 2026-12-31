@@ -211,10 +211,8 @@ fn voulues(vu: &CorpsVu, p: &Projection, relief: f64, t: &Table, pile: usize) ->
     let mut trouvees = Vec::new();
     while let Some(c) = a_voir.pop() {
         let Some(point) = r.point(c) else { continue };
-        if c.niveau >= t.premier() {
-            if t.place(c).is_none() {
-                continue;
-            }
+        // Une tuile absente peut avoir des filles présentes : un îlot dans une mer unie.
+        if t.place(c).is_some() {
             trouvees.push((c, point));
         }
         if point <= GROSSIER || c.niveau >= t.dernier() {

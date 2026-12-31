@@ -134,6 +134,11 @@ fn commun(r: f64, d: f64) -> f64 {
     (a + r * r * b - 0.5 * racine(t)) / PI
 }
 
+/// Part visible d'une étoile de rayon apparent `etoile` derrière un disque de rayon `ecran`, centres séparés de `ecart`.
+pub fn part_visible(etoile: f64, ecran: f64, ecart: f64) -> f64 {
+    1.0 - commun(ecran / etoile, ecart / etoile)
+}
+
 /// Lumière courbée par l'air d'un corps dans son ombre, selon la distance au centre de 0 à 1,5 rayon apparent.
 ///
 /// `rayon` et `distance` en mètres, `etoile` : rayon apparent de l'étoile. Chaque couche d'air dévie la lumière d'autant

@@ -34,7 +34,10 @@ const REPRISES: usize = 3;
 /// Exposition de départ : plein soleil.
 const DEPART: f32 = 5.0e-5;
 const TAILLE_ETOILE: usize = 48;
-const PLANETES_MAX: usize = 8;
+/// Points ajoutés aux étoiles : planètes hors de la scène, puis corps de la scène trop petits pour un disque.
+const PLANETES_MAX: usize = 16;
+/// Rayon à l'image [points] où un corps cesse d'être un point, et où il n'est plus qu'un disque.
+const DISQUE: (f64, f64) = (2.0, 4.0);
 
 fn module(p: &Peripherique, nom: &str, sources: &[&str]) -> wgpu::ShaderModule {
     p.device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -384,6 +387,8 @@ pub struct SceneGpu {
     ciel: wgpu::BindGroup,
     etoiles: wgpu::Buffer,
     nombre: u32,
+    /// Points écrits après les étoiles pour cette image.
+    points: u32,
     octets: u64,
     fines: Vec<Fines>,
     /// Images préparées, pour l'âge des tuiles.
@@ -716,7 +721,7 @@ impl Moteur {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         self.corps(&mut e, scene, &lots);
         self.mesurer(p, &mut e);
-        self.ciel(&mut e, scene, d.cliche.planetes.len());
+        self.ciel(&mut e, scene);
         if let Some(c) = &self.cible {
             e.copy_buffer_to_buffer(&self.etat, 0, &c.appliquee, 0, 16);
         }
@@ -841,7 +846,7 @@ impl Moteur {
         q.dispatch_workgroups(1, 1, 1);
     }
 
-    fn ciel(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu, planetes: usize) {
+    fn ciel(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu) {
         let Some(c) = &self.cible else { return };
         let mut r = self.passe(e, 1, (true, true), &c.lumiere, wgpu::LoadOp::Load);
         r.set_bind_group(0, &self.g_image, &[]);
@@ -849,7 +854,7 @@ impl Moteur {
         r.set_pipeline(&self.voie);
         r.draw(0..3, 0..1);
         r.set_pipeline(&self.etoiles);
-        r.draw(0..4, 0..scene.nombre + planetes.min(PLANETES_MAX) as u32);
+        r.draw(0..4, 0..scene.nombre + scene.points);
     }
 
     fn halo(&self, e: &mut wgpu::CommandEncoder) {
@@ -1137,6 +1142,7 @@ impl Atelier {
             ciel,
             etoiles,
             nombre: liste.len() as u32,
+            points: 0,
             octets: total + donnees.len() as u64 + fines.iter().map(Fines::octets).sum::<u64>(),
             fines,
             image: 0,
@@ -1217,7 +1223,7 @@ impl SceneGpu {
 
     /// Écrit les réglages de chaque corps et rend l'ordre des dessins, du plus loin au plus près.
     fn preparer(&mut self, p: &Peripherique, c: &Cliche, proj: &Projection) -> Vec<Lot> {
-        let mut lots = Vec::new();
+        let (mut lots, mut points) = (Vec::new(), Vec::new());
         for i in 0..self.corps.len().min(c.corps.len()) {
             let vu = &c.corps[i];
             let sommet = match &self.corps[i].genre {
@@ -1232,11 +1238,15 @@ impl SceneGpu {
             if rectangle.2 == 0 || rectangle.3 == 0 {
                 continue;
             }
-            // Sous un millième de point, un corps éclairé n'ajoute rien de visible à ce que les étoiles montrent.
-            if vu.rayons.0 / vu.vers.norme() * proj.focale < 1e-3 {
+            let part = part_de_disque(vu.rayons.0 / vu.vers.norme() * proj.focale);
+            if part < 1.0 {
+                // Entier : le disque, posé devant, ne laisse déjà passer que le reste.
+                points.push(i);
+            }
+            if part <= 0.0 {
                 continue;
             }
-            self.regler(p, c, proj, i);
+            self.regler(p, c, proj, i, part);
             lots.push((vu.vers.norme(), Lot { corps: i, rectangle }));
         }
         lots.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1256,6 +1266,23 @@ impl SceneGpu {
             let vraie = (q.direction - c.beta).unitaire().unwrap_or(q.direction);
             donnees.extend(point(vraie, Vec3::NUL, e));
         }
+        for i in points {
+            let d = c.corps[i].vers;
+            let e = match self.corps[i].genre {
+                Genre::Etoile { eclairement, .. } => {
+                    let ua = d.norme() / UNITE_ASTRONOMIQUE;
+                    [eclairement / (ua * ua); 3]
+                }
+                _ => self.renvoi(c, i, -d),
+            };
+            if donnees.len() < PLANETES_MAX * TAILLE_ETOILE
+                && let Some(u) = d.unitaire()
+            {
+                let vraie = (u - c.beta).unitaire().unwrap_or(u);
+                donnees.extend(point(vraie, Vec3::NUL, e));
+            }
+        }
+        self.points = (donnees.len() / TAILLE_ETOILE) as u32;
         if !donnees.is_empty() {
             p.queue.write_buffer(
                 &self.etoiles,
@@ -1266,8 +1293,8 @@ impl SceneGpu {
         lots.into_iter().map(|l| l.1).collect()
     }
 
-    /// Éclairement reçu par `vers` depuis le corps `j`, qui renvoie la lumière de l'étoile.
-    fn renvoi(&self, c: &Cliche, j: usize, vers: usize) -> [f64; 3] {
+    /// Éclairement reçu en un lieu placé à `vers` du corps `j`, qui renvoie la lumière de l'étoile.
+    fn renvoi(&self, c: &Cliche, j: usize, vers: Vec3) -> [f64; 3] {
         let Some((s, eclairement)) = self.soleil() else {
             return [0.0; 3];
         };
@@ -1278,17 +1305,26 @@ impl SceneGpu {
         };
         let v = &c.corps[j];
         let d = v.voisins[s].norme() / UNITE_ASTRONOMIQUE;
-        let phase = angle(v.voisins[s], v.voisins[vers]);
+        let phase = angle(v.voisins[s], vers);
+        // Un corps éclipsé n'éclaire plus ses voisins.
+        let libre: f64 = (0..self.corps.len())
+            .filter(|&k| k != j && k != s && v.voisins[k].scalaire(v.voisins[s]) > 0.0)
+            .map(|k| {
+                let taille = |k: usize| asin((c.corps[k].rayons.0 / v.voisins[k].norme()).min(1.0));
+                photometrie::part_visible(taille(s), taille(k), angle(v.voisins[k], v.voisins[s]))
+            })
+            .product();
         photometrie::clair(
-            eclairement / (d * d),
+            eclairement * libre / (d * d),
             albedo,
             air,
             phase,
-            v.rayons.0 / v.voisins[vers].norme(),
+            v.rayons.0 / vers.norme(),
         )
     }
 
-    fn regler(&mut self, p: &Peripherique, c: &Cliche, proj: &Projection, i: usize) {
+    /// `part` : ce que le disque montre, le reste étant un point.
+    fn regler(&mut self, p: &Peripherique, c: &Cliche, proj: &Projection, i: usize, part: f64) {
         let vu: &CorpsVu = &c.corps[i];
         let r = Rayons::new(proj, vu.vers, &vu.axes, vu.rayons);
         let v = |v: Vec3, w: f64| [v.x, v.y, v.z, w];
@@ -1296,6 +1332,7 @@ impl SceneGpu {
         for m in r.d.iter().chain(&r.n) {
             n.extend(v(*m, 0.0));
         }
+        n[3] = part;
         n.extend(v(r.o, r.reference.0));
         n.extend([vu.rayons.0, vu.rayons.0, vu.rayons.1, r.reference.1]);
 
@@ -1314,7 +1351,7 @@ impl SceneGpu {
         }
         let second = (0..self.corps.len())
             .filter(|&j| j != i)
-            .map(|j| (j, self.renvoi(c, j, i)))
+            .map(|j| (j, self.renvoi(c, j, c.corps[j].voisins[i])))
             .max_by(|a, b| a.1[1].total_cmp(&b.1[1]))
             .filter(|x| x.1[1] > 1e-6);
         match second {
@@ -1345,6 +1382,7 @@ impl SceneGpu {
             }
             _ => None,
         });
+        let vers_soleil = soleil.map_or(0.0, |(s, _)| 1.0 / vu.voisins[s].norme());
         let rayon = vu.rayons.0;
         let points_par_metre = proj.focale / (vu.vers.norme() - rayon).max(1.0);
         match &mut self.corps[i].genre {
@@ -1373,7 +1411,7 @@ impl SceneGpu {
                     f64::from(u8::from(visible)),
                     0.0,
                     f64::from(u8::from(air.is_some())),
-                    0.0,
+                    vers_soleil,
                 ]);
                 if let Some((a, r, d)) = air
                     && (d / *calcule - 1.0).abs() > 0.005
@@ -1387,7 +1425,7 @@ impl SceneGpu {
             Genre::Terre { nuages, villes, .. } => {
                 // Vent moyen de 7 m/s : pente quadratique de Cox et Munk.
                 n.extend([1.0 / rayon, *nuages / rayon, *villes, 0.003 + 0.005_12 * 7.0]);
-                n.extend([0.0; 4]);
+                n.extend([0.0, 0.0, 0.0, vers_soleil]);
             }
         }
         for f in self.corps[i].fines {
@@ -1399,6 +1437,13 @@ impl SceneGpu {
         debug_assert_eq!(n.len() * 4, RELATIF_CORPS);
         p.queue.write_buffer(&self.corps[i].reglages, 0, &octets(&n));
     }
+}
+
+/// Part du disque dans l'éclat d'un corps, selon son rayon à l'image [points]. Plus petit, il tombe entre les points
+/// et scintille : une tache de flux connu le remplace.
+fn part_de_disque(rayon: f64) -> f64 {
+    let x = ((rayon - DISQUE.0) / (DISQUE.1 - DISQUE.0)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 
 #[cfg(test)]

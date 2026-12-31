@@ -14,7 +14,7 @@ use kerr_contenu::tuiles::{COTE, Cle, GRAND, MARGE, NIVEAUX, Table, Tuile};
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
-use kerr_mesures::math::{asin, atan2, sin, tan};
+use kerr_mesures::math::{asin, atan2, cos, sin, tan};
 use kerr_mesures::repere::Vec3;
 use kerr_mesures::temps::{DateUtc, Instant, Tai};
 use kerr_monde::systeme::Systeme;
@@ -304,6 +304,136 @@ fn ombre_de_l_eclipse() {
     let loin = regard(&mut b, 35.0, -60.0, pendant) / regard(&mut b, 35.0, -60.0, avant);
     assert!(ombre < 0.05, "{ombre}");
     assert!(loin > 0.3, "{loin}");
+}
+
+/// Centre de la tache noire au sol, contre les lieux publiés par la NASA : 65° 13' N, 25° 14' O au maximum. Un Soleil pris au centre de la Terre la décale de 48 km. Il en reste 17 : les nuages, à
+/// 6 km d'altitude, reçoivent l'ombre avant le sol, vers un Soleil haut de 26°.
+#[test]
+fn l_ombre_de_l_eclipse_est_centree() {
+    let mut b = banc();
+    let nord = tache_noire(&mut b, (65.2, -25.2), date(2026, 8, 12, 17, 46));
+    assert!(ecart_au_sol(nord, (65.22, -25.23)) < 20_000.0, "{nord:?}");
+    // Témoin : l'ombre avance de 40 km par minute, une minute de retard se voit.
+    let tard = tache_noire(&mut b, (65.2, -25.2), date(2026, 8, 12, 17, 47));
+    assert!(ecart_au_sol(tard, (65.22, -25.23)) > 20_000.0, "{tard:?}");
+}
+
+/// Distance entre deux lieux (latitude, longitude) [m].
+fn ecart_au_sol(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let v = |(lat, lon): (f64, f64)| {
+        let (lat, lon) = (lat.to_radians(), lon.to_radians());
+        Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat))
+    };
+    6.371e6 * asin(v(a).vectoriel(v(b)).norme())
+}
+
+/// Latitude et longitude du milieu des points presque noirs, vus de haut autour d'un lieu.
+fn tache_noire(b: &mut Banc, (lat, lon): (f64, f64), t: Instant<Tai>) -> (f64, f64) {
+    let mut p = point("terre", "terre", (lon, lat), 6.378e6 + 2.0e6, 30.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, t);
+    let l = b.rendre(&c).0;
+    let mut tri: Vec<f32> = l.iter().map(|x| x[1]).collect();
+    tri.sort_by(f32::total_cmp);
+    let seuil = tri[tri.len() * 9 / 10] * 0.004;
+    let f = f64::from(TAILLE.1) * 0.5 / tan(c.champ * 0.5);
+    let v = &c.corps[0];
+    let (mut somme, mut n) = (Vec3::NUL, 0);
+    for i in (0..l.len()).filter(|&i| l[i][1] < seuil) {
+        let (x, y) = (i as u32 % TAILLE.0, i as u32 / TAILLE.0);
+        let (dx, dy) = (
+            (f64::from(x) + 0.5 - f64::from(TAILLE.0) * 0.5) / f,
+            (f64::from(TAILLE.1) * 0.5 - f64::from(y) - 0.5) / f,
+        );
+        let d = (c.axes.0[0] * dx + c.axes.0[1] * dy - c.axes.0[2])
+            .unitaire()
+            .unwrap();
+        // Ellipsoïde étiré en sphère.
+        let unite = |w: Vec3| {
+            let w = v.axes.appliquer(w);
+            Vec3::new(w.x / v.rayons.0, w.y / v.rayons.0, w.z / v.rayons.1)
+        };
+        let (d, o) = (unite(d), unite(-v.vers));
+        let (aa, bb) = (d.scalaire(d), o.scalaire(d));
+        let s = (-bb - (bb * bb - aa * (o.scalaire(o) - 1.0)).sqrt()) / aa;
+        somme = somme + (o + d * s);
+        n += 1;
+    }
+    assert!(n > 50, "{n} points noirs");
+    let m = somme.unitaire().unwrap();
+    // De la latitude réduite de l'espace étiré à la latitude géodésique.
+    let lat = atan2(m.z * v.rayons.0, (m.x * m.x + m.y * m.y).sqrt() * v.rayons.1);
+    (lat.to_degrees(), atan2(m.y, m.x).to_degrees())
+}
+
+/// Un corps garde son éclat du disque au point : ni disparition, ni saut, où qu'il tombe entre deux points d'image.
+#[test]
+fn un_corps_lointain_garde_son_flux() {
+    let mut b = banc();
+    let t = date(2026, 12, 24, 1, 0);
+    let mut fautes = Vec::new();
+    for (nom, rayon, i) in [
+        ("terre", 6.378e6, 0),
+        ("lune", 1.7374e6, 1),
+        ("soleil", 6.957e8, 2),
+    ] {
+        // Du côté éclairé, à l'écart du Soleil.
+        let mut reference = None;
+        for points in [12.0, 6.0, 4.0, 3.0, 2.2, 1.8, 1.2, 0.6, 0.2, 0.05] {
+            for glisse in [0.0, 0.5] {
+                let champ = 1.0f64;
+                let f = f64::from(TAILLE.1) * 0.5 / tan(champ.to_radians() * 0.5);
+                if nom == "lune" && points < 0.2 {
+                    // Si loin, la Terre entre dans le même carré.
+                    continue;
+                }
+                let distance = rayon * f / points;
+                let mut p = point(nom, nom, (222.0, -10.0), distance, champ);
+                p.ecart = (Radians(glisse / f), Radians(glisse / f));
+                let mut c = b.cliche(&p, t);
+                // Pose réglée sur l'image : ni saturée, ni perdue dans l'arrondi.
+                let mut l = b.rendre(&c).0;
+                for _ in 0..6 {
+                    let pic =
+                        l.iter().map(|x| x[1]).fold(0.0, f32::max) * b.moteur.exposition(&b.p).unwrap().0;
+                    if (10.0..5e3).contains(&pic) {
+                        break;
+                    }
+                    c.correction += f64::from((500.0 / pic.max(1e-6)).log2().clamp(-12.0, 12.0));
+                    l = b.rendre(&c).0;
+                }
+                let e = eclairement(&centre(&l, 18), champ)[1];
+                let v = &c.corps[i];
+                let loi = if i == 2 {
+                    1.0
+                } else {
+                    let phase = b.geometrie(&c, i).2;
+                    photometrie::clair(1.0, [1.0; 3], i == 0, phase, 1.0)[1]
+                };
+                let reduit = e * v.vers.scalaire(v.vers) / loi;
+                let r = *reference.get_or_insert(reduit);
+                if !(0.87..1.13).contains(&(reduit / r)) {
+                    fautes.push(format!(
+                        "{nom} rayon {points}, glisse {glisse} : {:.3}",
+                        reduit / r
+                    ));
+                }
+            }
+        }
+    }
+    assert!(fautes.is_empty(), "{fautes:#?}");
+}
+
+/// L'image réduite à un carré autour de son centre.
+fn centre(l: &[[f32; 3]], demi: usize) -> Vec<[f32; 3]> {
+    let mut l = l.to_vec();
+    for (i, p) in l.iter_mut().enumerate() {
+        let (x, y) = (i % TAILLE.0 as usize, i / TAILLE.0 as usize);
+        if x.abs_diff(TAILLE.0 as usize / 2) > demi || y.abs_diff(TAILLE.1 as usize / 2) > demi {
+            *p = [0.0; 3];
+        }
+    }
+    l
 }
 
 /// Éclipse totale de Lune du 31 décembre 2028 : cuivrée, bien plus sombre, mais pas noire.

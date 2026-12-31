@@ -16,7 +16,10 @@ const MAX: usize = 72_000;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Image {
+    /// D'une présentation à la suivante.
     pub periode: Duree,
+    /// Attente d'une image libre de l'écran.
+    pub attente: Duree,
     /// Travail du processeur, hors attente de l'écran.
     pub processeur: Duree,
     pub gpu: Option<Durees>,
@@ -24,6 +27,10 @@ pub struct Image {
 
 pub struct Mesures {
     images: Vec<Image>,
+    /// Première image du bilan en cours.
+    debut: usize,
+    /// Noms des phases closes et leur dernière image.
+    phases: Vec<(String, usize)>,
     traces: Traces<u64>,
     geste: u64,
     envoi: Sender<(wgpu::SubmissionIndex, u64)>,
@@ -52,6 +59,8 @@ impl Mesures {
             .ok();
         Self {
             images: Vec::new(),
+            debut: 0,
+            phases: Vec::new(),
             traces: Traces::new(4096),
             geste: 0,
             envoi,
@@ -85,8 +94,17 @@ impl Mesures {
         }
     }
 
+    /// Clôt une phase : son compte rendu, puis un nouveau départ. Le relevé garde ses images.
+    pub fn clore(&mut self, nom: &str) -> String {
+        let t = format!("[{nom}]\n{}", self.rapport());
+        self.phases.push((nom.to_owned(), self.images.len()));
+        self.debut = self.images.len();
+        self.traces = Traces::new(4096);
+        t
+    }
+
     pub fn oublier(&mut self) {
-        self.images.clear();
+        self.images.truncate(self.debut);
         self.traces = Traces::new(4096);
     }
 
@@ -114,12 +132,16 @@ impl Mesures {
     }
 
     pub fn rapport(&self) -> String {
-        let r = Resume::de(&self.images);
+        let r = Resume::de(&self.images[self.debut..]);
+        if r.nombre == 0 {
+            return "aucune image montrée\n".into();
+        }
         let mut t = format!(
-            "{} images, {:.1} par seconde\npériode : médiane {:.2} ms, p99 {:.2}, pire {:.2}\n",
-            self.images.len(),
+            "{} images, {:.1} par seconde\npériode : médiane {:.2} ms, p95 {:.2}, p99 {:.2}, pire {:.2}\n",
+            r.nombre,
             r.cadence(),
             ms(r.mediane),
+            ms(r.p95),
             ms(r.p99),
             ms(r.pire)
         );
@@ -129,7 +151,12 @@ impl Mesures {
             r.manquees,
             r.part_manquee()
         );
-        let _ = writeln!(t, "processeur, médiane : {:.2} ms", ms(r.processeur));
+        let _ = writeln!(
+            t,
+            "processeur, médiane : {:.2} ms, attente de l'écran, médiane : {:.2} ms",
+            ms(r.processeur),
+            ms(r.attente)
+        );
         if let Some(g) = r.gpu {
             let _ = writeln!(
                 t,
@@ -154,11 +181,18 @@ impl Mesures {
 
     pub fn tsv(&self) -> String {
         let mut t = format!(
-            "periode_ms\tprocesseur_ms\t{}\n",
+            "phase\tperiode_ms\tattente_ms\tprocesseur_ms\t{}\n",
             ETAPES.map(|e| format!("{e}_ms")).join("\t")
         );
-        for i in &self.images {
-            let _ = write!(t, "{:.3}\t{:.3}", ms(i.periode), ms(i.processeur));
+        for (n, i) in self.images.iter().enumerate() {
+            let phase = self.phases.iter().find(|p| n < p.1).map_or("", |p| &p.0);
+            let _ = write!(
+                t,
+                "{phase}\t{:.3}\t{:.3}\t{:.3}",
+                ms(i.periode),
+                ms(i.attente),
+                ms(i.processeur)
+            );
             for k in 0..ETAPES.len() {
                 match i.gpu {
                     Some(g) => {
@@ -188,9 +222,11 @@ struct Resume {
     nombre: usize,
     total: Duree,
     mediane: Duree,
+    p95: Duree,
     p99: Duree,
     pire: Duree,
     processeur: Duree,
+    attente: Duree,
     gpu: Option<Durees>,
     manquees: usize,
 }
@@ -221,9 +257,11 @@ impl Resume {
             nombre: images.len(),
             total: periodes.iter().fold(Duree::ZERO, |s, d| s + *d),
             mediane: rang(&periodes, 0.5),
+            p95: rang(&periodes, 0.95),
             p99: rang(&periodes, 0.99),
             pire: rang(&periodes, 1.0),
             processeur: rang(&cpu, 0.5),
+            attente: rang(&trie(|i| i.attente), 0.5),
             gpu,
             manquees: periodes.iter().filter(|p| **p > seuil).count(),
         }
@@ -245,6 +283,7 @@ mod essais {
     fn resume_des_images() {
         let image = |ms: i64| Image {
             periode: Duree::fraction(ms, 1000).unwrap(),
+            attente: Duree::ZERO,
             processeur: Duree::fraction(2, 1000).unwrap(),
             gpu: Some([Duration::from_millis(ms as u64); 4]),
         };

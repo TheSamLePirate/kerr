@@ -165,6 +165,7 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let b = sqrt(r.b2);
         c = Contact(clamp(0.5 + (1.0 - b) / max(point_a(r, 0.0), 1e-9), 0.0, 1.0), -sqrt(max(1.0 - r.b2, 0.0)));
     }
+    c.part *= corps.d0.w;
     if c.part <= 0.0 {
         discard;
     }

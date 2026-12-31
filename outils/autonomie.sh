@@ -1,11 +1,13 @@
 #!/bin/sh
 # Preuve d'autonomie d'une scène sur Mac (J03) : paquet neuf, lancé réseau coupé et sans accès au dépôt.
-#   sh outils/autonomie.sh [scène] [changements de scène] [finesse]
+#   sh outils/autonomie.sh [scène,scène…] [changements de scène] [finesse]
+# La première est celle du parcours. Une seconde aux contenus différents fait voir ce qu'une scène laisserait à l'autre.
 # Ouvre une vraie fenêtre pendant quelques minutes.
 set -eu
 cd "$(dirname "$0")/.."
 depot=$PWD
-scene=${1:-terre-lune}
+scenes=${1:-terre-lune,lune-seule}
+scene=${scenes%%,*}
 tours=${2:-100}
 finesse=${3:-basse}
 t=$(cd "$(mktemp -d)" && pwd -P)
@@ -14,7 +16,7 @@ echec=0
 dire() { if [ "$1" = 0 ]; then echo "✓ $2"; else echo "✗ $2"; echec=1; fi; }
 
 cargo build -q --release --locked -p kerr
-cargo run -q --locked -p kerr-controle -- paquet "$scene" target/release/kerr "$t/paquet"
+cargo run -q --locked -p kerr-controle -- paquet "$scenes" target/release/kerr "$t/paquet"
 
 # 1. Le programme : bibliothèques du système seulement, aucun appel de réseau.
 echo "— programme"
@@ -33,7 +35,7 @@ cat >"$t/bac.sb" <<FIN
 FIN
 cat >"$t/parcours.txt" <<FIN
 titre Autonomie de la scène, sans réseau ni dépôt
-duree $((25 + tours * 4))
+duree $((32 + tours * 4))
 0 etape Changement de date, 12 août 2026 | Une tache sombre sur la Terre : l'ombre de l'éclipse.
 0.5 date 2026-08-12T17:46:00Z
 4 etape Voyage vers la Lune | La Lune approche sans écran noir.
@@ -47,10 +49,12 @@ duree $((25 + tours * 4))
 18 etape Réouverture de la sauvegarde | On revient d'un coup à la Terre vue de la Lune.
 18 ouvrir
 21 photo $t/retour.png
-22 etape Changements de scène répétés | La scène se recharge sans arrêt. Un changement sur quatre coupe le chargement. C'est normal que l'image saute.
-22 endurance $tours
-23 note fin
-24 quitter
+22 etape Perte du GPU, provoquée | L'image disparaît un instant, la scène se recharge seule et revient.
+22 perdre
+23 etape Changements de scène répétés | La scène se recharge sans arrêt. Un changement sur quatre coupe le chargement. C'est normal que l'image saute.
+23 endurance $tours
+24 note fin
+25 quitter
 FIN
 mkdir "$t/parties"
 (
@@ -72,8 +76,9 @@ while kill -0 $pid 2>/dev/null; do
 done
 code=0; wait $pid || code=$?
 sed 's/^/  /' "$t/sortie.txt"
-dire $code "parcours, sauvegarde, reprise et $tours changements de scène"
-grep -q "0 tâches abandonnées" "$t/sortie.txt" && dire 0 "aucune tâche orpheline" || dire 1 "tâches orphelines"
+dire $code "parcours, sauvegarde rouverte à l'identique et $tours changements de scène"
+grep -q "reprise après perte du GPU : scène revenue" "$t/sortie.txt" && dire 0 "reprise après perte du GPU" || dire 1 "pas de reprise après perte du GPU"
+grep -q " 0 tâches abandonnées" "$t/sortie.txt" && dire 0 "aucune tâche orpheline" || dire 1 "tâches orphelines"
 [ -s "$t/retour.png" ] && [ -s "$t/parties/partie.kerr" ] && dire 0 "partie écrite et image rendue" || dire 1 "partie ou image absente"
 
 # 3. Mémoire du processus, réserve de l'allocateur comprise : la seconde moitié ne dépasse pas la première.

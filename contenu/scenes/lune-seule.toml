@@ -1,0 +1,49 @@
+# La Lune et le Soleil, sans la Terre : ni ses cartes, ni son air. Autres contenus que `terre-lune`.
+format = 1
+titre = "Lune seule"
+date = 2027-01-17T01:00:00Z
+ephemeride = "ephemerides/de440-1972-2149.keph"
+
+[ciel]
+etoiles = "ciel/etoiles.keto"
+voie-lactee = "ciel/voie-lactee.jpg"
+
+[[corps]]
+nom = "kerr:lune"
+titre = "Lune"
+astre = 301
+demi-grand-axe = 1737400.0
+aplatissement = 0.0
+rotation = "lune"
+
+[corps.apparence]
+genre = "roche"
+couleur = "lune/couleur.jpg"
+relief = "lune/relief.elv"
+couleur-fine = "fin/lune-couleur.ktui"
+relief-fin = "fin/lune-relief.ktui"
+albedo-geometrique = 0.12
+
+[[corps]]
+nom = "kerr:soleil"
+titre = "Soleil"
+astre = 10
+demi-grand-axe = 695700000.0
+aplatissement = 0.0
+rotation = "soleil"
+
+[corps.apparence]
+genre = "etoile"
+eclairement = 133000.0
+assombrissement = [0.397, 0.503, 0.652] # Hestroffer et Magnan, 1998, vers 680, 550 et 440 nm
+
+[vue]
+ancre = "kerr:lune"
+cible = "kerr:lune"
+solidaire = true
+longitude = -11.0
+latitude = -30.0
+distance = 4000000.0
+champ = 45.0
+regard-droite = 0.0
+regard-haut = 0.0

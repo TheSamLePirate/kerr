@@ -73,6 +73,15 @@ fn part_fine(reglage: vec4f, largeur: f32) -> f32 {
     return reglage.z * (1.0 - smoothstep(0.65, 0.95, largeur / base));
 }
 
+// Le filtrage anisotrope s'étend le long du grand axe : il ne doit pas sortir de la marge de la tuile, plus mince à
+// chaque niveau réduit. `g` : déplacement à borner, `autre` : l'axe opposé.
+fn borner(g: vec2f, autre: vec2f, echelle: f32) -> vec2f {
+    let long = length(g) * echelle;
+    let reduit = exp2(max(log2(min(long, length(autre) * echelle) * TUILE_GRANDE), 0.0));
+    let place = 2.0 * max(TUILE_MARGE - reduit, reduit) / TUILE_GRANDE;
+    return g * min(1.0, place / max(long, 1e-9));
+}
+
 // Couleur fine en rgb, sa part en a. ex et ey : empreinte du point d'image.
 fn lire_fine(grille: texture_2d_array<u32>, pile: texture_2d_array<f32>, s: sampler, d: vec3f, ex: vec3f, ey: vec3f, reglage: vec4f) -> vec4f {
     // Le plus petit axe de l'empreinte fixe le détail, comme le filtrage anisotrope.
@@ -84,8 +93,8 @@ fn lire_fine(grille: texture_2d_array<u32>, pile: texture_2d_array<f32>, s: samp
     if !p.presente {
         return vec4f(0.0);
     }
-    let gx = glisser(p, ex);
-    let gy = glisser(p, ey);
+    let gx = borner(glisser(p, ex), glisser(p, ey), p.echelle.x);
+    let gy = borner(glisser(p, ey), glisser(p, ex), p.echelle.x);
     var c = textureSampleGrad(pile, s, p.a, p.couche.x, gx * p.echelle.x, gy * p.echelle.x).rgb;
     if p.part < 1.0 {
         if p.couche.y < 0 {

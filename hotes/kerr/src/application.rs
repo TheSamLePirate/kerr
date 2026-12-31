@@ -24,8 +24,9 @@ use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
-use winit::window::{Fullscreen, Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowId, WindowLevel};
 
+use crate::cadence::Cadence;
 use crate::chargement::{Avancement, Chargeur};
 use crate::endurance::Endurance;
 use crate::interface::{self, Bandeau, Contexte, chrono};
@@ -35,7 +36,7 @@ use crate::parcours::Etape;
 
 const FICHIER: &str = "partie.kerr";
 /// Cadence la plus haute, décidée par Sam.
-const IMAGES_MAX: i64 = 120;
+const IMAGES_MAX: f64 = 120.0;
 /// Tuiles copiées sur le GPU par image, au plus : quatre pèsent moins de 1,5 Mio.
 const TUILES_PAR_IMAGE: usize = 4;
 /// Au-delà, le programme a été suspendu : la partie ne saute pas d'autant.
@@ -96,6 +97,9 @@ struct Application {
     cliche: Option<Cliche>,
     /// Derrière une autre fenêtre : le système ne demande plus d'image.
     cachee: bool,
+    /// Dernière image montrée : la période va d'une présentation à la suivante, attentes et blocages compris.
+    montree: Option<Instant<Monotone>>,
+    cadence: Cadence,
     /// Images dessinées sans être montrées. Elles n'entrent dans aucune mesure.
     non_montrees: u64,
     /// Prochaine image sans rapport avec la précédente.
@@ -116,6 +120,11 @@ struct Application {
     /// Fichier à écrire, avec ou sans les textes.
     photo: Option<(String, bool)>,
     erreur: Option<String>,
+    /// Dernière partie écrite pendant cette séance.
+    sauvee: Option<Vec<u8>>,
+    /// Reprises après une perte du GPU, et leur nombre au moment où le test en a provoqué une.
+    reprises: u32,
+    perte_attendue: Option<u32>,
 }
 
 pub fn executer(options: Options) -> Result<(), String> {
@@ -134,6 +143,8 @@ pub fn executer(options: Options) -> Result<(), String> {
         mesures: None,
         cliche: None,
         cachee: false,
+        montree: None,
+        cadence: Cadence::new(60.0, IMAGES_MAX),
         non_montrees: 0,
         coupe: true,
         image: 0,
@@ -153,6 +164,9 @@ pub fn executer(options: Options) -> Result<(), String> {
         explication: (String::new(), String::new()),
         photo: None,
         erreur: None,
+        sauvee: None,
+        reprises: 0,
+        perte_attendue: None,
         options,
     };
     boucle.run_app(&mut a).map_err(|e| e.to_string())?;
@@ -187,9 +201,18 @@ impl Application {
         self.message_jusqu_a = self.horloge.maintenant() + Duree::secondes(4);
     }
 
+    /// Quelque chose n'a pas marché : la personne le lit, et un test s'arrête en échec au lieu de continuer.
+    fn echouer(&mut self, texte: impl Into<String>) {
+        let texte = texte.into();
+        if !self.options.parcours.est_vide() && self.erreur.is_none() {
+            self.erreur = Some(format!("à {} : {texte}", chrono(self.instant_du_test())));
+        }
+        self.dire(texte);
+    }
+
     fn commander(&mut self, c: Commande) {
         if let Err(r) = self.partie.commander(c) {
-            self.dire(dire_refus(&r));
+            self.echouer(dire_refus(&r));
         }
     }
 
@@ -202,17 +225,44 @@ impl Application {
         a = match self.options.taille {
             // Mesure : la taille demandée est celle de l'image, pas celle de l'écran.
             Some((l, h)) => a.with_inner_size(PhysicalSize::new(l, h)),
-            None => a.with_inner_size(LogicalSize::new(1440.0, 810.0)),
+            // Pour jouer : tout l'écran disponible.
+            None => a
+                .with_inner_size(LogicalSize::new(1440.0, 810.0))
+                .with_maximized(true),
         };
+        if self.options.devant {
+            a = a.with_window_level(WindowLevel::AlwaysOnTop);
+        }
         let fenetre = Arc::new(boucle.create_window(a).map_err(|e| e.to_string())?);
+        if self.options.devant {
+            fenetre.focus_window();
+        }
         self.preparer_gpu(fenetre)
     }
 
     fn preparer_gpu(&mut self, fenetre: Arc<Window>) -> Result<(), String> {
         let t = fenetre.inner_size();
-        let (p, surface) = Surface::ouvrir(Arc::clone(&fenetre), Adaptateur::Materiel, (t.width, t.height))
-            .map_err(|e| e.to_string())?;
+        let (p, surface) = Surface::ouvrir(
+            Arc::clone(&fenetre),
+            Adaptateur::Materiel,
+            (t.width, t.height),
+            self.options.avance,
+        )
+        .map_err(|e| e.to_string())?;
         println!("{}", p.fiche());
+        let hz = fenetre
+            .current_monitor()
+            .and_then(|m| m.refresh_rate_millihertz());
+        self.cadence = Cadence::new(hz.map_or(60.0, |h| f64::from(h) / 1000.0), IMAGES_MAX);
+        println!(
+            "écran        {}, image {} × {}",
+            hz.map_or("rafraîchissement inconnu".into(), |h| format!(
+                "{:.2} Hz",
+                f64::from(h) / 1000.0
+            )),
+            t.width,
+            t.height
+        );
         let p = Arc::new(p);
         let moteur = Moteur::new(&p, surface.format()).map_err(|e| e.to_string())?;
         let police = |n: &str| {
@@ -259,18 +309,21 @@ impl Application {
     fn changer_scene(&mut self, nom: &str, forcer: bool) {
         match commencer(&self.options.contenu, nom) {
             Ok(p) => self.remplacer(p, forcer),
-            Err(e) => self.dire(e),
+            Err(e) => self.echouer(e),
         }
-        self.options.scene = nom.to_owned();
     }
 
     fn remplacer(&mut self, partie: Partie, forcer: bool) {
         let (a, b) = (self.partie.scene(), partie.scene());
         // Mêmes corps, mêmes cartes : seuls la date et le point de vue changent, rien à recharger.
         let memes = a.corps == b.corps && a.ciel == b.ciel;
+        partie.nom().clone_into(&mut self.options.scene);
         self.partie = partie;
         self.coupe = true;
-        if forcer || !memes {
+        // Après un chargement raté, il n'y a plus de scène : la même se redemande.
+        let absente =
+            self.contexte.chargement.is_none() && self.gpu.as_ref().is_some_and(|g| g.scene.is_none());
+        if forcer || !memes || absente {
             self.charger();
         }
     }
@@ -305,22 +358,31 @@ impl Application {
             stockage::publier(&mut d, FICHIER, "jeu", &octets, |o| Champ::decoder(o).is_ok())
         });
         match r {
-            Ok(()) => self.dire("Partie sauvegardée"),
-            Err(e) => self.dire(format!("Sauvegarde impossible : {e}")),
+            Ok(()) => {
+                self.sauvee = Some(octets);
+                self.dire("Partie sauvegardée");
+            }
+            Err(e) => self.echouer(format!("Sauvegarde impossible : {e}")),
         }
     }
 
     fn rouvrir(&mut self) {
         let Ok(d) = Dossier::ouvrir(&self.options.sauvegardes) else {
-            return self.dire("Dossier des sauvegardes inaccessible");
+            return self.echouer("Dossier des sauvegardes inaccessible");
         };
         let contenu = self.options.contenu.clone();
         let lue = stockage::relire(&d, FICHIER, |o| {
             Partie::rouvrir(o, IdSession(1), &|f| std::fs::read(contenu.join(f))).ok()
         });
         match lue {
-            None => self.dire("Aucune sauvegarde lisible"),
+            None => self.echouer("Aucune sauvegarde lisible"),
             Some((p, source)) => {
+                // Dans un test, ce qui revient est ce qui est parti, à l'octet près.
+                if self.sauvee.as_ref().is_some_and(|s| *s != p.sauvegarder())
+                    && !self.options.parcours.est_vide()
+                {
+                    return self.echouer("La partie rouverte n'est pas celle qui a été sauvegardée");
+                }
                 self.remplacer(p, false);
                 self.dire(match source {
                     Source::Courante => "Partie rouverte",
@@ -565,12 +627,25 @@ impl Application {
     // --- Parcours
 
     fn suivre_parcours(&mut self, boucle: &ActiveEventLoop) {
+        if self.erreur.is_some() {
+            return boucle.exit();
+        }
         if self.endurance.is_some() {
             return self.endurer();
         }
         let Some(depart) = self.depart else { return };
         let ecoule = (self.horloge.maintenant() - depart).en_secondes();
         while let Some((t, etape)) = self.options.parcours.etapes.get(self.etape).cloned() {
+            // Une perte provoquée doit avoir été vue et réparée avant la suite.
+            if let Some(n) = self.perte_attendue {
+                if self.reprises == n {
+                    return;
+                }
+                if self.contexte.chargement.is_none() {
+                    self.perte_attendue = None;
+                    println!("reprise après perte du GPU : scène revenue");
+                }
+            }
             // Une étape attend la scène demandée par la précédente.
             if t > ecoule || self.contexte.chargement.is_some() {
                 return;
@@ -594,11 +669,16 @@ impl Application {
                     println!("{} étape : {fait}", chrono(ecoule));
                     self.explication = (fait, voir);
                 }
+                Etape::Perdre => {
+                    if let Some(g) = &self.gpu {
+                        g.p.provoquer_perte();
+                    }
+                    self.perte_attendue = Some(self.reprises);
+                }
                 Etape::Note(n) => println!("{n}"),
                 Etape::Bilan(n) => {
                     if let Some(m) = &mut self.mesures {
-                        println!("[{n}]\n{}", m.rapport());
-                        m.oublier();
+                        println!("{}", m.clore(&n));
                     }
                 }
                 Etape::Mesurer => {
@@ -634,7 +714,10 @@ impl Application {
         };
         let (rang, total) = p.avancee(self.etape);
         Some(Bandeau {
-            titre: p.titre.clone(),
+            titre: match self.options.taille {
+                Some((l, h)) => format!("{} · fenêtre réduite exprès, image de {l} × {h} points", p.titre),
+                None => p.titre.clone(),
+            },
             rang: (rang.max(1), total),
             fait,
             voir,
@@ -681,7 +764,7 @@ impl Application {
             }
             return;
         }
-        if let Some(nom) = e.avancer(&self.options.scene, charge, || g.p.vivants()) {
+        if let Some(nom) = e.avancer(&self.options.scene, self.contexte.chargement, || g.p.vivants()) {
             self.changer_scene(&nom, true);
         }
     }
@@ -790,14 +873,18 @@ impl Application {
             }
             None => g.moteur.vider(&g.p, &vue)?,
         }
+        let mut photo = None;
         if let (Some((f, textes)), Some(s)) = (self.photo.take(), &mut g.scene) {
             let textes = textes.then_some((&mut g.plume, &page));
             let r = photographier(&g.p, &mut g.moteur, s, &demande, g.surface.format(), textes, &f);
-            self.contexte.message = Some(r.map_or_else(
-                |e| format!("Image non enregistrée : {e}"),
-                |()| format!("Image : {f}"),
-            ));
-            self.message_jusqu_a = debut + Duree::secondes(4);
+            // Le nom suffit à l'écran : un chemin entier en déborde.
+            let court = Path::new(&f)
+                .file_name()
+                .map_or(f.clone(), |n| n.to_string_lossy().into_owned());
+            photo = Some(
+                r.map(|()| format!("Image : {court}"))
+                    .map_err(|e| format!("Image non enregistrée : {e}")),
+            );
         }
         g.plume.poser(&g.p, &page, &vue, taille)?;
         let index = g.p.queue.submit([]);
@@ -807,14 +894,30 @@ impl Application {
         } else {
             self.non_montrees += 1;
         }
+        let presentee = self.horloge.maintenant();
+        // Une suite interrompue par un chargement ou une fenêtre cachée ne fait pas une période.
+        let suivie = !self.cachee && self.contexte.chargement.is_none();
+        let periode = self.montree.filter(|_| suivie).map(|m| presentee - m);
+        self.montree = suivie.then_some(presentee);
         let _ = g.p.device.poll(wgpu::PollType::Poll);
         let fin = self.horloge.maintenant();
-        if let (Some(m), None, false) = (&mut self.mesures, self.contexte.chargement, self.cachee) {
+        if self.contexte.chargement.is_none() {
+            let gpu: Duration = g.moteur.durees().map_or(Duration::ZERO, |d| d.iter().sum());
+            // Une image d'avance de plus laisse le processeur et le GPU travailler ensemble.
+            let processeur = ((fin - debut) - (pris - attente)).en_secondes();
+            self.cadence.noter(if self.options.avance > 1 {
+                processeur.max(gpu.as_secs_f64())
+            } else {
+                processeur + gpu.as_secs_f64()
+            });
+        }
+        if let (Some(m), Some(periode)) = (&mut self.mesures, periode) {
             m.presentee(
                 self.image,
                 index,
                 Image {
-                    periode: dt,
+                    periode,
+                    attente: pris - attente,
                     processeur: (fin - debut) - (pris - attente),
                     gpu: g.moteur.durees(),
                 },
@@ -824,16 +927,21 @@ impl Application {
             self.depart = Some(fin);
         }
         self.cliche = Some(cliche);
+        match photo {
+            Some(Ok(t)) => self.dire(t),
+            Some(Err(e)) => self.echouer(e),
+            None => {}
+        }
         Ok(())
     }
 
-    /// Un écran plus rapide que la cadence voulue ne fait pas travailler la machine pour rien.
+    /// Attend le moment de l'image suivante : un rythme régulier, jamais plus rapide que voulu.
     fn patienter(&self) {
-        let periode = Duree::fraction(1, IMAGES_MAX).unwrap_or(Duree::ZERO);
-        // Un écran de 120 Hz bat un peu plus vite ou plus lentement : on laisse un vingtième.
-        let reste = (self.avant - self.horloge.maintenant()).en_secondes() + periode.en_secondes() * 0.95;
+        // L'écran bat un peu plus vite ou plus lentement que l'horloge : on laisse un vingtième.
+        let periode = self.cadence.periode() * 0.95;
+        let reste = (self.avant - self.horloge.maintenant()).en_secondes() + periode;
         if reste > 0.0 {
-            std::thread::sleep(Duration::from_secs_f64(reste));
+            std::thread::sleep(Duration::from_secs_f64(reste.min(0.1)));
         }
     }
 
@@ -851,7 +959,7 @@ impl Application {
             }
             Avancement::Echec(e) => {
                 self.contexte.chargement = None;
-                self.dire(format!("Scène non chargée. {e}"));
+                self.echouer(format!("Scène non chargée. {e}"));
             }
         }
     }
@@ -888,7 +996,8 @@ impl Application {
         self.mesures = None;
         let suite = match (e, fenetre) {
             (ErreurGpu::Perdu(d), Some(f)) => {
-                eprintln!("périphérique perdu ({d}), reprise");
+                println!("périphérique perdu ({d}), reprise");
+                self.reprises += 1;
                 self.preparer_gpu(f)
             }
             (e, _) => Err(e.to_string()),
@@ -940,14 +1049,19 @@ fn photographier(
             x.swap(0, 2);
         }
     }
-    let f = std::fs::File::create(fichier).map_err(|e| e.to_string())?;
-    let mut e = png::Encoder::new(std::io::BufWriter::new(f), d.taille.0, d.taille.1);
+    let mut png = Vec::new();
+    let mut e = png::Encoder::new(&mut png, d.taille.0, d.taille.1);
     e.set_color(png::ColorType::Rgba);
     e.set_depth(png::BitDepth::Eight);
     e.set_source_srgb(png::SrgbRenderingIntent::RelativeColorimetric);
     e.write_header()
-        .and_then(|mut w| w.write_image_data(&o))
-        .map_err(|e| e.to_string())
+        .and_then(|mut w| {
+            w.write_image_data(&o)?;
+            w.finish()
+        })
+        .map_err(|e| e.to_string())?;
+    // D'un bloc : un disque plein se voit ici, pas à la fermeture silencieuse d'un tampon.
+    std::fs::write(fichier, png).map_err(|e| e.to_string())
 }
 
 impl ApplicationHandler for Application {
