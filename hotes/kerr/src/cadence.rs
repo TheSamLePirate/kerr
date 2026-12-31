@@ -14,6 +14,8 @@ const PATIENCE: u32 = 2;
 /// rythme supérieur, qui tiendrait pourtant. On l'essaie donc de temps en temps [s], deux fois moins souvent après un échec.
 const ESSAI_MIN: f64 = 3.0;
 const ESSAI_MAX: f64 = 48.0;
+/// Coût, rapporté à celui d'un échec, sous lequel la scène a changé : l'horloge qui remonte ne suffit pas à l'expliquer.
+const ALLEGE: f64 = 0.45;
 /// Trente images par seconde au moins sur un écran à 120 Hz : plus lent, on ne ralentit pas exprès.
 const PAS_MAX: u32 = 4;
 
@@ -33,6 +35,8 @@ pub struct Cadence {
     essai: f64,
     /// Le rythme présent est un essai, pas encore confirmé.
     monte: bool,
+    /// Coût de l'image ordinaire au dernier échec [s].
+    echec: f64,
 }
 
 impl Cadence {
@@ -55,6 +59,7 @@ impl Cadence {
             depuis: 0.0,
             essai: ESSAI_MIN,
             monte: false,
+            echec: 0.0,
         }
     }
 
@@ -91,6 +96,7 @@ impl Cadence {
                 } else {
                     ESSAI_MIN
                 };
+                self.echec = milieu;
                 self.depuis = 0.0;
                 self.monte = false;
             }
@@ -101,10 +107,16 @@ impl Cadence {
             } else {
                 0
             };
+            // Une scène bien plus légère n'a plus rien à voir avec celle qui avait échoué.
+            if milieu < ALLEGE * self.echec {
+                self.essai = ESSAI_MIN;
+            }
             // Au large ou non, un échec récent se respecte : sinon le rythme oscillerait.
             let calme = self.essai <= ESSAI_MIN || self.depuis >= self.essai;
             if (self.au_large >= PATIENCE && calme) || self.depuis >= self.essai {
-                self.pas -= 1;
+                // Droit au rythme que le coût permet, une marche au moins.
+                let tient = |pas: &u32| vif < SERRE * place(*pas);
+                self.pas = (self.pas_min..self.pas).find(tient).unwrap_or(self.pas - 1);
                 self.au_large = 0;
                 self.depuis = 0.0;
                 self.monte = true;
@@ -138,8 +150,7 @@ mod essais {
         assert_eq!(apres(&mut c, |_| 26.0, 45), 30.0);
         assert_eq!(apres(&mut c, |_| 90.0, 90), 30.0);
         // Léger de nouveau : on accélère, sans se presser.
-        assert_eq!(apres(&mut c, |_| 3.0, 45), 40.0);
-        assert_eq!(apres(&mut c, |_| 3.0, 45 * 13), 120.0);
+        assert_eq!(apres(&mut c, |_| 3.0, 45), 120.0);
         // Écrans ordinaires, et un nombre absurde.
         assert_eq!(apres(&mut Cadence::new(59.94, 120.0), |_| 4.0, 90), 60.0);
         assert_eq!(apres(&mut Cadence::new(240.0, 120.0), |_| 1.0, 900), 120.0);
@@ -172,6 +183,16 @@ mod essais {
         // Quand 120 ne tient vraiment pas, les essais se font rares.
         let rare = part(&mut c, 300.0, 120.0, |_, _| 12.0);
         assert!(rare < 0.05, "{rare}");
+    }
+
+    /// Mesuré en remontant du sol : 26 ms par image, puis 8 une fois en orbite. Les échecs du sol retenaient l'orbite à trente.
+    #[test]
+    fn un_echec_s_oublie_quand_la_scene_s_allege() {
+        let mut c = Cadence::new(120.0, 120.0);
+        part(&mut c, 60.0, 60.0, |_, _| 26.0);
+        assert_eq!((1.0 / c.periode()).round(), 30.0);
+        let tenu = part(&mut c, 10.0, 60.0, |_, _| 8.0);
+        assert!(tenu > 0.75, "{tenu}");
     }
 
     /// Mesuré pendant une descente sur M1 Max : 13 ms par image, 21 à 27 par moments quand l'horloge tombe, surtout au rythme

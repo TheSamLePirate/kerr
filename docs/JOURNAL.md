@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Tourner la tête au sol coûte 12 ms, et un rythme qui oublie ses échecs
+
+- **Trouvé.** Descente rejouée avec un vrai tour complet : 34 images par seconde pendant le tour, contre 60 à l'arrêt. `outils/tour.sh`, M1 Max, 1 920 × 1 080, niveau « équilibré » : immobile 13,4 ms, tour lent 13,5, tour à 36° par seconde 26,0. Sans nuages : 8,5 et 21,0.
+- **Cause prouvée.** Chaque tuile de sol découverte calcule son horizon et sa part de ciel, deux tuiles par image, 5,5 ms chacune. Avec une seule, le tour tombe à 20,6 ms. Correction confiée à la session Terre : étaler ce calcul.
+- **Rythme.** Remonté en orbite, le jeu restait à 30 images par seconde alors que l'image ne coûtait plus que 8 ms : il se souvenait des échecs du sol. Un échec s'oublie quand la scène devient deux fois plus légère, et la remontée va droit au bon rythme. Fin de la descente : 30 puis 59 images par seconde. Essai : `un_echec_s_oublie_quand_la_scene_s_allege`.
+- **Limites.** Le tour au sol reste à 34 images par seconde jusqu'à la correction.
+
 ## 2026-12-31 · J03 · Un vrai cap : au sol, l'horizon reste droit
 
 - **Trouvé en jouant la descente.** Arrivé au sol, tourner la tête penchait l'horizon jusqu'à le mettre debout. Les deux angles du regard étaient comptés depuis la verticale : face à l'horizon, l'un des deux ne tournait plus que l'image sur elle-même.
