@@ -1,0 +1,33 @@
+# Étapes d'une séance, dans l'ordre. « ### nom systeme|session délai_s [calme] [redemarre] | titre », puis du PowerShell.
+# session : sur le bureau de la machine. calme : aucun envoi de fichier pendant l'étape. Une étape finie ne se rejoue pas :
+# pour recommencer, lui donner un autre nom et renvoyer le plan (seance.sh plan). Les gestes sont dans outils.ps1.
+### prepare systeme 1200 redemarre | Téléchargements, pilote NVIDIA, session automatique
+Preparer
+### ecran session 150 | Écran de 2 560 × 1 440 au moins
+Dire-Ecrans
+Regler-Ecran
+if ($repetition -or [Ecrans]::Principal()[0] -lt 1920) { Ajouter-Ecran; Regler-Ecran }
+### sonde session 240 | Carte, pilote, Direct3D 12
+Sonder
+### images session 300 | Huit images de référence
+Comparer-Images
+### ref1 session 260 calme | Trajet de référence, avance=2, premier passage
+Mesurer 'ref1' 2
+### ref2 session 260 calme | Trajet de référence, avance=2, second passage, présentations relevées
+Mesurer 'ref2' 2 -presentations
+### ref3 session 260 calme | Trajet de référence, avance=1
+Mesurer 'ref3' 1
+### visite session 150 | Terre, Lune et bandeau, images à regarder
+Visiter
+### endurance session 700 | Sauvegarde, perte du GPU, cent changements de scène
+Endurer $(if ($repetition) { 12 } else { 100 })
+### fixe session 240 calme | Temps GPU d'images fixes
+Mesurer-Fixe 'terre' @()
+Mesurer-Fixe 'terre-proche' @('ancre=terre', 'cible=terre', 'distance=7000000', 'latitude=30', 'longitude=10', 'solidaire=oui', 'date=2026-06-21T11:00:00Z')
+Mesurer-Fixe 'lune-rasante' @('ancre=lune', 'cible=lune', 'distance=1900000', 'latitude=-30', 'longitude=-10', 'solidaire=oui', 'date=2027-01-17T01:00:00Z')
+### scene session 300 | Toutes les épreuves de lumière du moteur
+Eprouver-Scene
+### dxdiag session 120 | Fiche de Direct3D
+Diagnostiquer
+### retrait session 180 | Carte redémarrée par Windows pendant le jeu
+Retirer-Carte

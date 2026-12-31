@@ -1,0 +1,74 @@
+# Répétition gratuite d'une séance Windows avec GPU (outils/windows) : mêmes scripts, sans carte, sur WARP. Atteste les
+# téléchargements, les chemins, les parcours et la relève, jamais une vitesse. À la main seulement.
+name: Répétition Windows
+on:
+  workflow_dispatch:
+    inputs:
+      lots:
+        description: "Étapes de plan.txt, un lot par machine"
+        default: '["ecran sonde images dxdiag scene", "ref2 visite fixe", "ref3 endurance retrait"]'
+permissions:
+  contents: read
+jobs:
+  seance:
+    # Même Windows que la machine louée.
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lot: ${{ fromJSON(inputs.lots) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: outils
+          path: scripts
+      - name: Le trajet traduit est celui de reference.sh, à l'octet près
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Set-Location scripts\outils
+          & 'C:\Program Files\Git\bin\bash.exe' -c 'sh reference.sh /usr/bin/true ref1 > /dev/null 2>&1; ls -l ref1/parcours.txt'
+          $attendu = (Get-FileHash ref1\parcours.txt).Hash
+          $o = [IO.File]::ReadAllText("$PWD\windows\outils.ps1")
+          [IO.File]::WriteAllText("$env:TEMP\outils.ps1", $o, (New-Object Text.UTF8Encoding $true))
+          . "$env:TEMP\outils.ps1"
+          [IO.File]::WriteAllText('C:\essai\parcours-traduit.txt', (Parcours-Reference 'ref1'), $sansBom)
+          $lu = (Get-FileHash C:\essai\parcours-traduit.txt).Hash
+          "$attendu`n$lu"
+          if ($lu -ne $attendu) { exit 1 }
+      - name: Séance
+        shell: powershell
+        env:
+          LOT: ${{ matrix.lot }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $w = "$PWD\scripts\outils\windows"
+          New-Item -ItemType Directory -Force C:\essai, C:\meta | Out-Null
+          Copy-Item "$w\outils.ps1" C:\meta\outils
+          # Seulement les étapes du lot, après la préparation.
+          $lot = @('prepare') + ($env:LOT -split ' ')
+          $garde = $false; $plan = foreach ($l in [IO.File]::ReadAllLines("$w\plan.txt")) { if ($l -match '^### (\S+)') { $garde = $lot -contains $Matches[1] }; if ($garde) { $l } }
+          [IO.File]::WriteAllText('C:\meta\plan', ($plan -join "`n"))
+          Set-Content C:\essai\repetition 'http://127.0.0.1:8765/', 'C:\essai\serie.txt'
+          Set-Content C:\essai\joueur.txt $env:USERNAME
+          query user
+          $s = Start-Process python -ArgumentList '-m http.server 8765 --bind 127.0.0.1 --directory C:\meta' -PassThru -WindowStyle Hidden
+          # Comme la vraie : le système lance l'agent.
+          $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File $w\agent.ps1"
+          Register-ScheduledTask -TaskName agent -Action $a -User SYSTEM -RunLevel Highest | Out-Null
+          Start-ScheduledTask agent
+          for ($i = 0; $i -lt 500; $i++) { Start-Sleep 3; if ((Get-ScheduledTask agent).State -ne 'Running') { break } }
+          Stop-Process $s
+          (Get-ScheduledTaskInfo agent).LastTaskResult
+      - name: Relève
+        if: always()
+        shell: bash
+        env:
+          PYTHONUTF8: 1
+        run: python scripts/outils/windows/releve.py releve --fichier 'C:\essai\serie.txt'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repetition-${{ strategy.job-index }}
+          path: releve
