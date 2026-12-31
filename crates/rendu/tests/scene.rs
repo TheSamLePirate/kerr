@@ -854,6 +854,12 @@ fn les_sauts_ne_ratent_aucun_nuage() {
         p.ecart.1 = Radians::depuis_degres(haut);
         p
     };
+    let basse = |lon, lat, distance, haut: f64, champ| {
+        let mut p = point("terre", "terre", (lon, lat), distance, champ);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(haut);
+        p
+    };
     let vues = [
         (
             "oblique, matin",
@@ -870,14 +876,34 @@ fn les_sauts_ne_ratent_aucun_nuage() {
             oblique(-20.0, 20.0, 62.0),
             date(2026, 12, 16, 18, 30),
         ),
+        // Dans les volumes proches, où la distance au bord se relit entre des cases.
+        (
+            "du sol, matin",
+            basse(30.0, -5.0, 6.379e6, 100.0, 65.0),
+            date(2026, 6, 21, 8, 0),
+        ),
+        (
+            "d'avion, soir",
+            basse(30.4, -4.6, 6.3835e6, 82.0, 60.0),
+            date(2026, 6, 21, 14, 0),
+        ),
     ];
     let mut fautes = Vec::new();
     let combien = if b.lent() { 1 } else { vues.len() };
-    for (nom, p, t) in vues.into_iter().take(combien) {
+    for (i, (nom, p, t)) in vues.into_iter().take(combien).enumerate() {
         let c = b.cliche(&p, t);
-        let vite = carres(&b.rendre(&c).0);
+        let vite = b.rendre(&c).0;
         b.moteur.effets.pas_nuages = b.dense();
-        let dense = carres(&b.rendre(&c).0);
+        let dense = b.rendre(&c).0;
+        // Une fissure ne fait qu'un ou deux points de large : elle se perd dans un carré.
+        let blanc = dense.iter().fold(0.0f32, |a, x| a.max(x[1]));
+        let perdus = vite
+            .iter()
+            .zip(&dense)
+            .filter(|(x, y)| (x[1] - y[1]).abs() > 0.25 * blanc)
+            .count();
+        let perdus = perdus as f64 / dense.len() as f64;
+        let (vite, dense) = (carres(&vite), carres(&dense));
         // Témoin fautif : si peu de pas que des nuages manquent.
         b.moteur.effets.pas_nuages = 5;
         let trop_peu = carres(&b.rendre(&c).0);
@@ -892,12 +918,19 @@ fn les_sauts_ne_ratent_aucun_nuage() {
         };
         let (ici, faux) = (ecart(&vite), ecart(&trop_peu));
         println!(
-            "{nom} : écart moyen {:.4}, pire carré {:.3} ; cinq pas {:.4} et {:.3}",
+            "{nom} : écart moyen {:.4}, pire carré {:.3}, points faux {perdus:.5} ; cinq pas {:.4} et {:.3}",
             ici.0, ici.1, faux.0, faux.1
         );
         // Vingt fois plus de pas, et vingt fois plus courts : la référence est bien plus fine que l'image.
-        if ici.0 > 0.015 || ici.1 > 0.12 || faux.0 < 2.0 * ici.0 {
-            fautes.push((nom, ici, faux));
+        // Le témoin à cinq pas ne change que la marche lointaine. De près, l'ancien mélange du vide sûr et de la distance au
+        // bord faussait de 0,0004 à 0,0007 des points.
+        let temoin = if i >= 3 {
+            perdus > 2.0e-4
+        } else {
+            faux.0 < 2.0 * ici.0
+        };
+        if ici.0 > 0.015 || ici.1 > 0.12 || temoin {
+            fautes.push((nom, ici, faux, perdus));
         }
     }
     assert!(fautes.is_empty(), "{fautes:?}");

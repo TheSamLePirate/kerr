@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Fissures dans les nuages proches
+
+- **Défaut.** Des traits sombres et nets coupaient les bords des cumulus, vus du sol et d'avion. Les volumes proches rangeaient dans un même nombre la distance au bord et le vide sûr, avec un saut de valeur entre les deux. Le mélange entre cases voisines en faisait un bond de plusieurs centaines de mètres, par-dessus la lisière.
+- **Correction.** Le vide sûr prend la place de l'extinction, en négatif, là où elle ne sert à rien. Mélangé, il ne peut que raccourcir. Coût dans le bruit de la mesure.
+- **Pourquoi l'essai ne le voyait pas.** `les_sauts_ne_ratent_aucun_nuage` regardait depuis 370 km, et sa référence faisait les mêmes sauts dans les volumes proches. Il a maintenant une vue du sol et une d'avion, une référence qui ne fait jamais plus de 30 m d'un coup, et compte les points faux un par un : une fissure se perd dans la moyenne d'un carré.
+- **Preuve.** Points faux, avant et après : du sol 0,040 % puis 0,001, d'avion 0,066 puis 0,008. L'ancien code échoue au nouvel essai.
+
 ## 2026-12-31 · J03 · Lune fine : couleur à 83 m, relief à 167 m
 
 - **Données.** Deux fois plus fines que les précédentes, tirées des sources à 100 m (LROC WAC) et 118 m (LOLA et Kaguya, 60 m aux pôles). Recette `contenu/fabrique/lune.py`, exécutée sur GitHub, publication `tuiles-lune`. Le catalogue `contenu/FINES.tsv` dit désormais dans quelle publication se trouve chaque archive.
