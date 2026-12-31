@@ -15,8 +15,8 @@ date=${5:-2026-10-02T08:30:00Z}
 astre=${6:-terre}
 # La vraie fenêtre d'un MacBook Pro 14 pouces : 3024x1890.
 taille=${7:-1920x1080}
-# Part du côté de l'image réellement calculée, de 0.5 à 1. Le reste est agrandi.
-definition=${8:-1}
+# Part du côté de l'image réellement calculée, de 0.5 à 1. Le reste est agrandi. Par défaut, celle du premier lancement.
+definition=${8:-0.66}
 if [ "$astre" = lune ]; then
   haut="Le relief et ses ombres se précisent. Aucun saut de lumière ni de forme."
   milieu="Les petits cratères apparaissent sans surgir."

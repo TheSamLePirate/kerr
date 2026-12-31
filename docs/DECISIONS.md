@@ -94,10 +94,16 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-037 · Le LiDAR national d'abord, le reste du monde en fond.** Demande de Sam, 31 décembre 2026 : « le but c'est d'arriver au lidar IGN france et autres zones couvertes (luxembourg, suisse, usa, ...) ». La Terre entière à 305 m n'est que le fond. Chaque lieu fin est une archive creuse posée par-dessus, faite depuis les réponses déjà reçues par le jeu web, puis complétée à la source. Massif du Mont-Blanc en premier, puis Toulon et Paris, le Luxembourg, la Suisse, les États-Unis.
 
-**D-038 · Le jeu démarre au niveau « équilibré ».** Choix technique du 31 décembre 2026, à confirmer par Sam. Les nuages y calculent un point sur seize par image au lieu d'un sur neuf, et les images suivantes comblent. Un quart du temps en moins en avion. Écart à l'image entière, en vol : 2,06 niveaux au lieu de 2,01 ; tête qui tourne vite : 1,82 au lieu de 1,58 ; à l'arrêt, plus rien après seize images. Le Mac mini a besoin de ce temps pour tenir 30 images par seconde. « Beau » et « maximum » restent à un cran dans les réglages, et un réglage déjà enregistré ne change pas.
+**D-038 · Le jeu démarre au niveau « équilibré ».** Choix technique du 31 décembre 2026, confirmé par Sam le même jour. Les nuages y calculent un point sur seize par image au lieu d'un sur neuf, et les images suivantes comblent. Un quart du temps en moins en avion. Écart à l'image entière, en vol : 2,06 niveaux au lieu de 2,01 ; tête qui tourne vite : 1,82 au lieu de 1,58 ; à l'arrêt, plus rien après seize images. Le Mac mini a besoin de ce temps pour tenir 30 images par seconde. « Beau » et « maximum » restent à un cran dans les réglages, et un réglage déjà enregistré ne change pas.
 
 - **Droits.** Relief LiDAR HD, RGE ALTI et BD ORTHO : Licence Ouverte 2.0, © IGN. Pour la BD ORTHO : [fiche du RGE](https://www.data.gouv.fr/datasets/referentiel-a-grande-echelle-rge) et [page de l'IGN sur la version à 50 cm](http://professionnels.ign.fr/bdortho-50cm), lues le 31 décembre 2026.
 - **Hauteurs.** Chaque pays garde sa référence verticale : quelques décimètres d'écart d'un pays à l'autre, non corrigés, et dits dans la recette.
+
+**D-039 · L'image se calcule à 66 % de définition.** Décision de Sam, 31 décembre 2026 : « ok 66% ». Au premier lancement seulement : un réglage enregistré ne change pas, et 100 % reste à portée de flèche. Textes et instruments gardent la définition de l'écran. Sur M1 Max en 3 024 × 1 890, la descente passe de 30-38 à 48-71 images par seconde à Chamonix, de 40-64 à 94-120 à Tycho ; sur Mac mini M1, de 30-48 à 59-60 à Chamonix. Prix : les plus petits cratères lointains, la texture des forêts et les arêtes lointaines s'adoucissent. Toute mesure dit désormais sa définition : une cadence à 66 % ne se compare pas à une cadence à 100 %.
+
+**D-040 · Publier le massif du Mont-Blanc.** Accord de Sam, 31 décembre 2026. Relief et couleur, 0,7 Go, dérivés de l'IGN sous Licence Ouverte 2.0, dans la publication `tuiles-mont-blanc`. Les autres lieux attendent un accord propre.
+
+**D-041 · Scène Terre et Lune validée, J03 clos avant J01 et J02.** Accord de Sam, 31 décembre 2026, en réponse à deux questions posées ensemble : valider la scène de D-033, et accepter de clore J03 alors que J01 et J02 sont encore ouverts, contre l'ordre du plan. J01 et J02 restent ouverts et dus : cet accord ne les valide pas.
 
 ## Ouvertes, à trancher par Sam
 

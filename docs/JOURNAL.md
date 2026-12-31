@@ -2,6 +2,16 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Clôture
+
+- **Validé par Sam**, avec trois choix : 66 % de définition au premier lancement (D-039), publication du Mont-Blanc (D-040), clôture de J03 avant J01 et J02 (D-041). Le niveau « équilibré » est confirmé (D-038).
+- **Relevé de référence**, `outils/reference.sh`, M1 Max, 1 920 × 1 080 à 66 %, écran à 120 Hz. Images par seconde : Terre entière 118,7 ; Terre proche 119,8 ; voyage 119,1 ; Lune rasante 119,9 ; Terre depuis la Lune 119,3. Cinq images manquées à 60 par seconde sur 11 105. Du geste à la fin de l'image, médiane 21 à 23 ms. Pris juste avant la retouche des nappes ci-dessous, dont le temps mesuré ne change pas.
+- **Autonomie**, `outils/autonomie.sh`, tout est vert : bibliothèques du système seulement, aucune fonction de réseau, aucun fichier du dépôt, cent changements de scène, reprise après perte du GPU, mémoire stable, rien après la fermeture.
+- **Archives du Mont-Blanc** : publiées, puis retéléchargées par `contenu/telecharger.sh` dans un dossier neuf, empreintes justes.
+- **Taches alignées dans les grandes nappes**, vues sur la scène de validation à 220 km : les creux du pavé descendaient d'un quart de l'épaisseur et se répétaient en rangées. Ils ne descendent presque plus, et le relief vient de deux grains, treize et dix-neuf kilomètres, qui ne se répètent ensemble que tous les 247. Même temps, même écart à la référence. Trois images de référence refaites. Aucun essai ne voit cette répétition : le détecteur de motifs reste à écrire avec l'outil d'analyse de J04.
+- **Un cran de cinq centièmes** pour les réglages dosés part de la valeur courante : 66 % ne sautait pas sur la grille.
+- **Reste ouvert** : à 100 % de définition, Chamonix est au ras du plancher de trente sur les deux Mac ; le liseré du couchant en pointillés ; le sol proche de la Terre (J05).
+
 ## 2026-12-31 · J03 · La Lune à côté de soi ne prend plus l'image
 
 - **Trouvé en cherchant une image isolée de 100 à 115 ms, Mac mini M1,** toujours la même dans le film d'un tour rapide. Ni une tuile, ni un tampon agrandi, ni le premier usage d'un programme. Quand une sphère coupe le plan de la caméra, son rectangle était l'image entière, même à 90° sur le côté : la Lune se calculait alors sur tout l'écran, pour rien.

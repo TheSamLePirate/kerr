@@ -148,6 +148,8 @@ const NEUTRE: usize = LIGNES.len() - 1;
 
 /// Niveau au premier lancement. D-038.
 const DEPART: usize = 1;
+/// Définition de l'image au premier lancement. Choix de Sam (D-039) : près de deux fois plus d'images, quelques petits cratères en moins.
+const DEFINITION: f32 = 0.66;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reglages {
@@ -158,7 +160,10 @@ pub struct Reglages {
 impl Default for Reglages {
     fn default() -> Self {
         Self {
-            effets: niveau(DEPART),
+            effets: Effets {
+                definition: DEFINITION,
+                ..niveau(DEPART)
+            },
             choisie: 0,
         }
     }
@@ -235,7 +240,7 @@ impl Reglages {
             }
             Genre::Dose(f, bas, haut) => {
                 let v = f(e);
-                *v = ((*v * 20.0).round() / 20.0 + if plus { 0.05 } else { -0.05 }).clamp(bas, haut);
+                *v = (((*v + if plus { 0.05 } else { -0.05 }) * 100.0).round() / 100.0).clamp(bas, haut);
             }
         }
     }
@@ -364,6 +369,9 @@ mod essais {
     fn niveaux_et_gouts() {
         let mut r = Reglages::default();
         assert_eq!(r.lignes()[0].1, "équilibré");
+        // Un réglage enregistré avant ce choix, ou à cent pour cent, reste celui du joueur.
+        assert_eq!(r.effets.definition, 0.66);
+        assert_eq!(Reglages::lire("definition 1\n").effets.definition, 1.0);
         assert!(r.poser("contraste", "1") && r.poser("etoiles", "non") && r.poser("niveau", "maximum"));
         assert!(r.effets.maille_nuages == 1 && !r.effets.etoiles && r.effets.contraste == 1.0);
         assert!(r.poser("nuages", "non"));
@@ -383,7 +391,7 @@ mod essais {
             Reglages::lire("nuages\nvolume abc\n\nair non\n").effets,
             Effets {
                 air: false,
-                ..niveau(DEPART)
+                ..Reglages::default().effets
             }
         );
     }
