@@ -76,11 +76,12 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-030 · Vidéo : un outil pour jouer et pour développer.** Demande de Sam, 31 décembre 2026. Contrat dans le plan, [08 · C06](../../analyse-refonte-kerr/plan-rust/08-creation.md), exigences V-01 à V-18. Avancé de J14 au début de J04, pour juger chaque passe du moteur en mouvement.
 
+**D-031 · Une séance Windows avec GPU chez Google.** Décision de Sam, 31 décembre 2026 : « ok pour le windows gpu google ». Une séance d'une heure, moins de 2 €, machine et disque détruits à la fin, `kerr-cloud` intacte. Elle donne un premier relevé Direct3D 12 matériel sans le remettre dans les critères de J03 (D-017). Une L4 n'est pas une carte de joueur : aucune configuration minimale n'en découle.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |
 |---|---|---|
-| Machine Windows avec GPU à la demande, 1 h, moins de 2 € ([étude](../../analyse-refonte-kerr/plan-rust/14-infrastructure.md)) | Direct3D 12 vérifié sur rendu logiciel seulement | Relevé D3D12 matériel, retiré par D-017 |
 | Crew : page web ou application native ? | Les deux possibles | Hôtes de J04 |
 | Taux d'images manquées toléré | À proposer après la première mesure | J03 |
 | Lignes particulières du registre et jalons | Lecture du plan | Clôture de J00 |

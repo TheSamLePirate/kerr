@@ -69,6 +69,9 @@ grep -E '^/' "$t/ouverts.txt" | grep -v -e '^/System/' -e '^/usr/' -e '^/dev/' -
 grep -q "^$depot" "$t/ouverts.txt" && dire 1 "un fichier du dépôt est ouvert" || dire 0 "aucun fichier du dépôt"
 ports=$(lsof -a -i -p $pid 2>/dev/null | wc -l | tr -d ' ')
 dire "$ports" "aucune connexion"
+# La mémoire se juge pendant les changements de scène, pas depuis le lancement.
+while kill -0 $pid 2>/dev/null && ! grep -q "Changements de scène répétés" "$t/sortie.txt"; do sleep 1; done
+sleep 5
 : >"$t/memoire.txt"
 while kill -0 $pid 2>/dev/null; do
   footprint -p $pid 2>/dev/null | sed -n 's/.*Footprint: \([0-9]*\) \([KMG]B\).*/\1 \2/p' >>"$t/memoire.txt" || true
@@ -83,8 +86,8 @@ grep -q " 0 tâches abandonnées" "$t/sortie.txt" && dire 0 "aucune tâche orphe
 
 # 3. Mémoire du processus, réserve de l'allocateur comprise : la seconde moitié ne dépasse pas la première.
 awk '{m = $1 * ($2 == "GB" ? 1024 : $2 == "KB" ? 1/1024 : 1); v[NR] = m}
-  END { h = int(NR / 2); for (i = 3; i <= h; i++) if (v[i] > a) a = v[i]; for (i = h + 1; i <= NR; i++) if (v[i] > b) b = v[i]
-    printf "  mémoire du processus : pic %d Mio dans la première moitié, %d dans la seconde, %d relevés\n", a, b, NR; exit !(NR > 8 && b <= a * 1.05) }' "$t/memoire.txt" \
+  END { h = int(NR / 2); for (i = 1; i <= h; i++) if (v[i] > a) a = v[i]; for (i = h + 1; i <= NR; i++) if (v[i] > b) b = v[i]
+    printf "  mémoire du processus pendant les changements : pic %d Mio dans la première moitié, %d dans la seconde, %d relevés [", a, b, NR; for (i = 1; i <= NR; i++) printf " %d", v[i]; print " ]"; exit !(NR > 8 && b <= a * 1.05) }' "$t/memoire.txt" \
   && dire 0 "mémoire stable" || dire 1 "mémoire croissante ou trop peu de relevés"
 
 # 4. Après la fermeture : plus aucun processus, rien d'écrit hors du dossier de sauvegarde.

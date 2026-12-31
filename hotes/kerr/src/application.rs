@@ -50,32 +50,34 @@ struct Gpu {
     plume: Plume,
     scene: Option<SceneGpu>,
     /// Image dessinée sans être montrée, quand un parcours tourne derrière une autre fenêtre.
-    coulisses: Option<wgpu::Texture>,
+    coulisses: Option<(wgpu::Texture, wgpu::TextureView)>,
 }
 
 impl Gpu {
     fn en_coulisses(&mut self) -> wgpu::TextureView {
         let (width, height) = self.surface.taille();
-        let t = match self.coulisses.take() {
-            Some(t) if (t.width(), t.height()) == (width, height) => t,
-            _ => self.p.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("coulisses"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.surface.format(),
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            }),
-        };
+        if let Some((t, vue)) = &self.coulisses
+            && (t.width(), t.height()) == (width, height)
+        {
+            return vue.clone();
+        }
+        let t = self.p.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("coulisses"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.surface.format(),
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
         let vue = t.create_view(&wgpu::TextureViewDescriptor::default());
-        self.coulisses = Some(t);
+        self.coulisses = Some((t, vue.clone()));
         vue
     }
 }
@@ -288,6 +290,10 @@ impl Application {
             scene: None,
             coulisses: None,
         });
+        // Dès le départ d'un test : la fenêtre passerait derrière une autre au milieu d'un compte d'objets.
+        if let (Some(g), false) = (&mut self.gpu, self.options.parcours.est_vide()) {
+            g.en_coulisses();
+        }
         self.charger();
         Ok(())
     }

@@ -1,0 +1,39 @@
+# Paquet Windows complet, tuiles fines comprises, pour un essai sur un vrai GPU. À la main seulement.
+# Publié en préversion `essai-windows` : la machine d'essai le télécharge sans jeton ni compilateur.
+name: Paquet Windows
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency:
+  group: paquet-windows
+
+jobs:
+  paquet:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh contenu/telecharger.sh
+      - run: cargo build --release --locked -p kerr -p kerr-sonde -p kerr-capture
+      - run: cargo run -q --locked -p kerr-controle -- paquet terre-lune,lune-seule target/release/kerr.exe ../essai/paquet
+      - name: Outils d'essai à côté du paquet
+        run: |
+          cp target/release/kerr-sonde.exe target/release/kerr-capture.exe ../essai/
+          # L'essai des huit images cherche ses références sous le chemin de compilation, écrit dans chemin.txt.
+          cargo test --release --locked -p kerr-rendu --test scene --no-run --message-format=json > construit.json
+          cp "$(jq -r 'select(.target.name? == "scene" and .executable != null) | .executable' construit.json | tail -1)" ../essai/essai-scene.exe
+          mkdir -p ../essai/references && cp crates/rendu/tests/references/*.png ../essai/references/
+          cygpath -w "$PWD/crates/rendu/tests/references" > ../essai/chemin.txt
+          echo "$GITHUB_SHA" > ../essai/revision.txt
+          cd .. && 7z a -tzip -mx=1 kerr-windows-essai.zip ./essai/* && sha256sum kerr-windows-essai.zip | tee kerr-windows-essai.zip.sha256
+      - name: Publier la préversion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete essai-windows --yes --cleanup-tag || true
+          gh release create essai-windows --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Essai Windows" --notes "Paquet d'essai sur GPU, révision $GITHUB_SHA. Pas une version de jeu." \
+            ../kerr-windows-essai.zip ../kerr-windows-essai.zip.sha256
