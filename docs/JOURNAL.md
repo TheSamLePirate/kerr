@@ -40,6 +40,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 ## 2026-12-31 · J03 · Filets verticaux du cirrus : une cause écartée
 
 - Je croyais qu'ils venaient du bruit qui décale la lecture de la carte. Lissé à 0,5 puis à 1,2 km, le filet reste au même endroit. Rien n'est changé. Il faut chercher dans les colonnes mesurées (sommet, base, part de glace), avec le vent.
+- Vu ensuite, en retirant les termes un par un : le filet suit le sommet et la base mesurés, qui changent brusquement de place en place alors que chaque colonne monte tout droit. Remède prévu avec le vent : lire la carte plus loin à mesure qu'on monte, et élargir d'autant les bornes de saut.
 
 ## 2026-12-31 · J03 · Nuages : éclairer ensemble
 
