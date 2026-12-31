@@ -109,7 +109,9 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-043 · La vitesse de la caméra suit la hauteur, et les touches se lisent par leur place.** Demande de Sam, 31 décembre 2026 : « qsdz + fleches + souris + shif (plus vite) ». Déplacement sur ZQSD, E et A pour monter et descendre, regard aux flèches et à la souris, Maj quatre fois plus vite. Conséquence : la date passe sur T et la sauvegarde sur Cmd S. Le reste, réglage de l'allure compris, est mon choix et se change après essai.
 
-**D-044 · Un air clair mais réel, et une image qui s'accommode comme l'œil.** Demande de Sam, 31 décembre 2026 : « Hyper realist lighting, god ray, atmosphere, shadow, AAA+ ». Choix techniques en conséquence : aérosols quinze fois plus épais que dans le modèle de référence, à 0,08 d'épaisseur optique ; exposition locale à 80 % au premier lancement. Les deux changent l'aspect de toute vue près du sol. À confirmer par Sam après essai ; l'exposition locale se règle, la brume est dans la scène.
+**D-044 · Un air clair mais réel, et une image qui s'accommode comme l'œil.** Demande de Sam, 31 décembre 2026 : « Hyper realist lighting, god ray, atmosphere, shadow, AAA+ ». Choix techniques en conséquence : aérosols quinze fois plus épais que dans le modèle de référence, à 0,08 d'épaisseur optique ; exposition locale à 80 % au premier lancement. Les deux changent l'aspect de toute vue près du sol. Confirmé par Sam après essai de `kerr-essai-3`, le 31 décembre au soir : les rayons lui plaisent, sans correction demandée.
+
+**D-045 · Couleurs du Mont-Blanc et de Toulon : l'IGN en France, l'ESA ailleurs.** Accord de Sam, 31 décembre 2026, transmis par la coordination. Il accepte le téléchargement des images Sentinel-2 de l'ESA, 3,3 Go au plus, et la publication des nouvelles couleurs de ces deux lieux une fois refaites et vérifiées. Sans swisstopo ni photo large de l'IGN hors de France, dont l'origine n'est pas connue. L'archive du Mont-Blanc en ligne reste en place jusqu'à son remplacement, crédits corrigés. Complète D-040 ; tout autre lieu attend encore un accord propre.
 
 ## Ouvertes, à trancher par Sam
 

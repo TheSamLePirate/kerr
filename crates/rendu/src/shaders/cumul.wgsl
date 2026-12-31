@@ -7,7 +7,8 @@ struct Reprise {
     // Chemin de la caméra depuis l'image d'avant, espace unité. Calculé en double précision : la différence de deux places
     // sur la planète perdrait ici un tiers de point d'image. w : images déjà réunies.
     o: vec4f,
-    // Point de référence de l'image d'avant. z : plus petite part d'un nouveau point, vue arrêtée.
+    // Point de référence de l'image d'avant. z : plus petite part d'un nouveau point, vue arrêtée. w : à quel point les volumes proches et
+    // le calcul lointain se partagent l'image, de zéro à un.
     reference: vec4f,
 };
 @group(2) @binding(0) var volume_demi: texture_2d<f32>;
@@ -49,6 +50,11 @@ fn accord(ici: f32, voisin: f32) -> f32 {
     return select(1.0e-5, 1.0, max(ici, voisin) < 1.3 * min(ici, voisin));
 }
 
+// Resserrement du noyau quand l'histoire est neuve.
+const LARGEUR_JEUNE = 0.25;
+const DEBUT = 2.0;
+const FIN = 8.0;
+
 @fragment
 fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let t = vec2i(textureDimensions(volume_demi));
@@ -67,19 +73,25 @@ fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
     // Largeur du noyau en points de l'image finale. Plus large il floute, plus étroit il laisse le grain : 1,5 donne le plus
     // petit écart au calcul complet, à un point sur quatre comme à un sur neuf.
     let serre = select(1.5, 3.0, image.demi.z < 1.5) * image.demi.z * image.demi.z;
+    // Entre les volumes proches et le calcul lointain, chaque point tire au sort celui qu'il montre. Après une coupe, il n'a que quelques
+    // tirages : une trame se voyait deux secondes. D'abord, la moyenne des neuf points calculés alentour ; le détail vient quand
+    // l'histoire suffit. Ailleurs, rien à lisser : les nuages y perdraient leur netteté.
+    let tours = floor(reprise.o.w / (image.demi.z * image.demi.z));
+    let jeune = reprise.reference.w * (1.0 - smoothstep(DEBUT, FIN, tours));
+    let large = serre * mix(1.0, LARGEUR_JEUNE, jeune);
     for (var i = 0; i < 9; i++) {
         let k = ici + vec2i(i % 3 - 1, i / 3 - 1);
         let c = clamp(k, vec2i(0), t - 1);
         let v = textureLoad(volume_demi, c, 0);
         let e = vec2f(k) + 0.5 - q;
         let a = accord(devant, sol_en((vec2f(c) + 0.5) * image.demi.z + image.demi.xy));
-        let w = exp(-serre * dot(e, e)) * a;
+        let w = exp(-large * dot(e, e)) * a;
         somme += v * w;
         poids += w;
         m1 += v * a;
         m2 += v * v * a;
         comptes += a;
-        plus_pres = max(plus_pres, w);
+        plus_pres = max(plus_pres, exp(-serre * dot(e, e)) * a);
         let d = textureLoad(profondeur, c, 0).a;
         if d > 0.0 {
             proche = min(proche, d);
@@ -112,9 +124,8 @@ fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let exces = abs(passe) / marge;
     let vieux = moyenne + passe / max(max(max(exces.r, exces.g), max(exces.b, exces.a)), 1.0);
     // Seul un point calculé ici même corrige vraiment l'histoire. Un voisin ne ferait que l'adoucir.
-    // Au premier tour, il la remplace.
-    let tours = floor(reprise.o.w / (image.demi.z * image.demi.z));
-    let part = max(1.0 / (tours + 1.0), mix(reprise.reference.z, 0.14, vif)) * plus_pres;
+    // Une histoire courte n'est qu'une moyenne : chaque image y entre à part égale.
+    let part = mix(max(1.0 / (max(tours - DEBUT * reprise.reference.w, 0.0) + 1.0), mix(reprise.reference.z, 0.14, vif)) * plus_pres, 1.0 / (reprise.o.w + 1.0), jeune);
     let o = mix(vieux, neuf, part);
     return vec4f(max(o.rgb, vec3f(0.0)), clamp(o.a, 0.0, 1.0));
 }

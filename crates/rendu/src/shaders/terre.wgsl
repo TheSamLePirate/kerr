@@ -186,6 +186,19 @@ fn lire_cube(t: texture_cube<f32>, n: vec3f, p: Prises) -> vec3f {
     return somme / f32(p.nombre);
 }
 
+// Part des lumières de la nuit allumées, selon le sinus de la hauteur du Soleil.
+fn soir(hauteur_soleil: f32) -> f32 {
+    return 1.0 - smoothstep(-0.10, 0.05, hauteur_soleil);
+}
+// Sodium en périphérie, diodes plus blanches dans les centres denses. Éteintes le jour.
+fn lumiere_des_villes(code: f32, hauteur_soleil: f32) -> vec3f {
+    if !effet(VILLES) {
+        return vec3f(0.0);
+    }
+    let villes = select(pow((code + 0.055) / 1.055, 2.4), code / 12.92, code <= 0.04045);
+    return mix(vec3f(1.55, 0.88, 0.32), vec3f(1.2, 0.97, 0.72), sqrt(villes)) * (villes * soir(hauteur_soleil) * corps.a.z);
+}
+
 struct Couverture {
     // Part du point d'image occupée par le sol.
     sol: f32,

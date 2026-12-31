@@ -40,3 +40,5 @@ KR-21	crates/jeu/tests/partie.rs::tenir_avant_mene_a_la_lune_et_s_y_arrete	Orbit
 KR-22	crates/vue/tests/elan.rs::avancer_vers_un_corps_suivi_du_regard	Arrivée à l'aplomb de la Lune. Défaut : 0,63 radian en une image. Corrigé : moins de 0,05
 KR-23	crates/rendu/tests/scene.rs::des_nuages_epars_laissent_des_rayons	Nuages épars, Soleil du soir : lumière gardée par la moitié de l'image: 0,98. Défaut : 0,83
 KR-24	crates/rendu/src/moteur.rs::un_point_arrete_ne_retire_pas_les_memes_valeurs	Soixante-quatre tirages différents par point, contre quatre. L'image arrêtée elle-même a été regardée, pas mesurée
+KR-20	crates/rendu/tests/scene.rs::un_nuage_epais_cache_le_dessin_du_sol	Toulon à 25 km, sol clair puis noir : part de la différence encore visible, valeur médiane. Défaut : 0,63. Corrigé : 0,0001
+KR-26	crates/rendu/tests/scene.rs::les_nuages_naissent_sans_trame	Première image après une coupe contre la même vue posée. Défaut : 8,3 % de la clarté moyenne d'un point au suivant. Corrigé : 2,6 %
