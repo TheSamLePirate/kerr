@@ -21,7 +21,7 @@
 //!
 //! Suite : parcours=<fichier>. La sortie est alors un dossier : la vraie partie joue ce trajet à pas exact, et chaque image est gardée avec
 //! ses canaux, pour `kerr-examen`. `suite.rs`. Clés : taille, finesse, adaptateur, contenu, cadence=60 ou 24000/1001, de et a en secondes
-//! du trajet, canaux=non, vues=non, tuiles=jeu (en retard, comme dans le jeu), un réglage de l'image par sa clé (definition=1), et
+//! du trajet, une-sur=<n> (une image gardée sur n), canaux=non, vues=non, tuiles=jeu (en retard, comme dans le jeu), un réglage de l'image par sa clé (definition=1), et
 //! defaut=scintillement:<image>:<part>, saut:<image> ou partie:<image>, mis exprès.
 //!
 //! Film : film=<images> et fin-longitude, fin-latitude, fin-distance, fin-haut, fin-droite, fin-cap, fin-champ. La sortie est alors une

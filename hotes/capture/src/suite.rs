@@ -173,6 +173,9 @@ impl Deroule<'_> {
                     // La première image n'a pas de durée : ce qui la précède est perdu.
                     let ecoule = if self.rang == 0 { Duree::ZERO } else { p.ecoule };
                     self.t = self.t + ecoule;
+                    if self.depasse() {
+                        return Ok(None);
+                    }
                     Some(Suivante {
                         cliche: p
                             .cliche(&self.partie)
@@ -184,11 +187,19 @@ impl Deroule<'_> {
             },
         };
         self.rang += 1;
-        Ok(s.filter(|_| self.t.en_secondes() <= self.fin + 1e-9))
+        Ok(s)
+    }
+
+    fn depasse(&self) -> bool {
+        self.t.en_secondes() > self.fin + 1e-9
     }
 
     fn jouer(&mut self, p: &Parcours) -> Result<Option<Suivante>, String> {
         self.t = Duree::flicks(self.pas.en_flicks() * self.rang as i128);
+        // Avant de jouer : la partie finit à la dernière image filmée, pas une plus loin.
+        if self.depasse() {
+            return Ok(None);
+        }
         let t = self.t.en_secondes();
         while let Some((_, etape)) = p.etapes.get(self.etape).filter(|e| e.0 <= t + 1e-9) {
             self.etape += 1;
@@ -280,6 +291,11 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
         secondes(cles.remove("de"), 0.0)?,
         secondes(cles.remove("a"), duree)?,
     );
+    // Le jeu avance d'autant entre deux images gardées : un accéléré, ou une longue vérification qui ne ralentit pas le rendu.
+    let une_sur: u32 = cles.remove("une-sur").unwrap_or("1").parse()?;
+    if une_sur == 0 {
+        return Err("une-sur=1 ou plus attendu".into());
+    }
     let defaut = match cles.remove("defaut") {
         None => Defaut::Aucun,
         Some(d) => Defaut::lire(d).ok_or("defaut=scintillement:120:0.01, saut:120 ou partie:120 attendu")?,
@@ -338,6 +354,7 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
     fiche.poser("cadence", cadence);
     fiche.poser("de", de);
     fiche.poser("a", a);
+    fiche.poser("une-sur", une_sur);
     fiche.poser("finesse", format!("{finesse:?}").to_lowercase());
     fiche.poser("tuiles", if comme_le_jeu { "jeu" } else { "attendues" });
     fiche.poser("archives", tables.len());
@@ -427,7 +444,7 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
             moteur.effets = deroule.reglages.effets;
             let t = deroule.t.en_secondes();
             let dt = Duration::from_secs_f64(ecoule.en_secondes().max(0.0));
-            let filme = t + 1e-9 >= de;
+            let filme = t + 1e-9 >= de && rang.is_multiple_of(une_sur);
             let calculee = moteur.effets.taille(taille);
             let (prive, brusque) = match defaut {
                 Defaut::Saut(n) => (
