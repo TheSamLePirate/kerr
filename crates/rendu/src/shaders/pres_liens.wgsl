@@ -27,6 +27,16 @@ fn place_pres(b: Proche, p: vec3f) -> vec4f {
     let bord = 1.0 - smoothstep(0.82, 0.97, max(abs(t.x), abs(t.y)));
     return vec4f(t * 0.5 + 0.5, v, select(0.0, bord * b.etat.x, z > 0.5));
 }
+// Plus basse base des volumes prêts [m]. Le petit peut manquer, sans nuage tout près, quand les grands en portent.
+fn bas_pres() -> f32 {
+    var bas = 1.0e6;
+    for (var i = 0; i < 3; i++) {
+        if proches[i].etat.x > 0.0 {
+            bas = min(bas, proches[i].nord.w);
+        }
+    }
+    return bas;
+}
 fn part_pres(p: vec3f) -> f32 {
     if !PROCHES {
         return 0.0;
@@ -70,11 +80,20 @@ struct Relue {
 };
 // Lumière venue de `u`. `niveau` : flou voulu, compté en cases du volume le plus fin.
 fn relire_pres(p: vec3f, u: vec3f, niveau: f32) -> Relue {
+    return relire_vers(p, u, niveau, 0.0);
+}
+// La même depuis le dessous des volumes : l'air clair n'y est pas rangé, et chacun a sa propre base. `mu` : hauteur de la
+// source, le trajet la suit jusqu'à la base de chaque volume. Zéro : le point est déjà à sa place.
+fn relire_vers(p: vec3f, u: vec3f, niveau: f32, mu: f32) -> Relue {
     const LIBRE = vec4f(1.0, 1.0, 0.0, 1.0);
     var r = Relue(vec4f(0.0), 0.0);
     // Chaque volume complète le bord fondu du précédent.
     for (var i = 0; i < 3 && r.part < 1.0; i++) {
-        let v = place_pres(proches[i], p);
+        var q = p;
+        if mu > 0.0 {
+            q += u * (max(proches[i].nord.w * corps.a.x - (length(p) - 1.0), 0.0) / mu);
+        }
+        let v = place_pres(proches[i], q);
         if v.w <= 0.0 || dot(u, proches[i].source.xyz) < 0.9999 {
             continue;
         }

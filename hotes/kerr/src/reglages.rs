@@ -47,11 +47,16 @@ enum Genre {
     Dose(fn(&mut Effets) -> &mut f32, f32, f32),
 }
 
-const LIGNES: [Ligne; 17] = [
+const LIGNES: [Ligne; 19] = [
     Ligne {
         cle: "niveau",
         nom: "Niveau",
         genre: Genre::Niveau,
+    },
+    Ligne {
+        cle: "definition",
+        nom: "Définition de l'image",
+        genre: Genre::Dose(|e| &mut e.definition, 0.5, 1.0),
     },
     Ligne {
         cle: "etoiles",
@@ -77,6 +82,11 @@ const LIGNES: [Ligne; 17] = [
         cle: "ombres-nuages",
         nom: "Ombres des nuages",
         genre: Genre::Oui(|e| &mut e.ombres_nuages),
+    },
+    Ligne {
+        cle: "ombres-air",
+        nom: "Ombres des nuages dans l'air",
+        genre: Genre::Oui(|e| &mut e.ombres_air),
     },
     Ligne {
         cle: "relief",
@@ -136,10 +146,22 @@ const LIGNES: [Ligne; 17] = [
 ];
 const NEUTRE: usize = LIGNES.len() - 1;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Niveau au premier lancement. D-038.
+const DEPART: usize = 1;
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Reglages {
     pub effets: Effets,
     pub choisie: usize,
+}
+
+impl Default for Reglages {
+    fn default() -> Self {
+        Self {
+            effets: niveau(DEPART),
+            choisie: 0,
+        }
+    }
 }
 
 impl Reglages {
@@ -166,7 +188,7 @@ impl Reglages {
             .collect()
     }
 
-    /// Niveau dont on ne s'est pas écarté. Étoiles, contraste et couleur sont affaire de goût : ils ne comptent pas.
+    /// Niveau dont on ne s'est pas écarté. Étoiles, contraste et couleur sont affaire de goût, la définition d'écran : ils ne comptent pas.
     fn niveau(&self) -> Option<usize> {
         (0..NIVEAUX.len()).find(|&i| {
             let n = niveau(i);
@@ -174,6 +196,7 @@ impl Reglages {
                 etoiles: n.etoiles,
                 contraste: n.contraste,
                 couleur: n.couleur,
+                definition: n.definition,
                 ..self.effets
             } == n
         })
@@ -196,7 +219,7 @@ impl Reglages {
         match LIGNES[self.choisie].genre {
             _ if self.choisie == NEUTRE => developper(e, !neutre(e)),
             Genre::Niveau => {
-                let n = self.niveau().map_or(2, |n| cran(n, NIVEAUX.len()));
+                let n = self.niveau().map_or(DEPART, |n| cran(n, NIVEAUX.len()));
                 self.prendre(n);
             }
             Genre::Oui(f) => *f(e) ^= true,
@@ -222,6 +245,7 @@ impl Reglages {
             etoiles: self.effets.etoiles,
             contraste: self.effets.contraste,
             couleur: self.effets.couleur,
+            definition: self.effets.definition,
             ..niveau(n)
         };
     }
@@ -318,9 +342,14 @@ mod essais {
                 ..Reglages::default()
             };
             let avant = r.lignes()[i].1.clone();
+            // Une valeur déjà au plus bas part dans l'autre sens.
             r.changer(false);
+            let au_bout = r.lignes()[i].1 == avant;
+            if au_bout {
+                r.changer(true);
+            }
             assert_ne!(r.lignes()[i].1, avant, "{}", l.nom);
-            r.changer(true);
+            r.changer(!au_bout);
             assert_eq!(r.lignes()[i].1, avant, "{}", l.nom);
             // Au bout de sa course, une valeur reste dans ses bornes et se relit.
             for _ in 0..40 {
@@ -334,7 +363,7 @@ mod essais {
     #[test]
     fn niveaux_et_gouts() {
         let mut r = Reglages::default();
-        assert_eq!(r.lignes()[0].1, "beau");
+        assert_eq!(r.lignes()[0].1, "équilibré");
         assert!(r.poser("contraste", "1") && r.poser("etoiles", "non") && r.poser("niveau", "maximum"));
         assert!(r.effets.maille_nuages == 1 && !r.effets.etoiles && r.effets.contraste == 1.0);
         assert!(r.poser("nuages", "non"));
@@ -354,7 +383,7 @@ mod essais {
             Reglages::lire("nuages\nvolume abc\n\nair non\n").effets,
             Effets {
                 air: false,
-                ..Effets::default()
+                ..niveau(DEPART)
             }
         );
     }

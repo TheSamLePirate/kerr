@@ -24,6 +24,12 @@ fn milieu(air: Air, h: f32) -> Milieu {
     return Milieu(m, a * air.aerosols.x, m + a * air.aerosols.y + o);
 }
 
+// Part de sa lumière qu'une tranche d'épaisseur optique `x` laisse sortir, en moyenne : (1 − exp(−x)) / x. Vers le sommet de l'air, `x` vaut
+// un dix-millionième et la soustraction n'avance plus que par marches de dix pour cent.
+fn part_sortie(x: vec3f) -> vec3f {
+    return select((1.0 - exp(-x)) / max(x, vec3f(1e-3)), 1.0 - x * (0.5 - x / 6.0), x < vec3f(0.01));
+}
+
 // Tables indexées par l'altitude h et le cosinus µ avec la verticale. Correspondance de Bruneton : fine vers l'horizon.
 fn place_transmission(air: Air, r: f32, mu: f32) -> vec2f {
     let H = sqrt(air.bornes.x * air.bornes.x - 1.0);

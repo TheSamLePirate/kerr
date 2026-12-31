@@ -22,6 +22,7 @@ use kerr_rendu::cartes::{Finesse, Pret, taches};
 use kerr_rendu::moteur::{Archives, Demande, Effets, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, Peripherique};
 use kerr_rendu::photometrie;
+use kerr_rendu::programmes::a_la_suite;
 use kerr_vue::cliche::Cliche;
 use kerr_vue::point::Point;
 
@@ -35,6 +36,8 @@ struct Banc {
     systeme: Systeme,
     prets: BTreeMap<String, Arc<Pret>>,
     image: wgpu::Texture,
+    /// La même, seize fois plus petite : un calcul de référence y tient aussi en rendu logiciel.
+    vignette: wgpu::Texture,
 }
 
 const TAILLE: (u32, u32) = (480, 270);
@@ -72,27 +75,30 @@ fn banc() -> MutexGuard<'static, Banc> {
             .unwrap();
         println!("{}", p.fiche());
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut moteur = Moteur::new(&p, format).unwrap();
+        let mut moteur = Moteur::new(&p, format, &a_la_suite).unwrap();
         moteur.effets = effets_de_mesure();
         let gpu = moteur
             .atelier()
             .charger(&p, &scene, &|f| prets.get(f).cloned(), &Archives::default())
             .unwrap();
-        let image = p.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: TAILLE.0,
-                height: TAILLE.1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let cible = |division: u32| {
+            p.device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: TAILLE.0 / division,
+                    height: TAILLE.1 / division,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let (image, vignette) = (cible(1), cible(4));
         Mutex::new(Banc {
             p,
             moteur,
@@ -101,21 +107,24 @@ fn banc() -> MutexGuard<'static, Banc> {
             systeme,
             prets,
             image,
+            vignette,
         })
     });
-    // Un essai qui échoue laisse son décor et ses réglages : sans ce retour au départ, tous les suivants échouaient avec lui.
-    BANC.lock().unwrap_or_else(|e| {
+    // Un essai qui échoue laisse son décor : sans ce retour au départ, tous les suivants échouaient avec lui.
+    let mut verrou = BANC.lock().unwrap_or_else(|e| {
         BANC.clear_poison();
         let mut verrou = e.into_inner();
         let b = &mut *verrou;
-        b.moteur.effets = effets_de_mesure();
         b.gpu = b
             .moteur
             .atelier()
             .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &Archives::default())
             .unwrap();
         verrou
-    })
+    });
+    // Et tout essai peut oublier de rendre ses réglages.
+    verrou.moteur.effets = effets_de_mesure();
+    verrou
 }
 
 /// La lumière se mesure sans ce qui n'appartient qu'au goût.
@@ -143,15 +152,45 @@ fn point(ancre: &str, cible: &str, (longitude, latitude): (f64, f64), distance: 
         distance: Metres(distance),
         champ: Radians::depuis_degres(champ),
         ecart: (Radians(0.0), Radians(0.0)),
+        cap: Radians(0.0),
         correction: 0.0,
     }
 }
 
 impl Banc {
     /// Rendu logiciel de la CI : il calcule la même image, des centaines de fois plus lentement. Les longs parcours y gardent
-    /// leurs seuils et perdent des étapes.
+    /// leurs seuils et perdent des étapes. `KERR_LENT=1` rejoue ces parcours courts sur une vraie carte.
     fn lent(&self) -> bool {
-        self.p.fiche().logiciel
+        self.p.fiche().logiciel || std::env::var_os("KERR_LENT").is_some()
+    }
+
+    /// Charge les cartes de nuages en pleine finesse, et rend la scène d'avant.
+    fn nuages_fins(&mut self) -> SceneGpu {
+        self.nuages_fins_et(&Archives::default())
+    }
+
+    fn nuages_fins_et(&mut self, archives: &Archives) -> SceneGpu {
+        let mut prets = self.prets.clone();
+        let taches: Vec<_> = taches(&self.scene)
+            .into_iter()
+            .filter(|t| t.fichier.contains("nuages/"))
+            .collect();
+        assert_eq!(taches.len(), 12);
+        std::thread::scope(|s| {
+            let fils: Vec<_> = taches
+                .iter()
+                .map(|t| s.spawn(|| t.preparer(&lire(&t.fichier).unwrap(), Finesse::Haute).unwrap()))
+                .collect();
+            for (t, f) in taches.iter().zip(fils) {
+                prets.insert(t.fichier.clone(), Arc::new(f.join().unwrap()));
+            }
+        });
+        let fine = self
+            .moteur
+            .atelier()
+            .charger(&self.p, &self.scene, &|f| prets.get(f).cloned(), archives)
+            .unwrap();
+        std::mem::replace(&mut self.gpu, fine)
     }
 
     /// Pas d'un volume calculé de référence. Quatre cents bloquent un rendu logiciel au point d'expirer.
@@ -171,16 +210,21 @@ impl Banc {
 
     /// Image suivante d'un mouvement, ou première après une coupe.
     fn suivre(&mut self, cliche: &Cliche, coupe: bool) -> (Vec<[f32; 3]>, Vec<u8>) {
+        let image = self.image.clone();
+        self.dessiner(cliche, coupe, &image)
+    }
+
+    fn dessiner(&mut self, cliche: &Cliche, coupe: bool, image: &wgpu::Texture) -> (Vec<[f32; 3]>, Vec<u8>) {
         let demande = Demande {
             cliche,
-            vers: &self.image.create_view(&wgpu::TextureViewDescriptor::default()),
-            taille: TAILLE,
+            vers: &image.create_view(&wgpu::TextureViewDescriptor::default()),
+            taille: (image.width(), image.height()),
             dt: Duration::ZERO,
             coupe,
         };
         self.moteur.dessiner(&self.p, &mut self.gpu, &demande).unwrap();
         let l = self.moteur.luminances(&self.p).unwrap();
-        (l, self.p.lire_image(&self.image).unwrap())
+        (l, self.p.lire_image(image).unwrap())
     }
 
     /// Place d'un corps vu par la caméra, vers le Soleil et vers elle, en vecteurs inertiels.
@@ -519,8 +563,8 @@ fn un_corps_lointain_garde_son_flux() {
                 };
                 let reduit = e * v.vers.scalaire(v.vers) / loi;
                 let r = *reference.get_or_insert(reduit);
-                // Le disque montre la face du moment, le point la moyenne d'un jour : jusqu'à 18 % de moins pour la Terre,
-                // voir l'essai de l'éclat moyen. Entre points, l'écart reste petit.
+                // Le disque montre la face du moment, le point la moyenne d'un jour : jusqu'à 18 % de moins pour la Terre
+                // selon l'essai de l'éclat moyen, soit 1,22, plus 5 % de marge. Entre points, l'écart reste petit.
                 let large = if i == 0 { 1.28 } else { 1.13 };
                 if !(0.87..large).contains(&(reduit / r)) {
                     fautes.push(format!(
@@ -565,6 +609,83 @@ fn lune_eclipsee_rouge() {
     assert!(rouge[0] > 3.0 * rouge[2], "{rouge:?}");
 }
 
+/// La même en temps accéléré : l'ombre avance vite, et le sol lissé dans le temps ne doit pas garder la lumière d'avant. À soixante fois et
+/// plus par image, la Lune restait grise au milieu de la totalité.
+#[test]
+fn une_eclipse_en_accelere_s_assombrit() {
+    let mut b = banc();
+    let mut p = point("lune", "lune", (0.0, 0.0), 2.0e7, 14.0);
+    p.solidaire = true;
+    let milieu = date(2028, 12, 31, 16, 52);
+    // En rendu logiciel, le pas le plus long suffit : c'est là que l'ancien défaut était le plus fort.
+    let tous: &[i64] = if b.lent() { &[360] } else { &[10, 60, 360] };
+    for &pas in tous {
+        // Quarante images jusqu'au milieu de la totalité, dont le bord de l'ombre pour les plus rapides.
+        let images = 40.max(7200 / pas);
+        for i in 0..=images {
+            let t = milieu + kerr_mesures::temps::Duree::secondes((i - images) * pas);
+            let c = b.cliche(&p, t);
+            b.suivre(&c, i == 0);
+        }
+        let suivie = eclairement(&b.moteur.luminances(&b.p).unwrap(), 14.0);
+        let c = b.cliche(&p, milieu);
+        let seule = eclairement(&b.rendre(&c).0, 14.0);
+        let rapport = [0, 1, 2].map(|k| suivie[k] / seule[k]);
+        println!("{pas} s par image : suivie sur seule {rapport:.3?}");
+        assert!(
+            rapport.iter().all(|r| (0.9..1.15).contains(r)),
+            "{pas} s par image : {rapport:?}"
+        );
+    }
+}
+
+/// La même éclipse vue de la Terre : le clair de Lune s'éteint sur le sol et les nuages, et ce qu'il en reste est rouge.
+#[test]
+fn le_clair_de_lune_s_eteint_dans_l_eclipse() {
+    let mut b = banc();
+    let mut nuit = |heure, minute, nuages| {
+        // Océan Indien, loin de toute ville.
+        let mut p = point("terre", "terre", (90.0, -15.0), 7.0e6, 40.0);
+        p.solidaire = true;
+        let c = b.cliche(&p, date(2028, 12, 31, heure, minute));
+        let depart = b.moteur.effets;
+        b.moteur.effets.nuages = nuages;
+        let l = b.rendre(&c).0;
+        b.moteur.effets = depart;
+        [0, 1, 2].map(|i| l.iter().map(|x| f64::from(x[i])).sum::<f64>() / l.len() as f64)
+    };
+    for nuages in [true, false] {
+        // Trois heures avant le milieu, la Lune est encore pleine et déjà haute.
+        let (avant, rouge) = (nuit(13, 30, nuages), nuit(16, 52, nuages));
+        println!("nuages {nuages} : clair de Lune {avant:?}, éclipsée {rouge:?} cd/m²");
+        let part = [0, 1, 2].map(|i| rouge[i] / avant[i]);
+        assert!(
+            part[1] < 1e-3 && part[1] > 1e-8 && part[0] > 3.0 * part[2],
+            "{part:?}"
+        );
+    }
+}
+
+/// La Lune que la Terre seule éclaire remplit l'image : elle reste une nuit lisible. L'exposition des villes la rendait presque blanche.
+#[test]
+fn le_clair_de_terre_reste_une_nuit() {
+    let mut b = banc();
+    let mut p = point("lune", "lune", (-20.0, 9.6), 2.0e6, 30.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2027, 1, 8, 0, 0));
+    let (l, o) = b.rendre(&c);
+    let mut verts: Vec<u8> = o.as_chunks::<4>().0.iter().map(|q| q[1]).collect();
+    verts.sort_unstable();
+    let mut lum: Vec<f32> = l.iter().map(|x| x[1]).collect();
+    lum.sort_by(f32::total_cmp);
+    let (median, cd) = (verts[verts.len() / 2], lum[lum.len() / 2]);
+    assert!(
+        (0.02..2.0).contains(&cd),
+        "{cd} cd/m² : ce n'est pas un clair de Terre"
+    );
+    assert!((50..150).contains(&median), "gris médian {median} sur 255");
+}
+
 /// Où qu'on se place, aucune luminance n'est infinie ni indéfinie, et l'image finale n'est jamais vide de sens.
 #[test]
 fn aucune_vue_ne_casse_l_image() {
@@ -599,6 +720,26 @@ fn aucune_vue_ne_casse_l_image() {
     }
 }
 
+/// Au bord de deux nappes de nuages, l'une au ras de la mer, une épaisseur nulle rendait des points indéfinis. Seules les
+/// cartes fines ont de tels bords.
+#[test]
+fn les_bords_de_nappes_restent_definis() {
+    let mut b = banc();
+    let grossiers = b.nuages_fins();
+    let combien = if b.lent() { 3 } else { 24 };
+    for i in 0..combien {
+        let mut p = point("terre", "terre", (60.0 + 15.0 * f64::from(i), -50.0), 6.7e6, 19.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(36.0);
+        // Neuf heures au soleil, partout.
+        let c = b.cliche(&p, date(2026, 10, 2, ((29 - i % 24) % 24) as u8, 0));
+        let l = b.rendre(&c).0;
+        let faux = l.iter().flatten().filter(|v| !(0.0..1.0e5).contains(*v)).count();
+        assert_eq!(faux, 0, "nappes, longitude {}", 60 + 15 * i);
+    }
+    b.gpu = grossiers;
+}
+
 /// Deux rendus du même cliché donnent la même image, au point près : une capture se compare.
 #[test]
 fn rendu_reproductible() {
@@ -624,16 +765,17 @@ fn comparer(a: &[u8], b: &[u8]) -> (f64, f64) {
     (somme as f64 / (3.0 * points), loin as f64 / points)
 }
 
-/// Moyenne par carrés de quatre points.
+/// Moyenne par carrés de dix points.
 fn pave(a: &[u8]) -> Vec<u8> {
+    const COTE: usize = 10;
     let (l, h) = (TAILLE.0 as usize, TAILLE.1 as usize);
-    (0..h / 4 * (l / 4) * 4)
+    (0..h / COTE * (l / COTE) * 4)
         .map(|i| {
-            let (c, x, y) = (i % 4, i / 4 % (l / 4) * 4, i / 4 / (l / 4) * 4);
-            let somme: u32 = (0..16)
-                .map(|k| u32::from(a[((y + k / 4) * l + x + k % 4) * 4 + c]))
+            let (c, x, y) = (i % 4, i / 4 % (l / COTE) * COTE, i / 4 / (l / COTE) * COTE);
+            let somme: u32 = (0..COTE * COTE)
+                .map(|k| u32::from(a[((y + k / COTE) * l + x + k % COTE) * 4 + c]))
                 .sum();
-            (somme / 16) as u8
+            (somme / (COTE * COTE) as u32) as u8
         })
         .collect()
 }
@@ -664,6 +806,10 @@ fn memes_images_sur_chaque_plateforme() {
     let ici = |ancre, cible, lieu, distance, champ| {
         let mut p = point(ancre, cible, lieu, distance, champ);
         p.solidaire = true;
+        p
+    };
+    let relevee = |mut p: Point, ecart: f64| {
+        p.ecart.1 = Radians::depuis_degres(ecart);
         p
     };
     let vues = [
@@ -708,6 +854,17 @@ fn memes_images_sur_chaque_plateforme() {
             date(2026, 12, 21, 12, 0),
         ),
         ("nuages", vue_des_nuages(), date(2026, 6, 21, 6, 0)),
+        // Près du sol : volumes de nuages, leurs ombres, air en volume.
+        (
+            "avion",
+            relevee(ici("terre", "terre", (30.4, -4.6), 6.3893e6, 60.0), 72.0),
+            date(2026, 6, 21, 8, 0),
+        ),
+        (
+            "sous-les-nuages",
+            relevee(ici("terre", "terre", (31.2, -4.6), 6.3793e6, 60.0), 82.0),
+            date(2026, 6, 21, 14, 0),
+        ),
         (
             "etoiles",
             point("terre", "terre", (232.0, 12.0), 2.1e7, 60.0),
@@ -716,10 +873,13 @@ fn memes_images_sur_chaque_plateforme() {
     ];
     let mesure = b.moteur.effets;
     let mut fautes = Vec::new();
+    // Le grain des nuages est tiré au sort et dépend des derniers bits de chaque GPU ; leur contour bouge d'un point. Leur forme, non :
+    // par carrés de dix points, un pavé déplacé d'un kilomètre par une arctangente fausse donnait cinq à sept fois ce qui est permis.
+    let en_volume = |nom| matches!(nom, "nuages" | "avion" | "sous-les-nuages");
     for (nom, p, t) in vues {
         let c = b.cliche(&p, t);
-        // Les deux dernières montrent ce que voit le joueur, développement et étoiles compris.
-        b.moteur.effets = if matches!(nom, "nuages" | "etoiles") {
+        // Les dernières montrent ce que voit le joueur, développement et étoiles compris.
+        b.moteur.effets = if en_volume(nom) || nom == "etoiles" {
             Effets::default()
         } else {
             mesure
@@ -729,8 +889,7 @@ fn memes_images_sur_chaque_plateforme() {
         if std::env::var_os("KERR_REFERENCES").is_some() {
             ecrire_png(&f, &vue);
         }
-        // Le grain des nuages est tiré au sort et dépend des derniers bits de chaque GPU. Leur forme, non.
-        let (moyenne, loin) = if nom == "nuages" {
+        let (moyenne, loin) = if en_volume(nom) {
             comparer(&pave(&lire_png(&f)), &pave(&vue))
         } else {
             comparer(&lire_png(&f), &vue)
@@ -739,7 +898,8 @@ fn memes_images_sur_chaque_plateforme() {
             "{nom} : écart moyen {moyenne:.3} niveau, {:.3} % des points au-delà de huit",
             100.0 * loin
         );
-        if moyenne > if nom == "nuages" { 1.0 } else { 0.5 } || loin > 0.005 {
+        let (admis, part) = if en_volume(nom) { (1.0, 0.01) } else { (0.5, 0.005) };
+        if moyenne > admis || loin > part {
             ecrire_png(
                 &racine.join("../../target/ecarts").join(format!("{nom}.png")),
                 &vue,
@@ -912,6 +1072,185 @@ fn chaque_effet_s_eteint() {
     assert!(fautes.is_empty(), "{fautes:?}");
 }
 
+/// Une crête se dessine sans marches, devant un autre sol comme devant les nuages. Le juge : la même vue calculée bien plus grande,
+/// puis réduite. Défauts remis : la Lune ne gardait qu'un des deux sols, la Terre collait les nuages d'un seul côté.
+#[test]
+fn les_cretes_n_ont_pas_de_marches() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let direction = |(lon, lat): (f64, f64)| {
+        let (lon, lat) = (lon.to_radians(), lat.to_radians());
+        Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat))
+    };
+    let (sur_la_lune, sur_terre) = ((3.0, 2.0), (6.87, 41.0));
+    let archives = Archives {
+        tables: [
+            (
+                "fin/lune-relief.ktui".to_owned(),
+                table_de_lieu(direction(sur_la_lune), 7),
+            ),
+            (
+                "fin/terre-relief.ktui".to_owned(),
+                table_de_lieu(direction(sur_terre), 9),
+            ),
+        ]
+        .into(),
+        pile: 128,
+    };
+    let fines = b.nuages_fins_et(&archives);
+    // Des collines en damier, de mille mètres.
+    let collines = |cle: Cle, serre: f64| {
+        let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+        let v = (0..GRAND * GRAND)
+            .map(|i| {
+                let d = direction_de_tuile(cle, place(i % GRAND), place(i / GRAND));
+                (1_000.0 * (1.0 + sin(d.y * serre) * sin(d.z * serre))) as i16
+            })
+            .collect();
+        Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0))
+    };
+    // Sans les ombres ni les petits cratères : leurs bords ont leurs propres prises.
+    b.moteur.effets.ombres_relief = false;
+    b.moteur.effets.ombres_nuages = false;
+    b.moteur.effets.detail_lune = false;
+    b.moteur.effets.detail_sol = false;
+    b.moteur.effets.halo = false;
+    let fois = if b.lent() { 2 } else { 4 };
+    let grande = b.p.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: TAILLE.0 * fois,
+            height: TAILLE.1 * fois,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: b.image.format(),
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let (l, h, n) = (TAILLE.0 as usize, TAILLE.1 as usize, fois as usize);
+    let mut lus = Vec::new();
+    // Des crêtes l'une devant l'autre sur la Lune, des crêtes devant les nuages sur Terre.
+    for (corps, lieu, sol, haut, champ, serre, t) in [
+        (
+            "lune",
+            sur_la_lune,
+            1_500.0,
+            85.0,
+            20.0,
+            900.0,
+            date(2026, 12, 18, 1, 30),
+        ),
+        (
+            "terre",
+            sur_terre,
+            300.0,
+            92.0,
+            38.0,
+            1_500.0,
+            date(2026, 10, 2, 8, 30),
+        ),
+    ] {
+        let rayon = if corps == "lune" { 1.75e6 } else { 6.39e6 };
+        let mut p = point(corps, corps, lieu, rayon, champ);
+        p.solidaire = true;
+        let rang = b
+            .systeme
+            .rang(&Nom::new(&format!("kerr:{corps}")).unwrap())
+            .unwrap();
+        // On descend en regardant le sol, puis on lève les yeux.
+        for etape in 0..5 {
+            p.ecart.1 = Radians::depuis_degres(if etape < 4 { 0.0 } else { haut });
+            let c = b.cliche(&p, t);
+            loop {
+                let demandes = b.gpu.demander(&c, TAILLE);
+                if demandes.is_empty() {
+                    break;
+                }
+                for d in demandes {
+                    b.gpu.poser(&b.p, d.carte, d.cle, Some(&collines(d.cle, serre)));
+                }
+            }
+            p.distance.0 -= b.gpu.survol(&c, rang).unwrap() - sol;
+        }
+        let c = b.cliche(&p, t);
+        let mut petite = b.rendre(&c).0;
+        let mut large = b.dessiner(&c, true, &grande).0;
+        for _ in 0..12 {
+            large = b.dessiner(&c, false, &grande).0;
+        }
+        b.rendre(&c);
+        for _ in 0..12 {
+            petite = b.suivre(&c, false).0;
+        }
+        let juste: Vec<f64> = (0..l * h)
+            .map(|k| {
+                let (x, y) = (k % l * n, k / l * n);
+                (0..n * n)
+                    .map(|j| f64::from(large[(y + j / n) * l * n + x + j % n][1]))
+                    .sum::<f64>()
+                    / (n * n) as f64
+            })
+            .collect();
+        // Aux bords francs seulement, unis de part et d'autre : de combien le point s'écarte du juste, en part du contraste.
+        // Le bord d'un sol sur le ciel noir se juge ailleurs.
+        let (mut faute, mut contraste, mut bords) = (0.0, 0.0, 0);
+        for y in 2..h - 2 {
+            for x in 0..l {
+                let k = y * l + x;
+                let (a, z) = (juste[k - l], juste[k + l]);
+                let d = (a - z).abs();
+                let uni = (juste[k - 2 * l] - a).abs().max((juste[k + 2 * l] - z).abs()) < 0.1 * d;
+                if uni && d > 0.3 * a.max(z) && a.min(z) > 0.02 * a.max(z) {
+                    faute += (f64::from(petite[k][1]) - juste[k]).abs();
+                    contraste += d;
+                    bords += 1;
+                }
+            }
+        }
+        if let Ok(d) = std::env::var("KERR_VOIR") {
+            std::fs::write(format!("{d}/{corps}.rgba"), b.suivre(&c, false).1).unwrap();
+        }
+        println!("{corps} : {bords} points de bord, faute {:.4}", faute / contraste);
+        lus.push((bords, faute / contraste));
+    }
+    b.gpu = fines;
+    // Mesuré : 0,143 et 0,102. Défauts remis : 0,220 et 0,234.
+    assert!(lus.iter().all(|v| v.0 > 100), "{lus:?}");
+    assert!(lus[0].1 < 0.16 && lus[1].1 < 0.125, "{lus:?}");
+}
+
+/// Une image calculée plus petite puis agrandie reste la même image : même clarté, même cadrage, aucun liseré. Et revenir à la
+/// définition pleine rend l'image pleine.
+#[test]
+fn l_image_agrandie_reste_la_meme() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let p = Point {
+        solidaire: true,
+        ..point("lune", "lune", (-11.0, -43.0), 1.94e6, 35.0)
+    };
+    let c = b.cliche(&p, date(2027, 1, 17, 1, 0));
+    let clarte = |i: &[u8]| i.iter().map(|v| f64::from(*v)).sum::<f64>() / i.len() as f64;
+    let pleine = b.rendre(&c).1;
+    let mut avant = 0.0;
+    for part in [0.75, 0.5] {
+        b.moteur.effets.definition = part;
+        let agrandie = b.rendre(&c).1;
+        let ecart = comparer(&pleine, &agrandie).0;
+        let (a, z) = (clarte(&pleine), clarte(&agrandie));
+        println!("définition {part} : écart {ecart:.2} niveau, clarté {a:.2} et {z:.2}");
+        assert!(ecart > avant && ecart < 1.5, "{part} : {ecart}");
+        assert!((a - z).abs() < 0.8, "{part} : {a} et {z}");
+        avant = ecart;
+    }
+    b.moteur.effets.definition = 1.0;
+    assert!(comparer(&pleine, &b.rendre(&c).1).0 < 0.05);
+}
+
 /// L'air lu dans son volume est celui que chaque point calculerait seul, avec bien plus de pas : du ras du sol à l'orbite,
 /// de jour, au crépuscule et sous la Lune.
 #[test]
@@ -983,6 +1322,9 @@ fn l_air_du_volume_est_le_meme() {
 #[test]
 fn les_programmes_allegent_sans_rien_changer() {
     let mut b = banc();
+    // Le trajet point par point ne connaît pas l'ombre des nuages dans l'air.
+    let origine = b.moteur.effets;
+    b.moteur.effets.ombres_air = false;
     let depart = b.moteur.effets;
     let (matin, nuit) = (date(2026, 6, 21, 7, 30), date(2026, 6, 29, 23, 0));
     let mut fautes = Vec::new();
@@ -1040,6 +1382,7 @@ fn les_programmes_allegent_sans_rien_changer() {
             }
         }
     }
+    b.moteur.effets = origine;
     assert!(fautes.is_empty(), "{fautes:?}");
 }
 
@@ -1058,6 +1401,7 @@ fn carres(l: &[[f32; 3]]) -> Vec<f64> {
 #[test]
 fn les_sauts_ne_ratent_aucun_nuage() {
     let mut b = banc();
+    let grossiers = b.nuages_fins();
     let depart = b.moteur.effets;
     let oblique = |lon, lat, haut: f64| {
         let mut p = point("terre", "terre", (lon, lat), 6.75e6, 40.0);
@@ -1089,9 +1433,9 @@ fn les_sauts_ne_ratent_aucun_nuage() {
         ),
         // Dans les volumes proches, où la distance au bord se relit entre des cases.
         (
-            "du sol, matin",
-            basse(30.0, -5.0, 6.379e6, 100.0, 65.0),
-            date(2026, 6, 21, 8, 0),
+            "du sol, après-midi",
+            basse(31.2, -4.6, 6.3793e6, 95.0, 65.0),
+            date(2026, 6, 21, 14, 0),
         ),
         (
             "d'avion, soir",
@@ -1144,12 +1488,13 @@ fn les_sauts_ne_ratent_aucun_nuage() {
         let temoin = if i >= 3 {
             perdus > 2.0e-4
         } else {
-            faux.0 < 2.0 * ici.0
+            faux.1 < 2.0 * ici.1
         };
         if ici.0 > 0.015 || ici.1 > 0.12 || temoin {
             fautes.push((nom, ici, faux, perdus));
         }
     }
+    b.gpu = grossiers;
     assert!(fautes.is_empty(), "{fautes:?}");
 }
 
@@ -1296,9 +1641,28 @@ fn le_ciel_tient_du_sol_a_l_orbite() {
                     l.iter().flatten().all(|v| v.is_finite() && *v >= 0.0),
                     "{h} m, {haut}°"
                 );
-                images.push(moyenne(&l));
+                // Une image noire se ressemble toujours.
+                assert!(moyenne(&l) > 0.0, "{h} m, {haut}° : image noire");
+                images.push((l, b.moteur.exposition(&b.p).unwrap().0));
             }
-            let e = (images[1] / images[0] - 1.0).abs();
+            let [(la, ea), (lb, eb)] = &images[..] else {
+                unreachable!()
+            };
+            // Dans un ciel presque noir, une étoile écrêtée pèse plus que tout le reste et vaut ce que permet l'exposition : on
+            // coupe le millième le plus brillant, au même niveau dans les deux images.
+            let sommet = |l: &[[f32; 3]]| {
+                let mut v: Vec<f32> = l.iter().map(|x| x[1]).collect();
+                v.sort_by(f32::total_cmp);
+                v[v.len() - 1 - v.len() / 1000]
+            };
+            let plafond = sommet(la).min(sommet(lb));
+            let coupe = |l: &[[f32; 3]]| l.iter().map(|x| f64::from(x[1].min(plafond))).sum::<f64>();
+            let e = (coupe(lb) / coupe(la) - 1.0).abs();
+            // L'œil met près d'une seconde à suivre : un petit écart d'exposition ne se voit pas, un saut si.
+            assert!(
+                (eb / ea).ln().abs() < 0.1,
+                "{altitude} m, {haut}° : exposition {ea} puis {eb}"
+            );
             if e > pire.0 {
                 pire = (e, altitude);
             }
@@ -1395,19 +1759,18 @@ fn les_nuages_tiennent_en_mouvement() {
 #[test]
 fn les_ombres_vont_au_bout_au_soleil_bas() {
     let mut b = banc();
-    if b.lent() {
-        return;
-    }
+    // Le calcul de référence fait 400 pas partout : en rendu logiciel, une image plus petite plutôt que moins de pas.
+    let image = if b.lent() { &b.vignette } else { &b.image }.clone();
     let depart = b.moteur.effets;
     let mut p = point("terre", "terre", (31.2, -4.6), 6.3793e6, 60.0);
     p.solidaire = true;
     p.ecart.1 = Radians::depuis_degres(62.0);
     let c = b.cliche(&p, date(2026, 6, 21, 14, 45));
-    let vite = b.rendre(&c).0;
-    b.moteur.effets.pas_nuages = b.dense();
-    let dense = b.rendre(&c).0;
+    let vite = b.dessiner(&c, true, &image).0;
+    b.moteur.effets.pas_nuages = 400;
+    let dense = b.dessiner(&c, true, &image).0;
     b.moteur.effets.ombres_nuages = false;
-    let sans = b.rendre(&c).0;
+    let sans = b.dessiner(&c, true, &image).0;
     b.moteur.effets = depart;
     // Le sol est sombre : chaque point se compare à lui-même.
     let faux = |a: &[[f32; 3]]| {
@@ -1427,9 +1790,6 @@ fn les_ombres_vont_au_bout_au_soleil_bas() {
 #[test]
 fn aucune_trouee_ne_devient_noire() {
     let mut b = banc();
-    if b.lent() {
-        return;
-    }
     let depart = b.moteur.effets;
     let mut p = point("terre", "terre", (30.4, -4.6), 6.3835e6, 60.0);
     p.solidaire = true;
@@ -1445,13 +1805,44 @@ fn aucune_trouee_ne_devient_noire() {
         for x in 1..l - 1 {
             let autour = (0..9).map(|k| pleine[(y + k / 3 - 1) * l + x + k % 3 - 1][1]);
             let plus_sombre = autour.fold(f32::MAX, f32::min);
-            noirs += usize::from(reunies[y * l + x][1] < 0.6 * plus_sombre);
+            // Un bord de flocon isolé tombe à 0,58 : le défaut, lui, rendait un point presque sans lumière.
+            noirs += usize::from(reunies[y * l + x][1] < 0.5 * plus_sombre);
         }
     }
     println!("points noirs : {noirs}");
     assert!(
         noirs == 0,
         "{noirs} points plus sombres que tout ce qui les entoure"
+    );
+}
+
+/// Sous un ciel couvert, l'air placé devant les nuages ne reçoit plus le Soleil : aucune lueur ne le trahit. Au-dessus de la
+/// couche, il en reçoit autant qu'avant.
+#[test]
+fn l_air_est_a_l_ombre_sous_les_nuages() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let mut p = point("terre", "terre", (100.0, -47.0), 6.366932e6, 75.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(115.0);
+    let t = date(2026, 6, 21, 5, 20);
+    // Médiane : le disque du Soleil, écrêté selon l'exposition, fausserait une moyenne.
+    let mut mediane = |b: &mut Banc, altitude: f64, ombres: bool| {
+        p.distance = Metres(6.366932e6 + altitude);
+        let c = b.cliche(&p, t);
+        b.moteur.effets.ombres_air = ombres;
+        let l = b.rendre(&c).0;
+        b.moteur.effets = depart;
+        let mut l: Vec<f64> = l.iter().map(|p| f64::from(p[1])).collect();
+        l.sort_by(f64::total_cmp);
+        l[l.len() / 2]
+    };
+    let dessous = mediane(&mut b, 0.0, true) / mediane(&mut b, 0.0, false);
+    let dessus = mediane(&mut b, 19_000.0, true) / mediane(&mut b, 19_000.0, false);
+    println!("lumière de l'air avec l'ombre des nuages : {dessous:.3} dessous, {dessus:.4} dessus");
+    assert!(
+        dessous < 0.8 && (dessus - 1.0).abs() < 0.005,
+        "{dessous}, {dessus}"
     );
 }
 
@@ -1527,7 +1918,10 @@ fn direction_de_tuile(c: Cle, x: f64, y: f64) -> Vec3 {
 
 /// Mire : la couleur d'un lieu dit où il est. Un point mal rangé, une face tournée ou une marge fausse se voient.
 fn couleur_de_mire(d: Vec3) -> [f64; 3] {
-    [d.x, d.y, d.z].map(|v| 0.5 + 0.4 * sin(8.0 * v))
+    // Des teintes qu'un sol lunaire peut avoir : le moteur corrige les autres.
+    let [r, g, b] = [d.x, d.y, d.z].map(|v| 0.5 + 0.5 * sin(8.0 * v));
+    let g = 0.35 + 0.35 * g;
+    [g * (1.01 + 0.23 * r), g, g * (0.76 + 0.23 * b)]
 }
 
 fn tuile_de_mire(cle: Cle, tournee: bool) -> Tuile {
@@ -1636,9 +2030,10 @@ fn pire_ecart_de_mire(b: &mut Banc, tournee: bool) -> (f64, [usize; 6]) {
         let distance = k - (k * k - v.vers.scalaire(v.vers) + v.rayons.0 * v.rayons.0).sqrt();
         let lieu = v.axes.appliquer(d * distance - v.vers).unitaire().unwrap();
         let attendu = couleur_de_mire(lieu);
-        let total: f64 = attendu.iter().sum();
-        for (v, a) in vu.iter().zip(attendu) {
-            pire = pire.max((f64::from(*v) / somme - a / total).abs());
+        // Rouge et bleu face au vert, en part de ce que la mire fait varier.
+        for k in [0, 2] {
+            let teinte = f64::from(vu[k]) / f64::from(vu[1]);
+            pire = pire.max((teinte - attendu[k] / attendu[1]).abs() / 0.23);
         }
         faces[face.face as usize] += 1;
     }
@@ -1659,10 +2054,12 @@ fn chaque_tuile_est_a_sa_place() {
     let (pire, faces) = pire_ecart_de_mire(&mut b, false);
     assert!(faces.iter().all(|n| *n >= 4), "faces vues : {faces:?}");
     // Les codes BC7 et le halo mêlent un peu les couleurs voisines.
-    assert!(pire < 0.015, "{pire}");
+    println!("mire : pire écart {pire:.3}");
+    assert!(pire < 0.07, "{pire}");
     // Témoin : des tuiles posées en travers sont vues.
     let (pire, _) = pire_ecart_de_mire(&mut b, true);
-    assert!(pire > 0.06, "{pire}");
+    println!("en travers : {pire:.3}");
+    assert!(pire > 0.18, "{pire}");
 }
 
 /// Une pile plus petite que ce que la vue réclame : les lectures s'arrêtent quand elle est pleine.
@@ -1755,10 +2152,10 @@ fn motif(d: Vec3, origine: Option<f64>) -> [f64; 3] {
     [onde(est), onde(nord), 0.3]
 }
 
-/// Lieu fin : trois tuiles sur trois autour d'un point, du niveau 4 à celui d'un mètre.
-fn table_de_lieu(d: Vec3) -> Arc<Table> {
+/// Lieu fin : trois tuiles sur trois autour d'un point, du niveau 4 à `dernier`. Le quatorzième est celui du mètre sur Terre.
+fn table_de_lieu(d: Vec3, dernier: u8) -> Arc<Table> {
     let mut cles = Vec::new();
-    for niveau in 4..=14u8 {
+    for niveau in 4..=dernier {
         let n = f64::from(1u32 << niveau);
         // Face +x ou +y ou −x ou −y : la même convention que `direction_de_tuile`.
         let (face, s, t) = if d.x.abs() > d.y.abs() {
@@ -1780,7 +2177,15 @@ fn table_de_lieu(d: Vec3) -> Arc<Table> {
     }
     cles.sort_unstable();
     let mut o = b"KTUI".to_vec();
-    for m in [2, COTE as u32, MARGE as u32, 4, 11, cles.len() as u32, 0] {
+    for m in [
+        2,
+        COTE as u32,
+        MARGE as u32,
+        4,
+        u32::from(dernier) - 3,
+        cles.len() as u32,
+        0,
+    ] {
         o.extend(m.to_le_bytes());
     }
     let debut = (32 + 24 * cles.len()) as u64;
@@ -1817,6 +2222,442 @@ fn tuile_de_motif(cle: Cle, origine: Option<f64>) -> Tuile {
     Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
 }
 
+/// Le sol de la Lune se lisse dans le temps. En mouvement, chaque image reste celle qu'on dessinerait seule : ni traînée, ni éclat d'un autre
+/// angle.
+#[test]
+fn le_sol_lisse_suit_la_camera() {
+    let mut b = banc();
+    b.moteur.effets = effets_de_mesure();
+    let t = date(2026, 12, 18, 1, 30);
+    // Près du terminateur, là où les ombres sont longues.
+    let vue = |i: i32| {
+        let mut p = point(
+            "lune",
+            "lune",
+            (25.0 + 0.15 * f64::from(i), 5.0),
+            1.7374e6 + 150_000.0,
+            50.0,
+        );
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(35.0);
+        p
+    };
+    let pas = 14;
+    for i in 0..=pas {
+        let c = b.cliche(&vue(i), t);
+        b.suivre(&c, i == 0);
+    }
+    let c = b.cliche(&vue(pas), t);
+    // Un pas de plus sans bouger, pour lire la dernière image du mouvement presque telle quelle.
+    let suivie = b.suivre(&c, false).0;
+    let seule = b.rendre(&c).0;
+    let mut fixe = Vec::new();
+    for _ in 0..24 {
+        fixe = b.suivre(&c, false).0;
+    }
+    let (l, h) = (TAILLE.0 as usize, TAILLE.1 as usize);
+    // Par carrés de huit points : une traînée déplace de la lumière, un bord lissé n'en déplace pas.
+    let carres = |v: &[[f32; 3]]| -> Vec<f64> {
+        (0..h / 8 * (l / 8))
+            .map(|k| {
+                let (x, y) = (k % (l / 8) * 8, k / (l / 8) * 8);
+                (0..64)
+                    .map(|j| f64::from(v[(y + j / 8) * l + x + j % 8][1]))
+                    .sum::<f64>()
+                    / 64.0
+            })
+            .collect()
+    };
+    let ecart = |a: &[[f32; 3]], b: &[[f32; 3]]| {
+        let (a, b) = (carres(a), carres(b));
+        let somme: f64 = b.iter().sum();
+        a.iter().zip(&b).map(|(a, b)| (a - b).abs()).sum::<f64>() / somme
+    };
+    let (mouvement, immobile) = (ecart(&suivie, &seule), ecart(&fixe, &seule));
+    println!("écart en mouvement {mouvement:.4}, immobile {immobile:.4}");
+    assert!(seule.iter().any(|x| x[1] > 0.0));
+    assert!(mouvement < 0.01 && immobile < 0.01, "{mouvement} {immobile}");
+}
+
+/// Les hauteurs du sol se gardent d'une image à l'autre. Des tuiles arrivent une par une, se fondent et se remplacent : à la fin, le sol est
+/// celui qu'on calcule d'un coup, toutes tuiles présentes.
+#[test]
+fn le_sol_garde_suit_ses_tuiles() {
+    const RAYON: f64 = 1.7374e6;
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let lieu = (3.0, 2.0);
+    let (lon, lat) = (f64::to_radians(lieu.0), f64::to_radians(lieu.1));
+    let relief = |cle: Cle| {
+        let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+        // Chaque niveau ajoute ses propres bosses : une hauteur lue dans la mauvaise tuile se voit.
+        let v = (0..GRAND * GRAND)
+            .map(|i| {
+                let d = direction_de_tuile(cle, place(i % GRAND), place(i / GRAND));
+                let k = 40.0 * f64::from(cle.niveau);
+                (9_000.0 * sin(d.y * k) * sin(d.z * k)) as i16
+            })
+            .collect();
+        Tuile::Hauteurs(Hauteurs::new(v, 0.0, 0.25))
+    };
+    let d = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+    let archives = Archives {
+        tables: [("fin/lune-relief.ktui".to_owned(), table_de_lieu(d, 7))].into(),
+        pile: 64,
+    };
+    // D'en haut, puis de côté, d'où l'on voit le bord des tuiles les plus fines : c'est là qu'un niveau en retard trompait le GPU.
+    let vue = |b: &Banc, bord: bool| {
+        let (lieu, altitude, cap) = if bord {
+            ((4.45, 2.0), 3_500.0, 90.0)
+        } else {
+            (lieu, 40_000.0, 0.0)
+        };
+        let mut p = point("lune", "lune", lieu, RAYON + altitude, 60.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(55.0);
+        p.cap = Radians::depuis_degres(cap);
+        b.cliche(&p, date(2026, 12, 20, 1, 30))
+    };
+    // Le niveau 5 en dernier : une tuile qui n'a pas pu se lire revient après les plus fines, et son arrivée se voit.
+    let mut voir = |une_par_une: bool, en_retard: bool| {
+        let c = vue(b, en_retard);
+        let mut gpu = b
+            .moteur
+            .atelier()
+            .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+            .unwrap();
+        let dessiner = |b: &mut Banc, gpu: &mut SceneGpu, dt: f64, coupe| {
+            let demande = Demande {
+                cliche: &c,
+                vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+                taille: TAILLE,
+                dt: Duration::from_secs_f64(dt),
+                coupe,
+            };
+            b.moteur.dessiner(&b.p, gpu, &demande).unwrap();
+        };
+        let mut posees = 0;
+        loop {
+            let mut demandes = gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                break;
+            }
+            demandes.sort_by_key(|d| en_retard && d.cle.niveau == 5);
+            if en_retard && demandes[0].cle.niveau == 5 {
+                // Les plus fines ont fini de paraître : plus rien d'autre ne fera refaire le sol.
+                for _ in 0..8 {
+                    dessiner(b, &mut gpu, 1.0, false);
+                }
+            }
+            for (i, d) in demandes.into_iter().enumerate() {
+                if une_par_une && i > 0 {
+                    gpu.abandonner(d.carte, d.cle);
+                    continue;
+                }
+                gpu.poser(&b.p, d.carte, d.cle, Some(&relief(d.cle)));
+                posees += 1;
+            }
+            if une_par_une {
+                dessiner(b, &mut gpu, 0.07, posees == 1);
+            }
+        }
+        for i in 0..12 {
+            dessiner(b, &mut gpu, 1.0, !une_par_une && i == 0);
+        }
+        // Sans les images d'avant : le sol seul, tel que ses hauteurs gardées le dessinent.
+        dessiner(b, &mut gpu, 0.0, true);
+        (posees, b.moteur.luminances(&b.p).unwrap())
+    };
+    for en_retard in [false, true] {
+        let (_, neuf) = voir(false, en_retard);
+        let (posees, suivi) = voir(true, en_retard);
+        let autres = suivi
+            .iter()
+            .zip(&neuf)
+            .filter(|(a, b)| (a[1] - b[1]).abs() > 0.02 * a[1].max(b[1]).max(1.0))
+            .count() as f64
+            / neuf.len() as f64;
+        println!(
+            "{posees} tuiles une par une, le niveau 5 en dernier : {en_retard}. {:.3} % des points diffèrent",
+            100.0 * autres
+        );
+        assert!(posees >= 8 && autres < 1e-3, "{posees} tuiles, {autres}");
+    }
+}
+
+/// Une tuile plus fine paraît peu à peu par-dessus celle qu'elle remplace. Longtemps, elle repartait de la carte de base : un éclair
+/// de flou à chaque niveau, quatre de suite en tournant la tête.
+#[test]
+fn un_fondu_part_de_la_tuile_d_avant() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    b.moteur.effets = Effets {
+        nuages: false,
+        air: false,
+        reflets: false,
+        villes: false,
+        halo: false,
+        ..effets_de_mesure()
+    };
+    let lon = f64::to_radians(20.0);
+    let archives = Archives {
+        tables: [(
+            "fin/terre-jour.ktui".to_owned(),
+            table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14),
+        )]
+        .into(),
+        pile: 128,
+    };
+    let mut gpu = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let unie = |couleur: [u8; 4]| {
+        let image = Image {
+            largeur: GRAND,
+            hauteur: GRAND,
+            canaux: Canaux::Rgba,
+            octets: couleur.repeat(GRAND * GRAND),
+        };
+        Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
+    };
+    let (large, fine) = (unie([200, 60, 60, 255]), unie([60, 200, 60, 255]));
+    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + 3_000.0, 60.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 3, 21, 11, 0));
+    let mut fines = Vec::new();
+    loop {
+        let demandes = gpu.demander(&c, TAILLE);
+        if demandes.is_empty() {
+            break;
+        }
+        for d in demandes {
+            if d.cle.niveau >= 10 {
+                fines.push(d);
+            } else {
+                gpu.poser(&b.p, d.carte, d.cle, Some(&large));
+            }
+        }
+    }
+    assert!(!fines.is_empty());
+    let centre = |b: &mut Banc, gpu: &mut SceneGpu, dt: f64, coupe: bool| {
+        let demande = Demande {
+            cliche: &c,
+            vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+            taille: TAILLE,
+            dt: Duration::from_secs_f64(dt),
+            coupe,
+        };
+        b.moteur.dessiner(&b.p, gpu, &demande).unwrap();
+        b.moteur.luminances(&b.p).unwrap()[(TAILLE.1 / 2 * TAILLE.0 + TAILLE.0 / 2) as usize]
+    };
+    let avant = centre(b, &mut gpu, 0.0, true);
+    for d in &fines {
+        gpu.poser(&b.p, d.carte, d.cle, Some(&fine));
+    }
+    // Elles paraissent, à peine commencées.
+    centre(b, &mut gpu, 0.001, false);
+    let debut = centre(b, &mut gpu, 0.001, false);
+    let mut apres = debut;
+    for _ in 0..4 {
+        apres = centre(b, &mut gpu, 1.0, false);
+    }
+    println!("avant {avant:?}, au début du fondu {debut:?}, après {apres:?}");
+    assert!(avant[0] > 1.5 * avant[1], "{avant:?}");
+    for (a, d) in avant.iter().zip(debut) {
+        assert!((d - a).abs() < 0.05 * avant[0], "{avant:?} puis {debut:?}");
+    }
+    assert!(apres[1] > 1.5 * apres[0], "{apres:?}");
+    b.moteur.effets = effets_de_mesure();
+}
+
+/// Un programme plus court dessine le sol quand toutes ses tuiles sont là : il ne sait plus lire la carte de base. Au milieu d'un lieu, puis
+/// à cheval sur son bord, l'image reste celle du programme entier.
+#[test]
+fn le_sol_couvert_garde_son_image() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    // Sans nuages : ils cacheraient le sol.
+    b.moteur.effets.nuages = false;
+    b.moteur.effets.ombres_air = false;
+    let depart = b.moteur.effets;
+    let lon = f64::to_radians(20.0);
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 9);
+    let gris = |v: u8| {
+        let image = Image {
+            largeur: GRAND,
+            hauteur: GRAND,
+            canaux: Canaux::Gris,
+            octets: vec![v; GRAND * GRAND],
+        };
+        Tuile::Texture(comprimer_tuile(image, Codage::Lineaire, NIVEAUX))
+    };
+    // Des collines de 800 m, tous les dix kilomètres : des crêtes devant d'autres sols.
+    let collines = |cle: Cle| {
+        let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+        let v = (0..GRAND * GRAND)
+            .map(|i| {
+                let d = direction_de_tuile(cle, place(i % GRAND), place(i / GRAND));
+                let onde = |x: f64| sin(x * 6_378_137.0 / 1_600.0);
+                (400.0 + 400.0 * onde(atan2(d.y, d.x)) * onde(asin(d.z))) as i16
+            })
+            .collect();
+        Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0))
+    };
+    let mut fautes = Vec::new();
+    // Le bord du lieu : la fin d'une tuile du niveau 4, à `atan(1/2)`.
+    for (nom, longitude) in [
+        ("au milieu", 20.0),
+        ("sur le bord", f64::to_degrees(atan2(0.5, 1.0))),
+    ] {
+        let archives = Archives {
+            tables: ["jour", "eau", "relief"]
+                .map(|n| (format!("fin/terre-{n}.ktui"), lieu()))
+                .into(),
+            pile: 128,
+        };
+        let neuve = b
+            .moteur
+            .atelier()
+            .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+            .unwrap();
+        let vraie = std::mem::replace(&mut b.gpu, neuve);
+        let mut p = point("terre", "terre", (longitude, 0.0), 6_378_137.0 + 2_000.0, 40.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(70.0);
+        let c = b.cliche(&p, date(2026, 3, 21, 8, 0));
+        loop {
+            let demandes = b.gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                break;
+            }
+            for d in demandes {
+                let tuile = match d.nature {
+                    Nature::Hauteurs => collines(d.cle),
+                    Nature::Grandeur => gris(0),
+                    Nature::Couleur(_) => tuile_de_motif(d.cle, None),
+                };
+                b.gpu.poser(&b.p, d.carte, d.cle, Some(&tuile));
+            }
+        }
+        // Les horizons se préparent sur plusieurs images, puis les fondus finissent.
+        for _ in 0..40 {
+            let demande = Demande {
+                cliche: &c,
+                vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+                taille: TAILLE,
+                dt: Duration::from_secs(1),
+                coupe: false,
+            };
+            b.moteur.dessiner(&b.p, &mut b.gpu, &demande).unwrap();
+        }
+        let court = b.rendre(&c).1;
+        b.moteur.effets.air_par_point = 16;
+        let entier = b.rendre(&c).1;
+        b.moteur.effets = depart;
+        b.gpu = vraie;
+        let (ecart, loin) = comparer(&court, &entier);
+        println!("{nom} : {ecart:.3} niveau, {:.3} % au-delà de 8", 100.0 * loin);
+        if let Ok(d) = std::env::var("KERR_AIR") {
+            for (quoi, o) in [("court", &court), ("entier", &entier)] {
+                ecrire_png(
+                    &std::path::Path::new(&d).join(format!("couvert-{nom}-{quoi}.png")),
+                    o,
+                );
+            }
+        }
+        if ecart > 0.6 || loin > 0.008 {
+            fautes.push((nom, ecart, loin));
+        }
+    }
+    b.moteur.effets = effets_de_mesure();
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// Tourner la tête au sol fait arriver des tuiles à chaque image. Préparer leurs ombres y tient dans un petit budget : la première
+/// version coûtait dix fois plus, et l'image passait de 60 à 30 par seconde pendant tout le tour.
+#[test]
+fn les_tuiles_qui_arrivent_tiennent_dans_leur_budget() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    // Le rendu logiciel ne dit rien d'une durée.
+    if b.lent() {
+        return;
+    }
+    let lon = f64::to_radians(20.0);
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14);
+    let archives = Archives {
+        tables: [
+            ("fin/terre-jour.ktui".to_owned(), lieu()),
+            ("fin/terre-relief.ktui".to_owned(), lieu()),
+        ]
+        .into(),
+        pile: 128,
+    };
+    let mut gpu = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + 3_000.0, 75.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 3, 21, 7, 0));
+    let bosses = |cle: Cle| {
+        let v = (0..GRAND * GRAND)
+            .map(|i| ((i % GRAND * 13 % 97) + (i / GRAND * 7 % 89)) as i16)
+            .collect();
+        (cle, Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0)))
+    };
+    let mut reliefs = 0;
+    loop {
+        let demandes = gpu.demander(&c, TAILLE);
+        if demandes.is_empty() {
+            break;
+        }
+        for d in demandes {
+            let tuile = if d.nature == Nature::Hauteurs {
+                reliefs += 1;
+                bosses(d.cle).1
+            } else {
+                tuile_de_motif(d.cle, None)
+            };
+            gpu.poser(&b.p, d.carte, d.cle, Some(&tuile));
+        }
+    }
+    // Une seconde par image : chaque fondu finit avant la suivante, et il y a toujours une tuile à préparer.
+    let mut durees = Vec::new();
+    for _ in 0..reliefs + 20 {
+        let demande = Demande {
+            cliche: &c,
+            vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+            taille: TAILLE,
+            dt: Duration::from_secs(1),
+            coupe: false,
+        };
+        b.moteur.dessiner(&b.p, &mut gpu, &demande).unwrap();
+        b.p.lire_image(&b.image).unwrap();
+        if let Some(d) = b.moteur.durees() {
+            durees.push(d.iter().sum::<Duration>().as_secs_f64() * 1e3);
+        }
+    }
+    if durees.len() < 30 {
+        println!("ce GPU ne date pas ses passes");
+        return;
+    }
+    let mediane = |d: &[f64]| {
+        let mut d = d.to_vec();
+        d.sort_by(f64::total_cmp);
+        d[d.len() / 2]
+    };
+    // Trois par image : huit images de travail, la première encore froide.
+    let arrivee = mediane(&durees[2..8]);
+    let repos = mediane(&durees[durees.len() - 10..]);
+    println!("{reliefs} tuiles de relief : {arrivee:.2} ms par image pendant l'arrivée, {repos:.2} au repos");
+    assert!(reliefs >= 24, "{reliefs}");
+    assert!(arrivee < 3.5 * repos, "{arrivee} ms contre {repos}");
+}
+
 /// Un mur de 500 m, du sud au nord, lu dans une tuile de relief, porte son ombre à la bonne distance. Le parcours entier : la
 /// tuile, le maillage qui la lit, l'horizon cuit vers le Soleil, puis la lumière.
 #[test]
@@ -1846,7 +2687,7 @@ fn l_ombre_d_un_relief_a_sa_longueur() {
             .collect();
         Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0))
     };
-    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0));
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14);
     let archives = Archives {
         tables: [
             ("fin/terre-jour.ktui".to_owned(), lieu()),
@@ -1914,6 +2755,97 @@ fn l_ombre_d_un_relief_a_sa_longueur() {
     b.moteur.effets = effets;
 }
 
+/// On se pose à hauteur d'homme sur le sol que l'on voit : relevé, cratères, blocs et ondulations compris. Le sol emplit l'image, sans
+/// trou. Un mètre soixante-dix plus bas, l'œil serait dessous, et cela se voit.
+#[test]
+fn on_se_pose_sur_la_lune() {
+    const RAYON: f64 = 1.7374e6;
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let lieu = (3.0, 2.0);
+    let (lon, lat) = (f64::to_radians(lieu.0), f64::to_radians(lieu.1));
+    let relief = |cle: Cle| {
+        let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+        let v = (0..GRAND * GRAND)
+            .map(|i| {
+                let d = direction_de_tuile(cle, place(i % GRAND), place(i / GRAND));
+                (6_000.0 * sin(d.y * 60.0) * sin(d.z * 80.0)) as i16
+            })
+            .collect();
+        // Sous le niveau de référence, comme le fond des grands bassins.
+        Tuile::Hauteurs(Hauteurs::new(v, -3_000.0, 0.25))
+    };
+    let d = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+    let archives = Archives {
+        tables: [("fin/lune-relief.ktui".to_owned(), table_de_lieu(d, 5))].into(),
+        pile: 64,
+    };
+    let neuve = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let vraie = std::mem::replace(&mut b.gpu, neuve);
+    let mut p = point("lune", "lune", lieu, RAYON + 5_000.0, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(40.0);
+    let lune = b.systeme.rang(&Nom::new("kerr:lune").unwrap()).unwrap();
+    // Pleine lune : le Soleil est haut sur la face visible.
+    let t = date(2026, 12, 24, 1, 30);
+    let mut hauteur = 0.0;
+    for _ in 0..4 {
+        loop {
+            let c = b.cliche(&p, t);
+            let demandes = b.gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                hauteur = b.gpu.survol(&c, lune).unwrap();
+                break;
+            }
+            for d in demandes {
+                b.gpu.poser(&b.p, d.carte, d.cle, Some(&relief(d.cle)));
+            }
+        }
+        p.distance.0 -= hauteur - 1.7;
+    }
+    assert!((hauteur - 1.7).abs() < 0.01, "{hauteur} m");
+    let mut vide = |baisse: f64| {
+        let mut p = p.clone();
+        p.distance.0 -= baisse;
+        let c = b.cliche(&p, t);
+        let l = b.rendre(&c).0;
+        l.iter().filter(|l| l[1] < 1.0).count() as f64 / l.len() as f64
+    };
+    let (pose, dessous) = (vide(0.0), vide(1.9));
+    // Immobile, les prises s'ajoutent : les bords d'ombre et les cailloux perdent leur escalier, sans que la lumière change.
+    let c = b.cliche(&p, t);
+    let marches = |l: &[[f32; 3]]| {
+        let somme: f64 = l.iter().map(|x| f64::from(x[1])).sum();
+        // Un point plus clair ou plus sombre que ses deux voisins : l'escalier, pas la pente.
+        let sauts: f64 = l
+            .windows(3)
+            .map(|x| f64::from((2.0 * x[1][1] - x[0][1] - x[2][1]).abs()))
+            .sum();
+        (sauts / somme, somme)
+    };
+    let seule = marches(&b.rendre(&c).0);
+    let mut lissee = seule;
+    for _ in 0..24 {
+        lissee = marches(&b.suivre(&c, false).0);
+    }
+    println!("marches : {:.4} seule, {:.4} lissée", seule.0, lissee.0);
+    println!(
+        "sans sol : {:.3} % debout, {:.1} % dessous",
+        100.0 * pose,
+        100.0 * dessous
+    );
+    b.gpu = vraie;
+    assert!(pose < 1e-4 && dessous > 0.1, "{pose} {dessous}");
+    assert!(
+        lissee.0 < 0.85 * seule.0 && (lissee.1 / seule.1 - 1.0).abs() < 0.01,
+        "{seule:?} {lissee:?}"
+    );
+}
+
 /// Une tuile au mètre tombe à sa place, la caméra à mille mètres du sol. Le lieu passe par le maillage, la distance, puis la
 /// place exacte sous la caméra : une simple direction en simple précision tremblerait d'un demi-mètre.
 #[test]
@@ -1937,7 +2869,7 @@ fn une_tuile_au_metre_est_a_sa_place() {
         let archives = Archives {
             tables: [(
                 "fin/terre-jour.ktui".to_owned(),
-                table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0)),
+                table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14),
             )]
             .into(),
             pile: 128,

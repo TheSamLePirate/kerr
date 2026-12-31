@@ -6,7 +6,7 @@ fn matiere_ici(p: vec3f, largeur: f32) -> f32 {
     if h < 0.0 || h > PLAFOND {
         return 0.0;
     }
-    let k = champ(normale(p), niveau_champ(largeur));
+    let k = champ_a(normale(p), niveau_champ(largeur), h);
     return select(0.0, profil((h - k.base) / max(k.sommet - k.base, 1.0), k) * k.c, k.c > 0.008);
 }
 

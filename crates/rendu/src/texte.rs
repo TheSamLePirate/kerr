@@ -356,8 +356,17 @@ impl Plume {
                         };
                         // Un liseré sombre : le texte se lit aussi sur un nuage en plein soleil.
                         let d = (*corps / 20.0).round().max(1.0);
-                        for ecart in [(-d, 0.0), (d, 0.0), (0.0, -d), (0.0, d), (d, d)] {
-                            ombres.push(signe(ecart, [0.0, 0.0, 0.0, 0.30 * couleur[3]]));
+                        for ecart in [
+                            (-d, 0.0),
+                            (d, 0.0),
+                            (0.0, -d),
+                            (0.0, d),
+                            (d, d),
+                            (-d, d),
+                            (d, -d),
+                            (-d, -d),
+                        ] {
+                            ombres.push(signe(ecart, [0.0, 0.0, 0.0, 0.5 * couleur[3]]));
                         }
                         lettres.push(signe((0.0, 0.0), *couleur));
                     }

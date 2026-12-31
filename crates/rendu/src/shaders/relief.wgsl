@@ -27,8 +27,37 @@ fn hauteur_de_base(n: vec3f, largeur: f32) -> f32 {
 fn hauteur_de_tuile(uv: vec2f, couche: i32, echelle: f32, largeur: f32) -> f32 {
     let maille = 0.5 * PI / TUILE_GRANDE / echelle;
     let k = index_tuiles[2].couches[couche];
-    let v = textureSampleLevel(pile_relief, carte, uv, couche, max(log2(largeur / maille), 0.0)).r;
+    let rapport = largeur / maille;
+    var v = 0.0;
+    if rapport > 0.25 {
+        v = textureSampleLevel(pile_relief, carte, uv, couche, max(log2(rapport), 0.0)).r;
+    }
+    if rapport < 0.5 {
+        v = mix(hauteur_lisse(uv, couche), v, smoothstep(0.25, 0.5, rapport));
+    }
     return (k.y + k.z * v) * corps.a.x;
+}
+// De tout près. La carte graphique n'a que 256 crans entre deux points d'une image : sur un relevé à 167 mètres, le sol monterait
+// par marches de 65 centimètres. Neuf points et une courbe à pente continue, comme `Altitudes::exacte` au processeur.
+fn hauteur_lisse(uv: vec2f, couche: i32) -> f32 {
+    let q = uv * TUILE_GRANDE;
+    let c = floor(q);
+    let u = q - c;
+    let g = 0.5 * (1.0 - u) * (1.0 - u);
+    let m = 0.75 - (u - 0.5) * (u - 0.5);
+    let d = 0.5 * u * u;
+    var o = 0.0;
+    for (var j = -1; j < 2; j++) {
+        let l = vec2i(c) + vec2i(0, j);
+        let bord = vec2i(i32(TUILE_GRANDE) - 1);
+        let ligne = vec3f(
+            textureLoad(pile_relief, clamp(l - vec2i(1, 0), vec2i(0), bord), couche, 0).r,
+            textureLoad(pile_relief, clamp(l, vec2i(0), bord), couche, 0).r,
+            textureLoad(pile_relief, clamp(l + vec2i(1, 0), vec2i(0), bord), couche, 0).r,
+        );
+        o += dot(ligne, vec3f(g.x, m.x, d.x)) * select(select(m.y, d.y, j > 0), g.y, j < 0);
+    }
+    return o;
 }
 // Hauteur [rayons] vue avec cette finesse [rad]. La carte de base n'est lue que si une tuile ne la remplace pas toute.
 fn hauteur_au(l: Lieu, n: vec3f, largeur: f32) -> f32 {

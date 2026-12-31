@@ -1,4 +1,18 @@
 # Entrées ajoutées après l'import des annexes. Même format : id, libellé, source, repère.
 # « git:<révision> » : correctif postérieur au gel, à garder comme cas de non-régression.
+# « KR- » : défaut trouvé dans Kerr lui-même, pendant J03.
 DN-1	Carte et mini-carte : le zoom change sans cesse à l'arrêt quand le sol est brièvement indisponible (corrigé, parcours P18)	git:0e3b57d74#tests/e2e/cartes-zoom.e2e.test.ts	
 DN-2	Envoi au mini : un autre répertoire de travail réécrit des fichiers identiques (corrigé, plan 09 Q05)	git:0640efa65#tests/remote-send.test.ts	
+KR-1	Debout sur la Lune en 3 024 points de large, l'image est refusée : trop de parcelles pour un tampon (corrigé)	kerr:docs/JOURNAL.md	
+KR-2	Une éclipse de Lune reste claire en temps accéléré : le lissage garde la lumière d'avant (corrigé)	kerr:docs/JOURNAL.md	
+KR-3	Une hauteur gardée reste fausse quand une tuile large arrive après les fines (corrigé)	kerr:docs/JOURNAL.md	
+KR-4	Un fondu repart de la carte de base au lieu de la tuile d'avant (corrigé)	kerr:docs/JOURNAL.md	
+KR-5	Une nuit éclairée par la seule Terre sort presque blanche (corrigé)	kerr:docs/JOURNAL.md	
+KR-6	Le ciel change par marches de 6 % près du sommet de l'air (corrigé)	kerr:docs/JOURNAL.md	
+KR-7	Le sol lissé garde l'éclat d'un autre angle de vue (corrigé)	kerr:docs/JOURNAL.md	
+KR-8	L'attente entre deux images se réveille un cinquième trop tard (corrigé)	kerr:docs/JOURNAL.md	
+KR-9	Une parcelle de sol change de forme trop tôt au bord de sa voisine (corrigé)	kerr:docs/JOURNAL.md	
+KR-10	Debout sur la Lune, on traverse le sol ou on y voit un trou (corrigé)	kerr:docs/JOURNAL.md	
+KR-11	La caméra se pose à côté du sol inventé que dessine le GPU (corrigé)	kerr:docs/JOURNAL.md	
+KR-12	Une crête se découpe en marches d'escalier devant un autre sol ou devant les nuages (corrigé)	kerr:docs/JOURNAL.md	
+KR-13	Un rayon sur douze enjambe une nappe mince : le sol se voit au travers en une trame de points (corrigé)	kerr:docs/JOURNAL.md	

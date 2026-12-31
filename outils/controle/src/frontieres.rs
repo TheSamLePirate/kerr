@@ -65,6 +65,8 @@ const AUTORISEES: &[(&str, &[&str])] = &[
             "kerr-services",
             "kerr-session",
             "kerr-vue",
+            // Mac seulement : dire au système que le jeu travaille en temps réel.
+            "objc2-foundation",
             "png",
             "wgpu",
             "winit",

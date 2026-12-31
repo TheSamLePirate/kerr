@@ -34,7 +34,12 @@ pub fn confronter(depot: &Path, entrees: &[Entree]) -> Result<(usize, Vec<String
     let (mut lus, mut fautes) = (0, Vec::new());
     for e in entrees
         .iter()
-        .filter(|e| !e.source.starts_with("local:") && !e.source.starts_with("git:"))
+        // « kerr: » : un défaut né dans ce dépôt, que l'ancien jeu ne connaît pas.
+        .filter(|e| {
+            !["local:", "git:", "kerr:"]
+                .iter()
+                .any(|p| e.source.starts_with(p))
+        })
     {
         lus += 1;
         let (chemin, ligne) = e.source.split_once("#L").unwrap_or((&e.source, ""));

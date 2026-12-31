@@ -3,7 +3,7 @@
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
-use kerr_mesures::math::{FRAC_PI_2, PI, asin, atan2, cos, racine, sin};
+use kerr_mesures::math::{FRAC_PI_2, PI, acos, asin, atan2, cos, racine, sin};
 use kerr_mesures::repere::{Barycentrique, Matrice3, Position, Vec3, Vitesse};
 use kerr_mesures::temps::{Instant, Tai};
 use kerr_monde::ephemeride::ErreurEphemeride;
@@ -14,6 +14,8 @@ pub const CHAMP_MIN: f64 = 1.0e-4;
 pub const CHAMP_MAX: f64 = 2.1;
 /// Au-delà, la verticale de l'image n'est plus définie.
 pub const LATITUDE_MAX: f64 = FRAC_PI_2 - 1.0e-3;
+/// Regard levé le plus haut, depuis la verticale descendante.
+pub const HAUT_MAX: f64 = PI - 1.0e-3;
 /// Correction d'exposition admise, en diaphragmes.
 pub const CORRECTION_MAX: f64 = 16.0;
 
@@ -33,6 +35,8 @@ pub struct Point {
     pub champ: Radians,
     /// Écart du regard par rapport à la cible : vers la droite, puis vers le haut.
     pub ecart: (Radians, Radians),
+    /// Direction du haut de l'image depuis le nord, vers l'est. Ne sert qu'autour du corps visé.
+    pub cap: Radians,
     /// Écart à l'exposition automatique, en diaphragmes. Positif : plus clair.
     pub correction: f64,
 }
@@ -85,8 +89,18 @@ impl Point {
         let d = fini(self.distance.0, secours.distance.0);
         self.distance = Metres(d.clamp(plancher, DISTANCE_MAX));
         self.champ = Radians(r(self.champ, secours.champ).0.clamp(CHAMP_MIN, CHAMP_MAX));
-        let e = |v: Radians, s: Radians| Radians(r(v, s).0.clamp(-FRAC_PI_2, FRAC_PI_2));
-        self.ecart = (e(self.ecart.0, secours.ecart.0), e(self.ecart.1, secours.ecart.1));
+        // Au-dessus du corps visé, l'horizon est à un quart de tour du regard : on lève les yeux jusqu'au zénith.
+        let haut = if self.cible == self.ancre {
+            HAUT_MAX
+        } else {
+            FRAC_PI_2
+        };
+        let e = |v: Radians, s: Radians, max: f64| Radians(r(v, s).0.clamp(-FRAC_PI_2, max));
+        self.ecart = (
+            e(self.ecart.0, secours.ecart.0, FRAC_PI_2),
+            e(self.ecart.1, secours.ecart.1, haut),
+        );
+        self.cap = centrer(r(self.cap, secours.cap));
         self.correction = fini(self.correction, secours.correction).clamp(-CORRECTION_MAX, CORRECTION_MAX);
     }
 
@@ -112,7 +126,10 @@ impl Point {
             let cible = systeme.ephemeride().vue(corps(&self.cible)?, position, tdb)?;
             (cible.vers.v, vertical)
         };
-        let axes = regard(vers, haut);
+        let mut axes = regard(vers, haut);
+        if self.cible == self.ancre && self.cap.0 != 0.0 {
+            axes = Matrice3::autour_z(-self.cap.0).apres(&axes);
+        }
         let (droite, haut) = (self.ecart.0.0, self.ecart.1.0);
         let axes = Matrice3::autour_x(haut)
             .apres(&Matrice3::autour_y(-droite))
@@ -123,6 +140,22 @@ impl Point {
             axes,
             champ: self.champ,
         })
+    }
+}
+
+impl Point {
+    /// Réduit l'écart vers la droite à `limite` sans changer la direction du regard : le cap et la hauteur prennent le reste.
+    /// À zéro, l'horizon est droit.
+    pub(crate) fn redresser(&mut self, limite: f64) {
+        let (d, h) = (self.ecart.0.0, self.ecart.1.0);
+        if d.abs() <= limite {
+            return;
+        }
+        let voulu = limite.copysign(d);
+        let vers = |d: f64, h: f64| atan2(sin(d) * cos(h), sin(h));
+        let haut = acos((cos(d) * cos(h) / cos(voulu)).clamp(-1.0, 1.0)).copysign(h);
+        self.cap = centrer(Radians(self.cap.0 + vers(d, h) - vers(voulu, haut)));
+        self.ecart = (Radians(voulu), Radians(haut));
     }
 }
 

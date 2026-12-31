@@ -190,3 +190,24 @@ fn cent_fermetures_sans_orphelin() {
         assert_eq!(Arc::strong_count(&vivantes), 1, "une tâche survit à la scène {i}");
     }
 }
+
+/// Chaque travail se fait une fois et une seule, le dernier avant le retour. Une panique revient à l'appelant.
+#[test]
+fn ensemble_fait_tout_une_fois() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    ensemble(&[]);
+    let faits: Vec<AtomicU32> = (0..100).map(|_| AtomicU32::new(0)).collect();
+    let travaux: Vec<_> = faits
+        .iter()
+        .map(|f| {
+            || {
+                f.fetch_add(1, Ordering::Relaxed);
+            }
+        })
+        .collect();
+    let travaux: Vec<&(dyn Fn() + Sync)> = travaux.iter().map(|t| t as _).collect();
+    ensemble(&travaux);
+    assert!(faits.iter().all(|f| f.load(Ordering::Relaxed) == 1));
+    let panique = std::panic::catch_unwind(|| ensemble(&[&|| (), &|| panic!("voulue"), &|| ()]));
+    assert!(panique.is_err());
+}

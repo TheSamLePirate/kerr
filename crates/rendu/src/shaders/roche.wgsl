@@ -19,108 +19,17 @@
 // Plus haut sol par région, voisines comprises.
 @group(1) @binding(11) var sommets: texture_cube<f32>;
 @group(1) @binding(12) var net: sampler;
-
-// Petits cratères sous la finesse des données. Ils sont inventés, mais accrochés au lieu : le même sol revient au retour.
-//
-// Chaque maille d'une grille en trois dimensions porte au plus un cratère, tout entier dans la maille : une seule lecture
-// par taille, sans voisines. La surface coupe la maille où elle veut, ce qui varie encore les rayons.
-const CRATERE_GROS = 420.0;
-fn battre(x: u32) -> u32 {
-    var h = x ^ (x >> 15u);
-    h *= 2246822519u;
-    h ^= h >> 13u;
-    h *= 3266489917u;
-    return h ^ (h >> 16u);
-}
-// Quatre nombres de 0 à 1. Écrit sans boucle : le compilateur de Direct3D refuse d'écrire à un indice variable.
-fn semer(p: vec3i) -> vec4f {
-    let q = bitcast<vec3u>(p) * vec3u(1597334677u, 3812015801u, 2798796415u);
-    let a = battre(q.x ^ q.y ^ q.z ^ 1979697957u);
-    let b = battre(a);
-    let c = battre(b);
-    let d = battre(c);
-    return vec4f(vec4u(a, b, c, d) & vec4u(65535u)) / 65535.0;
-}
-// Plus grand écart que ces cratères ajoutent au sol [m].
-const CRATERE_HAUT = 60.0;
-// Finesse des données les plus fines [rad].
-fn maille_fine() -> f32 {
-    return 0.5 * PI / TUILE / exp2(corps.fines[2].y);
-}
-fn cratere_utile(largeur: f32) -> bool {
-    return effet(DETAIL_LUNE) && corps.fines[2].z > 0.0 && largeur < 0.5 * maille_fine();
-}
-// Une période du bruit vaut 16 mailles des données. Pente typique : quelques degrés, comme le régolithe.
-fn ondulations(n: vec3f, largeur: f32) -> vec4f {
-    var somme = vec4f(0.0);
-    var tours = 1.0 / (16.0 * maille_fine());
-    for (var i = 0; i < 2; i++) {
-        let niveau = log2(largeur * tours * 64.0) + 0.5;
-        if niveau > 4.0 {
-            break;
-        }
-        let e = exp2(max(niveau, 0.0)) / 64.0;
-        let p = n * tours + f32(i) * 0.37;
-        let l = max(niveau, 0.0);
-        let h = textureSampleLevel(bruit, repete, p, l).r;
-        let d = vec3f(
-            textureSampleLevel(bruit, repete, p + vec3f(e, 0.0, 0.0), l).r,
-            textureSampleLevel(bruit, repete, p + vec3f(0.0, e, 0.0), l).r,
-            textureSampleLevel(bruit, repete, p + vec3f(0.0, 0.0, e), l).r,
-        ) - h;
-        let force = 0.0065;
-        somme += vec4f(d / e * force, h * force / tours);
-        tours *= 9.3;
-    }
-    return somme;
-}
-
-// Pente (xyz) et hauteur [rayons] (w). `largeur` : finesse de l'image [rad].
-fn crateres(n: vec3f, largeur: f32) -> vec4f {
-    if !cratere_utile(largeur) {
-        return vec4f(0.0);
-    }
-    let tour = mat3x3f(vec3f(0.36, -0.8, 0.48), vec3f(0.48, 0.6, 0.64), vec3f(-0.8, 0.0, 0.6));
-    var axes = mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
-    var somme = vec4f(0.0);
-    var cote = min(CRATERE_GROS * corps.a.x, 2.5 * maille_fine());
-    for (var i = 0; i < 9; i++) {
-        let vu = 1.0 - smoothstep(0.10, 0.25, largeur / cote);
-        if vu <= 0.0 {
-            break;
-        }
-        let g = axes * n / cote;
-        let c = floor(g);
-        let s = semer(vec3i(c) + vec3i(i * 131));
-        // Rayon en part de maille. Bord compris, le cratère tient dans la sienne.
-        let r = mix(0.10, 0.34, s.w);
-        let vers = g - c - (0.5 + (s.xyz - 0.5) * (1.0 - 2.9 * r));
-        let d = length(vers);
-        let x = d / r;
-        if x < 1.45 {
-            // Jeune et creux, ou vieux et comblé : la profondeur va d'un cinquième du diamètre à presque rien.
-            let age = fract(s.w * 71.3 + s.x * 13.7);
-            let creux = vu * 0.40 * r * cote * mix(0.05, 0.9, pow(age, 3.5));
-            let bord = 0.20 * exp(-14.0 * (x - 1.02) * (x - 1.02));
-            let fin = 1.0 - smoothstep(1.2, 1.45, x);
-            let dedans = x < 1.0 && x > 0.28;
-            somme.w += creux * (select(0.0, max(x * x - 1.0, -0.92), x < 1.0) + bord * fin);
-            let pente = select(0.0, 2.0 * x, dedans) - 28.0 * (x - 1.02) * bord * fin;
-            somme += vec4f(vers * axes * (creux * pente / (max(d, 1e-4) * r * cote)), 0.0);
-        }
-        cote *= 0.47;
-        // Les mailles d'une taille ne s'alignent pas sur celles d'une autre.
-        axes = tour * axes;
-    }
-    // Entre les cratères, un sol remué de longue date : ondulations douces, jusqu'à la finesse de l'image.
-    somme += ondulations(n, largeur);
-    return somme;
-}
+// Horizon vers le Soleil, dans les mêmes couches que `pile_relief`. `horizon.wgsl`.
+@group(1) @binding(13) var horizons: texture_2d_array<f32>;
+@group(1) @binding(14) var pentes: texture_2d_array<f32>;
+const PROCHES = true;
 
 struct Contact {
     // Part du point d'image couverte.
     part: f32,
     s: f32,
+    // Distance à la caméra, avec toute sa précision.
+    t: f32,
 };
 
 // Avance tant que le relief est sous le rayon. Le pas suit la hauteur libre, la descente du rayon et une pente de 31°,
@@ -128,7 +37,7 @@ struct Contact {
 fn parcourir(r: Rayon) -> Contact {
     let dehors = 1.0 + corps.a.z;
     if r.b2 >= dehors * dehors {
-        return Contact(0.0, 0.0);
+        return Contact(0.0, 0.0, 0.0);
     }
     let bord = sqrt(dehors * dehors - r.b2);
     var s = max(-bord, r.camera);
@@ -142,15 +51,12 @@ fn parcourir(r: Rayon) -> Contact {
         let l = length(p);
         let largeur = point_a(r, s);
         let h = hauteur(p / l, largeur);
-        var ecart = (r.b2 - 1.0 + s * s) / (l + 1.0) - h;
-        // De plus loin, ces quelques mètres ne déplacent pas le sol d'un point : la pente et l'ombre suffisent.
-        if largeur < 3.0 * corps.a.x && ecart < CRATERE_HAUT * corps.a.x {
-            ecart -= crateres(p / l, largeur).w;
-        }
+        let ecart = (r.b2 - 1.0 + s * s) / (l + 1.0) - h;
         if ecart <= 0.0 {
             // Sécante entre les deux derniers points.
             let t = clamp(ecart_avant / max(ecart_avant - ecart, 1e-12), 0.0, 1.0);
-            return Contact(1.0, mix(avant, s, t));
+            let ici = mix(avant, s, t);
+            return Contact(1.0, ici, ici - r.camera);
         }
         libre = min(libre, ecart / max(largeur, 1e-9));
         if s >= fond {
@@ -161,27 +67,29 @@ fn parcourir(r: Rayon) -> Contact {
         s = min(s + max(ecart / (abs(s) / l + 0.6), largeur * 0.5), fond);
     }
     if fond < bord {
-        return Contact(1.0, fond);
+        return Contact(1.0, fond, fond - r.camera);
     }
     // Raté de moins d'un point : bord adouci.
-    return Contact(clamp(1.0 - libre, 0.0, 1.0), 0.0);
+    return Contact(clamp(1.0 - libre, 0.0, 1.0), 0.0, -r.camera);
 }
 
-// Ombre portée par les petits cratères, sur quelques centaines de mètres : l'autre s'occupe du relief mesuré.
-fn ombre_crateres(p: vec3f, n: vec3f, u: vec3f, taille: f32, largeur: f32) -> f32 {
-    let mu = dot(n, u);
-    if !cratere_utile(largeur) || mu > 0.7 {
-        return 1.0;
+// Sol en triangles : la plus proche des surfaces vues par ce point d'image. Les prises qui tombent dans une fente prennent la sphère.
+fn lire_maillage(r: Rayon, place: vec2f) -> Contact {
+    var proche = 1e9;
+    var t: vec4f;
+    for (var k = 0; k < 4; k++) {
+        t[k] = textureLoad(sol_vu, vec2i(place), k).r;
+        proche = min(proche, select(1e9, t[k], t[k] > 0.0));
     }
-    let ici = crateres(n, largeur).w;
-    var s = 1.5 * largeur;
-    var angle = 1.0;
-    for (var i = 0; i < 9; i++) {
-        let q = normalize(p + u * s);
-        angle = min(angle, (s * mu + ici - crateres(q, largeur + 0.08 * s).w) / s);
-        s *= 1.55;
+    let dedans = 1.0 + corps.a.y;
+    if proche > 1e8 {
+        return Contact(0.0, 0.0, 0.0);
     }
-    return smoothstep(-taille, taille + 0.02, angle);
+    let vus = select(vec4f(0.0), vec4f(1.0), t > vec4f(0.0));
+    let siens = vus * select(vec4f(0.0), vec4f(1.0), t < vec4f(1.03 * proche));
+    let plein = r.camera < 0.0 && r.b2 < dedans * dedans;
+    let loin = dot(t, siens) / dot(siens, vec4f(1.0));
+    return Contact(select(0.25 * dot(vus, vec4f(1.0)), 1.0, plein), r.camera + loin, loin);
 }
 
 fn table_phase(g: f32) -> f32 {
@@ -190,6 +98,19 @@ fn table_phase(g: f32) -> f32 {
     let a = phases[i / 4u][i % 4u];
     let b = phases[(i + 1u) / 4u][(i + 1u) % 4u];
     return mix(a, b, x - f32(i));
+}
+
+// Tout sol lunaire renvoie plus de rouge que de vert, et plus de vert que de bleu. Dans les pentes à l'ombre, la carte dit parfois le
+// contraire : un versant turquoise.
+fn teinte_possible(c: vec3f) -> vec3f {
+    return vec3f(clamp(c.r, c.g, 1.25 * c.g), c.g, clamp(c.b, 0.75 * c.g, c.g));
+}
+
+// Éclat d'un sol poudreux. McEwen : Lommel-Seeliger près de l'opposition, vers Lambert aux grands angles.
+fn renvoi_du_sol(mu0: f32, mu: f32, g: f32) -> f32 {
+    let d = g * 180.0 / PI;
+    let part = clamp(1.0 + d * (-0.019 + d * (2.42e-4 - 1.46e-6 * d)), 0.0, 1.0);
+    return (part * 2.0 * mu0 / (mu0 + mu) + (1.0 - part) * mu0) * table_phase(g);
 }
 
 // Lumière de l'étoile après le corps écran : part directe, puis lueur rouge courbée par son air.
@@ -213,34 +134,55 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
     if r.camera > 0.0 && r.b2 > 1.0 {
         discard;
     }
+    let maille = corps.aplati.w > 0.0;
     var c: Contact;
-    if corps.b.x > 0.0 {
+    if maille {
+        c = lire_maillage(r, place.xy);
+    } else if corps.b.x > 0.0 {
         c = parcourir(r);
     } else {
-        let b = sqrt(r.b2);
-        c = Contact(clamp(0.5 + (1.0 - b) / max(point_a(r, 0.0), 1e-9), 0.0, 1.0), -sqrt(max(1.0 - r.b2, 0.0)));
+        let s = -sqrt(max(1.0 - r.b2, 0.0));
+        c = Contact(clamp(0.5 + (1.0 - sqrt(r.b2)) / max(point_a(r, 0.0), 1e-9), 0.0, 1.0), s, s - r.camera);
     }
     c.part *= corps.d0.w;
     if c.part <= 0.0 {
         discard;
     }
+    return vec4f(exposer(eclairer(r, c)) * c.part, c.part);
+}
+
+// Luminance du sol en ce point [cd/m²].
+fn eclairer(r: Rayon, c: Contact) -> vec3f {
+    let maille = corps.aplati.w > 0.0;
     let p = r.q + r.d * c.s;
     let n = normale(normalize(p));
-    let e = empreinte(r, c.s, n);
+    // Comptée depuis la caméra : tout près, passer par le centre de l'astre perdrait dix centimètres.
+    var depuis = r;
+    depuis.camera = 0.0;
+    let e = empreinte(depuis, c.t, n);
     let largeur = sqrt(length(e.x) * length(e.y));
+    var lieu = lieu_de(n);
+    if maille {
+        lieu = lieu_vu(r.d * c.t * corps.rayons.xyz, n);
+    }
     let uv = place_equirect(n);
     let large = textureSampleGrad(couleur, carte, uv, variation_equirect(n, e.x), variation_equirect(n, e.y)).rgb;
-    let detail = lire_fine(0u, pile_couleur, carte, lieu_de(n), n, e.x, e.y, corps.fines[0]);
-    let albedo = mix(large, detail.rgb, detail.a) * corps.a.w;
+    let detail = lire_fine(0u, pile_couleur, carte, lieu, n, e.x, e.y, corps.fines[0]);
+    var albedo = teinte_possible(mix(large, detail.rgb, detail.a)) * corps.a.w;
 
-    let fine = maille_ici(n, largeur);
-    let pas = max(largeur, fine);
     let b = base_locale(n);
-    var pente = pente_mesuree(n, b, pas);
-    if cratere_utile(largeur) {
-        // La pente des données se mesure à leur finesse, celle des petits cratères se calcule.
-        let k = crateres(n, largeur).xyz;
-        pente += vec2f(dot(k, b.est), dot(k, b.nord));
+    let ici = relief_ici(lieu, n, b, largeur, false);
+    var pente = ici.pente;
+    var ajoute = Sol(vec3f(0.0), 0.0, 1.0, -9.0, 0.0);
+    if effet(DETAIL_LUNE) {
+        // La pente des relevés se mesure à leur finesse, celle du reste se calcule.
+        let u = corps.lumieres[0].direction.xyz;
+        let a_plat = normalize(u - n * dot(n, u) + b.est * 1e-6);
+        // Rasant, un point d'image couvre une longue bande : le détail s'y efface plus tôt.
+        let bande = sqrt(largeur * max(length(e.x), length(e.y)));
+        ajoute = regolithe(lieu, n, bande, a_plat, dot(pente, vec2f(dot(a_plat, b.est), dot(a_plat, b.nord))), dot(n, u) / max(length(u - n * dot(n, u)), 0.05));
+        pente += vec2f(dot(ajoute.pente, b.est), dot(ajoute.pente, b.nord));
+        albedo *= ajoute.clarte;
     }
     let m = normalize(n - b.est * pente.x - b.nord * pente.y);
 
@@ -258,22 +200,34 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
         }
         let mu = max(dot(m, vue), 0.02);
         let g = acos(clamp(dot(u, vue), -1.0, 1.0));
-        // McEwen : Lommel-Seeliger près de l'opposition, vers Lambert aux grands angles.
-        let d = g * 180.0 / PI;
-        let part = clamp(1.0 + d * (-0.019 + d * (2.42e-4 - 1.46e-6 * d)), 0.0, 1.0);
-        let loi = part * 2.0 * mu0 / (mu0 + mu) + (1.0 - part) * mu0;
-        var lumiere = source.eclairement.rgb * (loi * table_phase(g) / PI);
+        var lumiere = source.eclairement.rgb * (renvoi_du_sol(mu0, mu, g) / PI);
         // Le clair de Terre est dix mille fois plus faible que le Soleil : ses ombres ne se voient que la nuit.
         if effet(OMBRES_RELIEF) && corps.b.x > 0.0 && dot(n, u) < 0.85 && (j == 0 || dot(n, corps.lumieres[0].direction.xyz) < 0.0) {
-            lumiere *= ombre_relief(p + n * (largeur * 0.5), u, source.direction.w, largeur, fine, corps.a.yz);
-            if j == 0 && lumiere.g > 0.0 {
-                lumiere *= ombre_crateres(p, n, u, source.direction.w, largeur);
+            if j == 0 && ici.horizon >= 0.0 {
+                lumiere *= smoothstep(-source.direction.w, source.direction.w, asin(clamp(dot(n, u), -1.0, 1.0)) - ici.horizon);
+            } else {
+                // Le sol relevé seul : les ombres du reste se cherchent à part.
+                let pied = n * (1.0 + hauteur_au(lieu, n, largeur) + 0.3 * largeur);
+                lumiere *= ombre_relief(pied, u, source.direction.w, largeur, ici.maille, corps.a.yz);
+            }
+            if j == 0 && lumiere.g > 0.0 && effet(DETAIL_LUNE) {
+                // Le Soleil a une largeur, et un point d'image aussi : l'ombre a un bord doux.
+                let libre = dot(n, u) - ajoute.horizon * sqrt(max(1.0 - dot(n, u) * dot(n, u), 0.0));
+                lumiere *= smoothstep(-0.005 - min(ajoute.flou, 0.3), 0.005 + min(ajoute.flou, 0.3), libre);
             }
         }
+        var recue = vec3f(1.0);
         if j == 0 {
-            lumiere *= eclairee(p);
+            recue = eclairee(p);
+            lumiere *= recue;
         }
         total += albedo * lumiere;
+        if maille && j == 0 {
+            // Le sol éclairé d'en face et d'alentour : un sur dix de ce qu'il reçoit, d'autant plus que l'on voit moins de ciel.
+            let ciel = min(select(1.0, ici.ciel, ici.ciel >= 0.0), 0.5 + 0.5 * dot(m, n));
+            let alentour = source.eclairement.rgb * recue * (max(dot(n, u), 0.0) * albedo / PI);
+            total += albedo * alentour * (1.0 - ciel + 0.03);
+        }
     }
-    return vec4f(exposer(total) * c.part, c.part);
+    return total;
 }

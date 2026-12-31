@@ -91,9 +91,9 @@ fn ranger(l: Lieu, niveau: u32) -> Rangement {
 // Tuiles présentes de chaque archive. Une table de hachage : elle ne pèse rien pour ce qui n'est pas là, à tout niveau.
 struct Index {
     // Par couche : part de son fondu, base et pas de ses hauteurs [m].
-    couches: array<vec4f, 256>,
+    couches: array<vec4f, 512>,
     // Clé, puis couche et couche d'avant. `tuiles.rs` l'écrit.
-    cases: array<vec2u, 2048>,
+    cases: array<vec2u, 4096>,
 };
 fn chercher(rang: u32, face: u32, tuile: vec2u, niveau: u32) -> u32 {
     let cle = tuile.x | tuile.y << 16u;
@@ -101,7 +101,7 @@ fn chercher(rang: u32, face: u32, tuile: vec2u, niveau: u32) -> u32 {
     var h = cle * 2654435761u ^ bas * 2246822519u;
     h ^= h >> 15u;
     for (var i = 0u; i < 16u; i++) {
-        let c = index_tuiles[rang].cases[(h + i) & 2047u];
+        let c = index_tuiles[rang].cases[(h + i) & 4095u];
         if c.y == 0u {
             return 0u;
         }
@@ -136,7 +136,7 @@ fn placer(rang: u32, l: Lieu, d: vec3f, largeur: f32, reglage: vec4f) -> PlaceTu
     var niveau = voulu;
     var c = chercher(rang, l.face, ranger(l, u32(voulu)).tuile, u32(voulu));
     if c == 0u {
-        // Rien d'aussi fin ici. Les niveaux présents se suivent depuis le plus large : on coupe en deux.
+        // Rien d'aussi fin ici. Les niveaux se suivent depuis le plus large, `ecrire` y veille : on coupe en deux.
         var bas = premier - 1;
         var haut = voulu;
         for (var k = 0; k < 5 && haut - bas > 1; k++) {
@@ -151,16 +151,21 @@ fn placer(rang: u32, l: Lieu, d: vec3f, largeur: f32, reglage: vec4f) -> PlaceTu
         }
         niveau = bas;
     }
-    p.presente = c != 0u;
+    if (c >> 31u) == 0u && ((c >> 30u) & 1u) == 1u {
+        // Un niveau qui manque : sa case dit quelle tuile plus large est là.
+        niveau = i32((c >> 26u) & 15u);
+        c = chercher(rang, l.face, ranger(l, u32(niveau)).tuile, u32(niveau));
+    }
+    p.presente = (c >> 31u) == 1u;
     if !p.presente {
         return p;
     }
     p.face = axes_de_face(l.face);
     p.ma = dot(d, p.face.m);
     p.uv = vec2f(dot(d, p.face.s), dot(d, p.face.t)) / p.ma * 0.5 + 0.5;
-    p.couche = vec2i(i32((c >> 8u) & 255u), select(-1, i32((c >> 16u) & 255u), (c >> 28u) == 1u));
+    p.couche = vec2i(i32((c >> 8u) & 511u), select(-1, i32((c >> 17u) & 511u), ((c >> 30u) & 1u) == 1u));
     p.part = index_tuiles[rang].couches[p.couche.x].x;
-    let nb = (c >> 24u) & 15u;
+    let nb = (c >> 26u) & 15u;
     p.a = (ranger(l, u32(niveau)).dans * TUILE + TUILE_MARGE) / TUILE_GRANDE;
     p.b = (ranger(l, nb).dans * TUILE + TUILE_MARGE) / TUILE_GRANDE;
     p.echelle = vec2f(exp2(f32(niveau)), exp2(f32(nb))) * (TUILE / TUILE_GRANDE);
@@ -186,6 +191,23 @@ fn borner(g: vec2f, autre: vec2f, echelle: f32) -> vec2f {
     let reduit = exp2(max(log2(min(long, length(autre) * echelle) * TUILE_GRANDE), 0.0));
     let place = 2.0 * max(TUILE_MARGE - reduit, reduit) / TUILE_GRANDE;
     return g * min(1.0, place / max(long, 1e-9));
+}
+
+// Une carte bien plus large que le point d'image : sa tuile la plus fine, une seule lecture. La part, en y, est nulle s'il faut
+// passer par `lire_fine`. Au sol, le masque de la mer a un point tous les 305 m et coûtait autant que la photo.
+fn lire_large(rang: u32, pile: texture_2d_array<f32>, s: sampler, l: Lieu, largeur: f32, reglage: vec4f) -> vec2f {
+    let niveau = u32(max(reglage.y, 0.0));
+    if reglage.z < 1.0 || largeur * TUILE * exp2(reglage.y) > 0.25 * 0.5 * PI {
+        return vec2f(0.0);
+    }
+    let ici = ranger(l, niveau);
+    let c = chercher(rang, l.face, ici.tuile, niveau);
+    let couche = (c >> 8u) & 511u;
+    // Dernier bit faux : aucune tuile, ou un niveau qui manque.
+    if (c >> 31u) == 0u || index_tuiles[rang].couches[couche].x < 1.0 {
+        return vec2f(0.0);
+    }
+    return vec2f(textureSampleLevel(pile, s, (ici.dans * TUILE + TUILE_MARGE) / TUILE_GRANDE, couche, 0.0).r, 1.0);
 }
 
 // Côté d'un point de la dernière tuile lue par `lire_fine` [rad]. Zéro : aucune.

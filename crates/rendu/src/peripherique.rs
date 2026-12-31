@@ -119,11 +119,13 @@ fn api_du_systeme() -> wgpu::Backends {
 const REQUISES: wgpu::Features =
     wgpu::Features::TEXTURE_COMPRESSION_BC.union(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
 
-/// Le socle de WebGPU, et plus d'images lues à la fois : la Terre en demande dix-huit. Metal et Direct3D 12 en offrent
-/// au moins cent vingt-huit.
+/// Le socle de WebGPU, et plus d'images lues à la fois : dessiner la Terre en demande trente-trois. Metal et Direct3D 12
+/// en offrent au moins cent vingt-huit.
 fn socle() -> wgpu::Limits {
     wgpu::Limits {
-        max_sampled_textures_per_shader_stage: 32,
+        max_sampled_textures_per_shader_stage: 40,
+        // Deux fois le minimum de la norme : Metal et Direct3D 12 en tiennent 2 048.
+        max_texture_array_layers: crate::tuiles::PILE_MAX,
         ..wgpu::Limits::default()
     }
 }

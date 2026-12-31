@@ -28,7 +28,8 @@ jobs:
           mkdir -p ../essai/references && cp crates/rendu/tests/references/*.png ../essai/references/
           cygpath -w "$PWD/crates/rendu/tests/references" > ../essai/chemin.txt
           echo "$GITHUB_SHA" > ../essai/revision.txt
-          cd .. && 7z a -tzip -mx=1 kerr-windows-essai.zip ./essai/* && sha256sum kerr-windows-essai.zip | tee kerr-windows-essai.zip.sha256
+          # GitHub refuse une pièce de plus de 2 Go : l'archive se découpe. 7-Zip les réunit en ouvrant la première.
+          cd .. && 7z a -tzip -mx=1 -v1900m kerr-windows-essai.zip ./essai/* && sha256sum kerr-windows-essai.zip.* | tee kerr-windows-essai.sha256
       - name: Publier la préversion
         env:
           GH_TOKEN: ${{ github.token }}
@@ -36,4 +37,4 @@ jobs:
           gh release delete essai-windows --yes --cleanup-tag || true
           gh release create essai-windows --prerelease --latest=false --target "$GITHUB_SHA" \
             --title "Essai Windows" --notes "Paquet d'essai sur GPU, révision $GITHUB_SHA. Pas une version de jeu." \
-            ../kerr-windows-essai.zip ../kerr-windows-essai.zip.sha256
+            ../kerr-windows-essai.zip.* ../kerr-windows-essai.sha256

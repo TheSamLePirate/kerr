@@ -41,11 +41,18 @@ jobs:
         hote: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.hote }}
     # Le rendu logiciel de Windows dessine chaque essai sans GPU.
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - run: rustc -vV
       - run: cargo test --locked --workspace
+      # Ce qu'a dessiné une vue trop loin de sa référence : sans l'image, l'écart ne dit pas où il est.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ecarts-${{ matrix.hote }}
+          path: target/ecarts
+          if-no-files-found: ignore
       - run: cargo run --locked --release -p kerr-banc -- j01
       # Direct3D 12 logiciel (WARP) : vérifie des résultats, ne dit rien d'une cadence.
       - name: Sonde Direct3D 12

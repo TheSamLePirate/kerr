@@ -39,8 +39,9 @@ use crate::reglages::{self, Reglages};
 const FICHIER: &str = "partie.kerr";
 /// Cadence la plus haute, décidée par Sam.
 const IMAGES_MAX: f64 = 120.0;
-/// Tuiles copiées sur le GPU par image, au plus : quatre pèsent moins de 1,5 Mio.
-const TUILES_PAR_IMAGE: usize = 4;
+/// Tuiles copiées sur le GPU par image, au plus : une milliseconde de processeur sur Mac mini M1. À quatre, la couleur du sol
+/// restait trois fois trop floue pendant un tour sur soi-même.
+const TUILES_PAR_IMAGE: usize = 8;
 /// Au-delà, le programme a été suspendu : la partie ne saute pas d'autant.
 const TROU: Duree = Duree::secondes(1);
 /// Essais pour retrouver la carte graphique après une perte, et pause entre deux.
@@ -307,7 +308,8 @@ impl Application {
             t.height
         );
         let p = Arc::new(p);
-        let mut moteur = Moteur::new(&p, surface.format()).map_err(|e| e.to_string())?;
+        let mut moteur =
+            Moteur::new(&p, surface.format(), &kerr_hote::equipe::ensemble).map_err(|e| e.to_string())?;
         moteur.effets = self.reglages.effets;
         let police = |n: &str| {
             let f = self.options.contenu.join("polices").join(n);
@@ -955,7 +957,7 @@ impl Application {
                     for t in c.tuiles(TUILES_PAR_IMAGE) {
                         s.poser(&g.p, t.carte, t.cle, t.tuile.as_ref());
                     }
-                    for d in s.demander(&cliche, taille) {
+                    for d in s.demander(&cliche, g.moteur.effets.taille(taille)) {
                         let (carte, cle) = (d.carte, d.cle);
                         if !c.demander(d) {
                             s.abandonner(carte, cle);
@@ -987,6 +989,7 @@ impl Application {
                 Err(e) => faute = Some(format!("Image non enregistrée : {e}")),
             }
         }
+        let dessinee = self.horloge.maintenant();
         g.plume.poser(&g.p, &page, &vue, taille)?;
         let index = g.p.queue.submit([]);
         if let Some(i) = montree {
@@ -1002,15 +1005,20 @@ impl Application {
         self.montree = suivie.then_some(presentee);
         let _ = g.p.device.poll(wgpu::PollType::Poll);
         let fin = self.horloge.maintenant();
+        let travail = (dessinee - debut) - (pris - attente);
         if self.contexte.chargement.is_none() {
             let gpu: Duration = g.moteur.durees().map_or(Duration::ZERO, |d| d.iter().sum());
             // Une image d'avance de plus laisse le processeur et le GPU travailler ensemble.
-            let processeur = ((fin - debut) - (pris - attente)).en_secondes();
-            self.cadence.noter(if self.options.avance > 1 {
+            // L'envoi n'est pas du travail : il attend une carte en retard, et compterait son temps deux fois.
+            let processeur = travail.en_secondes();
+            let cout = if self.options.avance > 1 {
                 processeur.max(gpu.as_secs_f64())
             } else {
                 processeur + gpu.as_secs_f64()
-            });
+            };
+            if let Some(periode) = periode {
+                self.cadence.noter(cout, periode.en_secondes());
+            }
         }
         if let (Some(m), Some(periode)) = (&mut self.mesures, periode) {
             m.presentee(
@@ -1019,7 +1027,9 @@ impl Application {
                 Image {
                     periode,
                     attente: pris - attente,
-                    processeur: (fin - debut) - (pris - attente),
+                    processeur: travail,
+                    dessin: dessinee - pris,
+                    envoi: fin - dessinee,
                     gpu: g.moteur.durees(),
                 },
             );
@@ -1052,12 +1062,11 @@ impl Application {
     }
 
     /// Attend le moment de l'image suivante : un rythme régulier, jamais plus rapide que voulu.
-    fn patienter(&self) {
-        // L'écran bat un peu plus vite ou plus lentement que l'horloge : on laisse un vingtième.
-        let periode = self.cadence.periode() * 0.95;
-        let reste = (self.avant - self.horloge.maintenant()).en_secondes() + periode;
-        if reste > 0.0 {
-            std::thread::sleep(Duration::from_secs_f64(reste.min(0.1)));
+    fn patienter(&mut self) {
+        let zero = Instant::new(Duree::ZERO);
+        let heure = self.cadence.suivante((self.avant - zero).en_secondes());
+        if let Some(h) = Duree::depuis_secondes(heure) {
+            self.horloge.attendre(zero + h);
         }
     }
 
@@ -1243,7 +1252,11 @@ impl ApplicationHandler for Application {
                     ..Geste::default()
                 }));
             }
-            WindowEvent::Occluded(cachee) => self.cachee = cachee,
+            WindowEvent::Occluded(cachee) => {
+                self.cachee = cachee;
+                // Le temps passé cachée n'est pas une période.
+                self.montree = None;
+            }
             WindowEvent::RedrawRequested if !self.cachee => {
                 self.tour(boucle);
                 if let Some(g) = &self.gpu {

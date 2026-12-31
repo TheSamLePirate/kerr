@@ -19,21 +19,56 @@ const SOMMET_BAS: u8 = 13;
 pub struct Extremes {
     pub cote: usize,
     pub valeurs: Vec<u8>,
+    /// Plus bas sommet de chaque case. Une base ne reste jamais au-dessus : `interpreter` la descend sous le sommet. Vide
+    /// pour une autre grandeur.
+    pub creux: Vec<u8>,
 }
 
 /// Plus haut sommet de chaque case, zéro si elle est claire.
 pub fn sommets(i: &Image) -> Extremes {
-    extremes(
+    let hauts = extremes(
         i,
         CASE,
         0,
         |c, v, a: u8| if c[0] > RIEN { a.max(v).max(SOMMET_BAS) } else { a },
-    )
+    );
+    let creux = extremes(i, CASE, 255, |c, v, a: u8| {
+        if c[0] > RIEN { a.min(v.max(SOMMET_BAS)) } else { a }
+    });
+    Extremes {
+        creux: creux.valeurs,
+        ..hauts
+    }
 }
 /// Plus basse base de chaque case. La carte des bases est deux fois plus grossière que celle des sommets.
 pub fn bases(i: &Image) -> Extremes {
     extremes(i, CASE / 2, 255, |c, _, a: u8| a.min(c[0]))
 }
+/// Plus bas et plus haut sommet autour de chaque point, en demi-finesse. Là où ils s'écartent, deux nappes se superposent.
+pub fn nappes(i: &Image) -> Image {
+    let n = i.largeur / 2;
+    let lu = |x: usize, y: usize| i.octets[2 * (y * i.largeur + x) + 1];
+    let mut octets = Vec::with_capacity(2 * n * n);
+    for y in 0..n {
+        for x in 0..n {
+            // Le carré de quatre points et ceux qui le touchent.
+            let autour = |k: usize| (2 * k).saturating_sub(1)..(2 * k + 3).min(i.largeur);
+            let (mut bas, mut haut) = (255, 0);
+            for v in autour(y).flat_map(|j| autour(x).map(move |i| (i, j))) {
+                let v = lu(v.0, v.1);
+                (bas, haut) = (v.min(bas), v.max(haut));
+            }
+            octets.extend([bas, haut]);
+        }
+    }
+    Image {
+        largeur: n,
+        hauteur: n,
+        canaux: i.canaux,
+        octets,
+    }
+}
+
 fn extremes(i: &Image, case: usize, depart: u8, f: impl Fn(&[u8], u8, u8) -> u8) -> Extremes {
     let cote = i.largeur / case;
     let mut valeurs = vec![depart; cote * cote];
@@ -41,7 +76,11 @@ fn extremes(i: &Image, case: usize, depart: u8, f: impl Fn(&[u8], u8, u8) -> u8)
         let v = &mut valeurs[k / i.largeur / case * cote + k % i.largeur / case];
         *v = f(c, c[1], *v);
     }
-    Extremes { cote, valeurs }
+    Extremes {
+        cote,
+        valeurs,
+        creux: Vec::new(),
+    }
 }
 
 /// Cases d'une face pour les sommets du relief : quarante kilomètres sur la Terre, onze sur la Lune.
@@ -86,11 +125,13 @@ pub fn reliefs(r: &Relief, (bas, haut): (f64, f64), marge: impl Fn(f64) -> f64) 
         .map(|valeurs| Extremes {
             cote: COTE_RELIEF,
             valeurs,
+            creux: Vec::new(),
         })
         .collect();
     let vides = Extremes {
         cote: COTE_RELIEF,
         valeurs: vec![0; COTE_RELIEF * COTE_RELIEF],
+        creux: Vec::new(),
     };
     niveaux(&sommets.iter().collect::<Vec<_>>(), &[&vides; 6])
 }
@@ -130,8 +171,14 @@ pub fn niveaux(sommets: &[&Extremes], bases: &[&Extremes]) -> Vec<Niveau> {
     let mut brut: Niveau = sommets
         .iter()
         .zip(bases)
-        .map(|(s, b)| s.valeurs.iter().zip(&b.valeurs).map(|(&s, &b)| [s, b]).collect())
+        .map(|(s, b)| {
+            let creux = s.creux.iter().copied().chain(core::iter::repeat(255));
+            let deux = s.valeurs.iter().zip(&b.valeurs).zip(creux);
+            deux.map(|((&s, &b), c)| [s, b.min(c)]).collect()
+        })
         .collect();
+    // Une nappe se prolonge d'une case au plus au-delà de sa mesure : `nappes`.
+    brut = elargir(&brut, cote);
     let mut sortie = Vec::new();
     loop {
         sortie.push(elargir(&brut, cote));
@@ -251,6 +298,50 @@ mod essais {
         assert!(n[0][1].iter().all(|c| c[0] == 0));
         for niveau in &n {
             assert!(niveau[0].contains(&[180, 10]));
+        }
+    }
+
+    /// La carte des bases, plus grossière, peut annoncer une base plus haute que le sommet d'à côté. Le moteur la descend
+    /// alors sous ce sommet, et la borne avec elle.
+    #[test]
+    fn une_base_ne_depasse_pas_le_sommet() {
+        let carte = sommets(&image(64, &[(20, 20, [200, 25])], [200, 150]));
+        let plate = bases(&image(32, &[], [120, 0]));
+        let n = niveaux(&[&carte; 6], &[&plate; 6]);
+        assert_eq!(n[0][0][5 * 16 + 5], [150, 25]);
+        assert_eq!(n[0][0][12 * 16 + 12], [150, 120]);
+    }
+
+    /// Une nappe se prolonge au-delà de sa mesure : un saut d'une case ne doit pas la traverser.
+    #[test]
+    fn deux_nappes_restent_dans_les_bornes() {
+        // Un point sur sept très haut, à des places sans ordre.
+        let points: Vec<_> = (0..64 * 64)
+            .filter(|k| (k * 2_654_435_761_usize % 4_294_967_296 / 65_536).is_multiple_of(7))
+            .map(|k| (k % 64, k / 64, [200, 180]))
+            .take(40)
+            .collect();
+        let carte = image(64, &points, [200, 30]);
+        let deux = nappes(&carte);
+        assert_eq!((deux.largeur, deux.hauteur), (32, 32));
+        let (x, y, _) = points[7];
+        assert_eq!(deux.octets[2 * (y / 2 * 32 + x / 2)..][..2], [30, 180]);
+        assert!(deux.octets.as_chunks::<2>().0.contains(&[30, 30]));
+        let hauts = sommets(&carte);
+        let plate = bases(&image(32, &[], [20, 0]));
+        let n = niveaux(&[&hauts; 6], &[&plate; 6]);
+        // Case par case, loin des bords de la face : la case et ses huit voisines.
+        for case in 0..14 * 14 {
+            let (cx, cy) = (1 + case % 14, 1 + case / 14);
+            // Les huit cases voisines : un saut s'y arrête au plus loin.
+            for (x, y) in (2 * cx - 2..2 * cx + 4).flat_map(|x| (2 * cy - 2..2 * cy + 4).map(move |y| (x, y)))
+            {
+                let (x, y) = (x.min(31), y.min(31));
+                assert!(
+                    deux.octets[2 * (y * 32 + x) + 1] <= n[0][0][cy * 16 + cx][0],
+                    "{cx} {cy} {x} {y}"
+                );
+            }
         }
     }
 

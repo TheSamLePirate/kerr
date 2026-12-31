@@ -20,8 +20,12 @@ pub struct Image {
     pub periode: Duree,
     /// Attente d'une image libre de l'écran.
     pub attente: Duree,
-    /// Travail du processeur, hors attente de l'écran.
+    /// Travail du processeur, hors attente de l'écran et de la carte.
     pub processeur: Duree,
+    /// Dans ce travail, préparer les commandes de la carte.
+    pub dessin: Duree,
+    /// Après lui, remettre l'image. Une carte en retard s'attend ici.
+    pub envoi: Duree,
     pub gpu: Option<Durees>,
 }
 
@@ -181,7 +185,7 @@ impl Mesures {
 
     pub fn tsv(&self) -> String {
         let mut t = format!(
-            "phase\tperiode_ms\tattente_ms\tprocesseur_ms\t{}\n",
+            "phase\tperiode_ms\tattente_ms\tprocesseur_ms\t{}\tdessin_ms\tenvoi_ms\n",
             ETAPES.map(|e| format!("{e}_ms")).join("\t")
         );
         for (n, i) in self.images.iter().enumerate() {
@@ -201,7 +205,7 @@ impl Mesures {
                     None => t.push('\t'),
                 }
             }
-            t.push('\n');
+            let _ = writeln!(t, "\t{:.3}\t{:.3}", ms(i.dessin), ms(i.envoi));
         }
         t
     }
@@ -285,6 +289,8 @@ mod essais {
             periode: Duree::fraction(ms, 1000).unwrap(),
             attente: Duree::ZERO,
             processeur: Duree::fraction(2, 1000).unwrap(),
+            dessin: Duree::ZERO,
+            envoi: Duree::ZERO,
             gpu: Some([Duration::from_millis(ms as u64); 4]),
         };
         let mut v = vec![image(16); 98];

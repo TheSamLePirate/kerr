@@ -5,7 +5,7 @@
 
 use kerr_mesures::angle::Radians;
 use kerr_mesures::longueur::Metres;
-use kerr_mesures::math::{PI, acos, exp, ln, racine, sin};
+use kerr_mesures::math::{FRAC_PI_2, PI, acos, cos, exp, ln, racine, sin};
 use kerr_mesures::repere::{Matrice3, Position, Vec3, Vitesse};
 use kerr_mesures::temps::{Duree, Instant, Tai};
 use kerr_monde::systeme::Systeme;
@@ -22,6 +22,10 @@ const PASSAGE_MAX: f64 = 4.0;
 const GARDE: f64 = 0.05;
 /// Hauteur gardée au-dessus du sol [m] : celle d'un regard debout.
 const DEBOUT: f64 = 1.7;
+
+/// Altitudes, en rayons, entre lesquelles le regard passe de l'image à l'horizon. Terre : de 1 300 à 190 km.
+const LOIN: f64 = 0.2;
+const PRES: f64 = 0.03;
 
 /// Geste continu du joueur, dans l'unité de l'image : 1 vaut la hauteur de la fenêtre.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -138,11 +142,32 @@ impl Pilote {
         let altitude = (p.distance.0 - pied).max(if sol.is_some() { DEBOUT } else { 0.0 });
         // Le sol suit la main : le même geste tourne moins quand on est près, ou à la loupe.
         let angle = (p.champ.0 * altitude / rayon.max(1.0)).min(PI);
-        p.longitude.0 -= g.orbite.0 * angle;
-        p.latitude.0 += g.orbite.1 * angle;
+        // De loin, le regard s'écarte dans l'image. Près du sol, il tourne autour de la verticale : l'horizon reste droit.
+        let pres = if p.cible == p.ancre {
+            1.0 - lisse((altitude / rayon.max(1.0) - PRES) / (LOIN - PRES))
+        } else {
+            0.0
+        };
+        // Vers la droite et vers le haut de l'image, puis vers l'est et vers le nord.
+        let (x, y) = (-g.orbite.0 * angle, g.orbite.1 * angle);
+        let (c, s) = if p.cible == p.ancre {
+            (cos(p.cap.0), sin(p.cap.0))
+        } else {
+            (1.0, 0.0)
+        };
+        // Un degré de longitude est plus court loin de l'équateur : sans cela, on ne marcherait pas droit devant soi.
+        let est = 1.0 + (cos(p.latitude.0) - 1.0) * pres;
+        p.longitude.0 += (x * c + y * s) / est;
+        p.latitude.0 += y * c - x * s;
         p.distance = Metres(pied + altitude * exp(-0.18 * g.approche));
-        p.ecart.0.0 += g.regard.0 * p.champ.0;
+        p.ecart.0.0 += g.regard.0 * p.champ.0 * (1.0 - pres);
+        p.cap.0 += g.regard.0 * p.champ.0 * pres;
         p.ecart.1.0 += g.regard.1 * p.champ.0;
+        if pres > 0.0 {
+            let limite = FRAC_PI_2 * (1.0 - pres);
+            p.ecart.1.0 = p.ecart.1.0.max(-limite);
+            p.redresser(limite);
+        }
         p.champ.0 *= exp(-0.12 * g.loupe);
         p.borner_sur(systeme, &avant, plancher);
     }
@@ -275,8 +300,14 @@ impl Pilote {
         m.champ.0 = m.champ.0 * exp(ln(d.champ.0 / m.champ.0) * k);
         m.ecart.0.0 = vers(m.ecart.0.0, d.ecart.0.0);
         m.ecart.1.0 = vers(m.ecart.1.0, d.ecart.1.0);
+        m.cap = centrer(Radians(m.cap.0 + centrer(Radians(d.cap.0 - m.cap.0)).0 * k));
         m.correction = vers(m.correction, d.correction);
     }
+}
+
+fn lisse(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 
 fn duree(meme: bool, a: &Camera, ca: Vec3, b: &Camera, cb: Vec3) -> f64 {

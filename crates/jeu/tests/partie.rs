@@ -6,8 +6,9 @@ use std::io;
 use kerr_jeu::commande::{Commande, VITESSES, lire_date};
 use kerr_jeu::partie::{ErreurOuverture, Partie, RefusPartie};
 use kerr_mesures::identite::Nom;
+use kerr_mesures::math::{atan2, hypot};
 use kerr_mesures::temps::{DateUtc, Duree, QualiteUtc};
-use kerr_session::IdSession;
+use kerr_session::{Champ, IdSession};
 use kerr_vue::pilote::Geste;
 use proptest::prelude::*;
 
@@ -137,6 +138,9 @@ fn une_partie_se_rouvre_au_sol() {
     .unwrap();
     let c = attendre(&mut q, 60);
     assert!((q.tableau(&c).altitude - avant).abs() < 5.0);
+    // Le cadran compte depuis le sol, pas depuis l'ellipsoïde.
+    let hauteur = q.tableau(&c).hauteur.unwrap();
+    assert!((0.5..50.0).contains(&hauteur), "à {hauteur} m du sol");
 }
 
 /// Regarder un autre corps depuis le sol ne déplace pas la caméra, ni pendant le passage ni après.
@@ -255,6 +259,7 @@ fn commandes_ecrites() {
         "date 2026-08-12 17:46",
         "decaler -60",
         "regard 0.1 0.2",
+        "lieu 6.865 45.833",
         "loupe -1",
         "depart",
     ] {
@@ -273,6 +278,8 @@ fn commandes_ecrites() {
         "date hier",
         "aller",
         "aller Terre!",
+        "lieu 6.865",
+        "lieu 0 91",
         "orbite 1",
         "orbite inf 0",
         "depart vite",
@@ -283,6 +290,52 @@ fn commandes_ecrites() {
     let d = DateUtc::new(2016, 12, 31, 23, 59, 60).unwrap();
     assert_eq!(lire_date("2016-12-31T23:59:60Z"), Some(d));
     assert_eq!(lire_date("2017-12-31T23:59:60Z"), None);
+}
+
+/// Le lieu demandé, lu sur une carte, passe au milieu de l'image. Confondre sa latitude avec l'angle au centre de la Terre le
+/// manquerait de 21 km.
+#[test]
+fn un_lieu_se_rejoint() {
+    let mut p = commencer("terre-lune");
+    let distance = p.point().distance;
+    faire(&mut p, &["lieu 6.865 45.833"]);
+    let c = attendre(&mut p, 600);
+    assert_eq!(p.point().distance, distance);
+    let vue = &c.corps[0];
+    let v = vue.axes.appliquer(-vue.vers).unitaire().unwrap();
+    let (a, b) = vue.rayons;
+    // Normale de l'ellipsoïde au point visé : c'est elle qui donne la latitude d'une carte.
+    let normale = atan2(v.z / (b * b), hypot(v.x, v.y) / (a * a)).to_degrees();
+    let longitude = atan2(v.y, v.x).to_degrees();
+    assert!(
+        (normale - 45.833).abs() < 1e-3 && (longitude - 6.865).abs() < 1e-3,
+        "{normale} {longitude}"
+    );
+    let au_centre = atan2(v.z, hypot(v.x, v.y)).to_degrees();
+    assert!((au_centre - 45.833).abs() > 0.15, "{au_centre}");
+}
+
+/// Une partie d'avant le cap se rouvre le nord en haut. Un cap abîmé est refusé.
+#[test]
+fn un_cap_absent_vaut_le_nord() {
+    let mut p = commencer("terre-lune");
+    faire(&mut p, &["approcher 60", "regard 0.3 1.1"]);
+    assert!(p.point().cap.0 != 0.0);
+    let d = Champ::decoder(&p.sauvegarder()).unwrap();
+    let avec = |cap: Option<Champ>| {
+        let mut d = d.clone();
+        let Champ::Objet(partie) = &mut d else { panic!() };
+        let Some(Champ::Objet(vue)) = partie.get_mut("vue") else {
+            panic!()
+        };
+        match cap {
+            Some(c) => vue.insert("cap".into(), c),
+            None => vue.remove("cap"),
+        };
+        Partie::rouvrir(&d.encoder(), IdSession(2), &lire)
+    };
+    assert_eq!(avec(None).unwrap().point().cap.0, 0.0);
+    assert!(avec(Some(Champ::Texte("nord".into()))).is_err());
 }
 
 #[test]
@@ -354,7 +407,7 @@ proptest! {
 
     /// Suites quelconques de commandes : jamais de panique, une image à chaque pas, et une sauvegarde qui se rouvre.
     #[test]
-    fn suites_quelconques(gestes in prop::collection::vec((0u8..14, -2.0f64..2.0, -2.0f64..2.0), 1..40)) {
+    fn suites_quelconques(gestes in prop::collection::vec((0u8..15, -2.0f64..2.0, -2.0f64..2.0), 1..40)) {
         let mut p = commencer("clair-de-terre");
         for (g, a, b) in gestes {
             let c = match g {
@@ -367,6 +420,7 @@ proptest! {
                 6 => Commande::Exposer(a * 20.0),
                 7 => Commande::Depart,
                 8 => Commande::Vitesse(a * 1e6),
+                9 => Commande::Lieu(a * 100.0, b * 50.0),
                 _ => Commande::Geste(Geste { orbite: (a, b), approche: a * 9.0, regard: (b, a), loupe: b * 9.0 }),
             };
             let _ = p.commander(c);

@@ -16,6 +16,8 @@ const HAUTEURS: u32 = 96;
 const PROFONDEURS: u32 = 40;
 /// Au-delà, en rayons, la planète est assez petite pour que chaque point fasse son propre trajet.
 const PLUS_LOIN: f64 = 3.0;
+/// Altitudes entre lesquelles l'ombre des nuages dans l'air s'efface, en rayons : 300 et 800 km pour la Terre.
+const OMBRE_VISIBLE: [f64; 2] = [0.047, 0.125];
 /// Points relevés sur chaque côté de l'image.
 const RELEVES: u32 = 24;
 
@@ -110,13 +112,20 @@ impl Champ {
         self.rayon
     }
 
-    fn octets(&self) -> Vec<u8> {
+    /// Part de l'ombre des nuages dans l'air, selon l'altitude : elle s'efface avant que la nappe lointaine, qui n'en fait
+    /// pas, ne prenne la place du volume.
+    fn pres(&self) -> f64 {
+        let [bas, haut] = OMBRE_VISIBLE;
+        ((haut - (self.rayon - 1.0)) / (haut - bas)).clamp(0.0, 1.0)
+    }
+
+    fn octets(&self, ombres: bool) -> Vec<u8> {
         let v = |v: Vec3, w: f64| [v.x, v.y, v.z, w];
         octets(
             [
                 v(self.haut, -atan2(self.horizon, 1.0)),
                 v(self.devant, self.ouverture),
-                v(self.cote, 1.0),
+                v(self.cote, if ombres { 1.0 + self.pres() } else { 1.0 }),
                 [self.dessous, self.dessus, self.horizon, self.rayon],
             ]
             .as_flattened(),
@@ -133,7 +142,12 @@ pub(crate) struct Aerien {
 }
 
 impl Aerien {
-    pub fn new(p: &Peripherique, terre: &str, d_terre: &wgpu::BindGroupLayout) -> Self {
+    pub fn new(
+        p: &Peripherique,
+        terre: &str,
+        d_terre: &wgpu::BindGroupLayout,
+        [d_lueur, d_pres]: [&wgpu::BindGroupLayout; 2],
+    ) -> Self {
         let vues = ["air", "brume", "passage"].map(|nom| {
             p.device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -167,18 +181,28 @@ impl Aerien {
         let [a, b, c] = vues.each_ref().map(image);
         Self {
             ecrire: groupe_depuis(p, &d, 8, &[a, b, c, champ.as_entire_binding()]),
-            cuire: calcul_lie(p, &m, "cuire_air", &[Some(&d), Some(d_terre)]),
+            cuire: calcul_lie(
+                p,
+                &m,
+                "cuire_air",
+                &[Some(&d), Some(d_terre), Some(d_lueur), Some(d_pres)],
+            ),
             vues,
             champ,
         }
     }
 
+    /// Mémoire graphique [octets].
+    pub fn octets() -> u64 {
+        3 * 8 * u64::from(AZIMUTS * HAUTEURS * PROFONDEURS)
+    }
+
     /// À écrire avant les passes qui lisent le volume. `None` : il ne sert pas à cette image, chaque point fait son trajet avec
-    /// `finesse` fois plus de pas.
-    pub fn regler(&self, p: &Peripherique, champ: Option<Champ>, finesse: u32) {
+    /// `finesse` fois plus de pas. `ombres` : les nuages en font dans l'air.
+    pub fn regler(&self, p: &Peripherique, champ: Option<Champ>, finesse: u32, ombres: bool) {
         let mut seul = [0.0; 16];
         seul[11] = -f64::from(finesse);
-        let o = champ.map_or_else(|| octets(&seul), |c| c.octets());
+        let o = champ.map_or_else(|| octets(&seul), |c| c.octets(ombres));
         p.queue.write_buffer(&self.champ, 0, &o);
     }
 
@@ -186,6 +210,7 @@ impl Aerien {
         &self,
         e: &mut wgpu::CommandEncoder,
         terre: &wgpu::BindGroup,
+        [lueur, pres]: [&wgpu::BindGroup; 2],
         marques: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
         let mut q = e.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -194,6 +219,8 @@ impl Aerien {
         });
         q.set_pipeline(&self.cuire);
         q.set_bind_group(1, terre, &[]);
+        q.set_bind_group(2, lueur, &[]);
+        q.set_bind_group(3, pres, &[]);
         q.set_bind_group(0, &self.ecrire, &[]);
         q.dispatch_workgroups(AZIMUTS / 8, HAUTEURS / 8, 1);
     }

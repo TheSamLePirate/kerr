@@ -39,7 +39,10 @@ struct Champ {
     tau: f32,
     // Cristaux de glace : nappes et filaments, pas de bourgeons.
     glace: f32,
+    // Hauteur [m] qui sépare le point d'une autre nappe au même endroit.
+    autre: f32,
 };
+const SEULE = 1.0e6;
 // La carte range la part de lumière renvoyée, pas l'épaisseur : une moyenne de points garde alors leur éclat moyen.
 fn epaisseur_de(renvoyee: f32) -> f32 {
     let r = min(renvoyee, 0.975);
@@ -53,7 +56,7 @@ fn interpreter(forme: vec2f, matiere_lue: vec2f) -> Champ {
     let base = max(min(matiere_lue.x * PLAFOND, sommet - corps_min), 0.0);
     let glace = smoothstep(5500.0, 8500.0, sommet) * (1.0 - smoothstep(3500.0, 7000.0, sommet - base));
     // Presque couvert vaut couvert : sinon un trou rond perce la nappe à chaque creux du bruit.
-    return Champ(min(forme.x * 1.07, 1.0), sommet, base, tau, glace);
+    return Champ(min(forme.x * 1.07, 1.0), sommet, base, tau, glace, SEULE);
 }
 fn niveau_champ(largeur: f32) -> f32 {
     return max(log2(largeur * f32(textureDimensions(nuages).x) * 0.6), 0.0);
@@ -61,9 +64,46 @@ fn niveau_champ(largeur: f32) -> f32 {
 fn champ(n: vec3f, niveau: f32) -> Champ {
     let f = textureSampleLevel(nuages, carte, n, niveau).rg;
     if f.x < 0.008 {
-        return Champ(0.0, 0.0, 0.0, 0.0, 0.0);
+        return Champ(0.0, 0.0, 0.0, 0.0, 0.0, SEULE);
     }
     return interpreter(f, textureSampleLevel(matiere, carte, n, max(niveau - 1.0, 0.0)).rg);
+}
+
+// Entre une nappe basse et une nappe haute, la carte passe de l'une à l'autre en pente : la lecture y tendrait un rideau
+// qui n'existe pas. Là où le sommet monte plus vite que la couche n'est épaisse, les deux nappes se prolongent l'une
+// au-dessus de l'autre et s'effacent chacune de son côté. `h` : altitude du point, qui dit laquelle regarder.
+const RAIDE = 1.0;
+fn separer(n: vec3f, k: Champ, niveau: f32, h: f32) -> Champ {
+    let s = PLAFOND * textureSampleLevel(nappes, carte, n, max(niveau - 1.0, 0.0)).rg;
+    // Jamais plus bas ni plus mince que ce qu'`interpreter` admet : une nappe d'épaisseur nulle diviserait par zéro.
+    let bas = min(max(s.x, 400.0), k.sommet);
+    let monte = max(s.y, k.sommet) - bas;
+    let e = k.sommet - k.base;
+    let part = smoothstep(RAIDE, 1.8 * RAIDE, monte / e) * smoothstep(800.0, 1800.0, monte);
+    if part <= 0.0 {
+        return k;
+    }
+    let t = (k.sommet - bas) / monte;
+    // Là où l'une manque, regarder l'autre : sinon la colonne entière paraîtrait vide, et un saut l'enjamberait.
+    let haute = t > 0.02 && (t > 0.98 || h > bas + 0.5 * (monte - e));
+    var o = k;
+    o.sommet = mix(k.sommet, select(bas, bas + monte, haute), part);
+    // L'épaisseur de la nappe basse n'est pas mesurée ici : celle d'un cumulus de cette hauteur, sans descendre sous les
+    // bornes de la région.
+    o.base = max(o.sommet - select(mix(e, clamp(0.45 * bas, 250.0, min(e, EPAISSEUR_BASSE)), part), e, haute), 0.0);
+    o.c *= mix(1.0, smoothstep(0.0, 0.5, select(1.0 - t, t, haute)), part);
+    if t > 0.02 && t < 0.98 {
+        o.autre = max(select(bas + monte - e - h, h - bas, haute), 0.0);
+    }
+    return o;
+}
+
+fn champ_a(n: vec3f, niveau: f32, h: f32) -> Champ {
+    let k = champ(n, niveau);
+    if k.c < 0.008 {
+        return k;
+    }
+    return separer(n, k, niveau, h);
 }
 
 // Densité moyenne selon la hauteur, de la base (0) au sommet (1). Base nette pour l'eau, voile en fuseau pour la glace.
@@ -102,6 +142,8 @@ struct Goutte {
     // Largeur du bord [rayons] et extinction une fois passé.
     lisiere: f32,
     coeur: f32,
+    // Distance à une autre nappe [rayons].
+    autre: f32,
 };
 
 // Bourgeons des trois tailles d'une lecture du grain, de moyenne à peu près nulle. Forme, érosion et creux d'air sec
@@ -144,9 +186,9 @@ fn dalle(n: vec3f) -> Dalle {
 }
 // Angles depuis le centre d'une face : l'échelle n'y varie que d'un quart, au lieu du double pour un cube simple.
 fn place_dalle(n: vec3f, axe: u32) -> vec2f {
-    if axe == 0u { return atan(n.yz / n.x); }
-    if axe == 1u { return atan(n.zx / n.y); }
-    return atan(n.xy / n.z);
+    if axe == 0u { return arctangente(n.yz / n.x); }
+    if axe == 1u { return arctangente(n.zx / n.y); }
+    return arctangente(n.xy / n.z);
 }
 fn lire_dalle(d: Dalle, x: f32, niveau: f32) -> vec4f {
     let z = clamp(x, 0.5 / 48.0, 1.0 - 0.5 / 48.0);
@@ -206,14 +248,16 @@ fn sculpter(p: vec3f, large: f32, garde: f32, coeur: f32) -> vec4f {
     // pied d'une haute.
     let m = grain_a(n * km, 13.0, large);
     // La carte se lit un peu à côté : ses points carrés ne se voient plus au bord des nuages.
-    let k = champ(normalize(n + (m.gbr - 0.5) * 5.0e-4), niveau_champ(large / km));
+    let ou_lire = normalize(n + (m.gbr - 0.5) * 5.0e-4);
+    var k = champ(ou_lire, niveau_champ(large / km));
     if k.c < 0.008 {
         return VIDE;
     }
+    let h = altitude(p);
+    k = separer(ou_lire, k, niveau_champ(large / km), h);
     let e = k.sommet - k.base;
     // Un petit nuage a de petits bourgeons.
     let taille = clamp(e / 2600.0, 0.22, 1.25);
-    let h = altitude(p);
     let x = (h - k.base) / e;
     var d = 0.0;
     if k.glace < 1.0 {
@@ -221,11 +265,14 @@ fn sculpter(p: vec3f, large: f32, garde: f32, coeur: f32) -> vec4f {
         var a = vec4f(0.5, 0.38, 0.38, 0.38);
         if visible(6.8, large) { a = grain_a(q + 0.44 * (m.brg - 0.5), 6.8, large); }
         let pli = taille * (0.49 * (a.rbg - 0.5) + 0.28 * (m.gbr - 0.5));
-        let nq = normale(p + pli / km);
+        // À l'horizontale, le pli suit la largeur des bourgeons, pas l'épaisseur du nuage : sinon un nuage mince garde des bords en billes.
+        let v = grain_a(n * km + 5.3, 19.0, large);
+        let large_pli = 1.9 * vec3f(m.r - 0.5, v.r - 0.5, m.r - v.r) + 1.1 * vec3f(a.r - 0.5, a.g - 0.38, 0.5 - a.r) + 0.4 * (a.brg - 0.42);
+        let nq = normale(p + (pli + large_pli) / km);
         let xq = clamp((h + 1000.0 * dot(pli, n) - k.base) / e, 0.0, 1.0);
         // Bancs et trous de dizaines de kilomètres, sans changer la couverture moyenne.
         let banc = textureSampleLevel(grain, repete, n * km / 71.0, max(log2(large / 71.0 * 96.0), 0.0)).r - 0.5;
-        let c = clamp(k.c + 3.2 * banc * k.c * (1.0 - k.c), 0.0, 1.0);
+        let c = clamp(k.c + (3.2 * banc + 2.4 * (v.r - 0.5)) * k.c * (1.0 - k.c), 0.0, 1.0);
         let w = familles_de(k);
         let niveau = max(log2(large / PAVE * 192.0) + 0.2, 0.0);
         let bords = lire_dalle(dalle(nq), xq, niveau) - seuils(c, niveau);
@@ -233,13 +280,16 @@ fn sculpter(p: vec3f, large: f32, garde: f32, coeur: f32) -> vec4f {
         let etire = clamp(vec4f(0.001 * e) / formes.epaisseurs, vec4f(0.35), vec4f(1.6));
         d = dot(w, bords * etire);
         // Une nappe pleine n'a pas de trou : ses galets ne creusent plus que le dessus.
+        let creuse = dot(w, bords);
         let pleine = smoothstep(0.80, 0.995, c);
-        let dessus = 0.74 + 0.42 * clamp(dot(w, bords), -0.7, 0.55) + 0.55 * (m.r - 0.5);
+        // Jamais plus profond qu'un nuage moyen : entre deux tours d'orage, des puits de trois kilomètres se répétaient avec le pavé.
+        let dessus = 1.0 - min(4500.0 / e, 1.0) * (0.26 - 0.42 * clamp(creuse, -0.7, 0.55) - 0.55 * (m.r - 0.5));
         d = mix(d, max(d, 0.001 * e * min(dessus - x, 0.6)), pleine);
+        // Les bourgeons dessinent le dessus : sans cette borne, la forme débordait du sommet mesuré et s'arrêtait net, en plaque.
+        d = min(d, 0.001 * (k.sommet - h) + 0.16 * taille);
         d += taille * (0.58 * (m.r - 0.5) + 0.52 * cellule(a) + 0.23 * (a.r - 0.5) + bourgeons(q, large, garde, 1.0e9));
         // La condensation commence à une altitude : le dessous est plat, à peine rongé. Au-dessus du sommet, l'air sec.
         d = min(d, 0.001 * (h - k.base) + taille * (0.10 + 0.16 * (m.g - 0.38) + 0.10 * cellule(a)));
-        d -= 0.001 * max(h - k.sommet, 0.0);
     }
     if k.glace > 0.0 {
         // Filaments tirés par le vent, dans le plan de la nappe.
@@ -255,6 +305,8 @@ fn sculpter(p: vec3f, large: f32, garde: f32, coeur: f32) -> vec4f {
         let loin = 0.001 * max(h - k.sommet, k.base - h);
         d = mix(d, -0.018 + (BORD * TAILLE_GLACE + 0.038) * voile - max(loin, 0.0), k.glace);
     }
+    // Cette forme ne sait rien de l'autre nappe : le vide qu'elle annonce s'arrête à elle.
+    d = max(d, min(-0.001 * k.autre, -0.5 * taille));
     // Un voile mesuré mince reste mince : le ciel se voit à travers.
     let coeur_ici = coeur * (1.0 - smoothstep(0.0, 0.4, k.glace)) * smoothstep(0.8, 6.0, k.tau);
     return vec4f(d, max(extinction_moyenne(k), coeur_ici), mix(taille, TAILLE_GLACE, k.glace), clamp(x, -8.0, 8.0));
@@ -307,7 +359,7 @@ fn vide_ici(f: vec4f, garde: f32) -> bool {
 fn goutte_lue(p: vec3f, lu: Lue, largeur: f32) -> Goutte {
     let km = 0.001 / corps.a.x;
     let f = lu.f;
-    var g = Goutte(0.0, clamp(f.w, 0.0, 1.0), 0.0, PLAFOND, 0.0, 1.0, 0.0, f.y * f.z * 2080.0, 0.0, f.x / km, (BORD * f.z + 0.02) / km, 1.25 * f.y / corps.a.x);
+    var g = Goutte(0.0, clamp(f.w, 0.0, 1.0), 0.0, PLAFOND, 0.0, 1.0, 0.0, f.y * f.z * 2080.0, 0.0, f.x / km, (BORD * f.z + 0.02) / km, 1.25 * f.y / corps.a.x, 1.0);
     if vide_ici(f, lu.garde) {
         g.libre = libre_pres(f, largeur * km) / km;
         return g;
@@ -327,16 +379,19 @@ fn goutte_pres(p: vec3f, largeur: f32) -> Goutte {
 fn goutte(p: vec3f, largeur: f32) -> Goutte {
     let h = altitude(p);
     if h > PLAFOND + 600.0 || h < 0.0 {
-        return Goutte(0.0, 0.0, h, PLAFOND, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        return Goutte(0.0, 0.0, h, PLAFOND, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
     }
     let km = 0.001 / corps.a.x;
     let large = largeur * km;
     // Part des formes que l'image peut montrer.
     let montre = 1.0 - smoothstep(0.8, 3.4, large);
-    let k = champ(normale(p), niveau_champ(largeur));
+    var k = champ(normale(p), niveau_champ(largeur));
+    if k.c >= 0.008 && montre > 0.0 {
+        k = separer(normale(p), k, niveau_champ(largeur), h);
+    }
     let e = k.sommet - k.base;
     let marge = 330.0 * clamp(e / 2600.0, 0.22, 1.25) * montre * (1.0 - k.glace);
-    var g = Goutte(0.0, 0.0, h, k.sommet + marge, k.base - 0.35 * marge, k.c, 0.0, k.tau, 0.0, 0.0, 0.0, 1.25 * extinction_moyenne(k) / corps.a.x);
+    var g = Goutte(0.0, 0.0, h, k.sommet + marge, k.base - 0.35 * marge, k.c, 0.0, k.tau, 0.0, 0.0, 0.0, 1.25 * extinction_moyenne(k) / corps.a.x, k.autre * corps.a.x);
     if k.c < 0.008 || h > g.sommet || h < g.base {
         return g;
     }
@@ -386,7 +441,7 @@ fn tau_lueur(visible: f32) -> f32 {
 // Traversée moyenne d'un segment par la colonne qu'il coupe en son milieu. Aucune nappe mince ne passe entre deux pas.
 fn tau_segment(p: vec3f, u: vec3f, long: f32, largeur: f32) -> f32 {
     let milieu_ici = p + u * (0.5 * long);
-    let k = champ(normale(milieu_ici), niveau_champ(largeur));
+    let k = champ_a(normale(milieu_ici), niveau_champ(largeur), altitude(milieu_ici));
     if k.c < 0.008 {
         return 0.0;
     }
@@ -476,9 +531,31 @@ fn eclairer_pres_de(p: vec3f, k: Goutte, u: vec3f, mu: f32, c: f32, direct: vec3
 fn eclairer_loin(p: vec3f, k: Goutte, u: vec3f, mu: f32, c: f32, direct: vec3f, ciel_ici: vec3f, largeur: f32) -> vec3f {
     // Une prise toute proche creuse les bourgeons, le cache de lumière fait le reste du trajet.
     let avant = max(70.0 * corps.a.x, min(0.6 * largeur, 1.0 / k.extinction));
-    var tau = goutte(p + u * (0.6 * avant), max(largeur, avant)).extinction * avant;
+    // Le cache ne sait rien sous quelques kilomètres : une seconde prise, plus loin et plus large, donne aux bourgeons et aux tours
+    // l'ombre qu'ils se font.
+    let km = 0.001 / corps.a.x;
+    let q1 = p + u * (0.6 * avant);
+    let q2 = p + u * (7.8 * avant);
+    let larges = vec2f(max(largeur, avant), max(largeur, 3.0 * avant)) * km;
+    let s1 = sculpter(q1, larges.x, 0.0, 0.0);
+    let s2 = sculpter(q2, larges.y, 0.0, 0.0);
+    let f1 = finir(s1, q1 * km, larges.x, 0.0);
+    let f2 = finir(s2, q2 * km, larges.y, 0.0);
+    // Densité de chaque prise : celle du point éclairé change trop vite au bord d'un nuage.
+    var tau = (f1.x * s1.y + 9.4 * f2.x * s2.y) / corps.a.x * avant;
+    let jusque = 13.0 * avant;
+    // Pente du dessus vers la source, d'après la distance au bord : la face d'une bosse tournée vers elle reçoit plus que l'autre.
+    // Un nuage épais répand la lumière sur cent mètres : le passage de la face claire à la sombre est doux.
+    // Hors de la carte, aucune distance n'est connue : pas de pente.
+    var face = 1.0;
+    if s1.y > 0.0 && s2.y > 0.0 {
+        let vers = (f1.y - f2.y) / (7.2 * avant * km);
+        face = clamp((0.3 + smoothstep(-0.4, 1.1, vers)) / (0.3 + smoothstep(-0.4, 1.1, mu)), 0.35, 1.45);
+        // Au fond du nuage, la distance au bord ne dit plus de quel côté il penche.
+        face = mix(face, 1.0, smoothstep(0.15, 0.5, f1.y));
+    }
     let ici = place_lueur(p);
-    let loin = place_lueur(p + u * avant);
+    let loin = place_lueur(p + u * jusque);
     var ouvert = mix(0.35, 1.0, k.x);
     var bas_libre = 0.5;
     if loin.w > 0.5 {
@@ -504,7 +581,7 @@ fn eclairer_loin(p: vec3f, k: Goutte, u: vec3f, mu: f32, c: f32, direct: vec3f, 
     fond *= abri * 1.25 * renvoi(k.tau / 1.35) / couvre(k.tau);
     let accord = accord_colonne(k.tau, mu);
     // Le bas d'un nuage épais ne reçoit que ce qui a traversé.
-    let repandue = accord.y * mix(1.0 - renvoi(k.tau), 1.0, smoothstep(0.0, 0.6, k.x)) * smoothstep(-0.12, 0.35, mu);
+    let repandue = accord.y * mix(1.0 - renvoi(k.tau), 1.0, smoothstep(0.0, 0.6, k.x)) * smoothstep(-0.12, 0.35, mu) * face;
     return (direct * ((phase * exp(-tau) + rebonds) * accord.x + repandue * abri) + fond) / UNITE_LUEUR;
 }
 
@@ -799,13 +876,16 @@ fn marcher_loin(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, b:
         }
         var p = r.q + r.d * (*e).s;
         let largeur = point_a(r, (*e).s);
-        let fin = serre * max(0.55 * largeur, 45.0 * m + min(0.008 * max((*e).s - r.camera - 4.0e3 * m, 0.0), 350.0 * m));
         let vertical = dot(r.d, normalize(p));
+        // Rasant, un rayon traverse des dizaines de kilomètres de couche : ses pas y suivent la distance plus longtemps.
+        let plafond = mix(1200.0, 350.0, smoothstep(0.08, 0.25, abs(vertical))) * m;
+        let fin = serre * max(0.55 * largeur, 45.0 * m + min(0.008 * max((*e).s - r.camera - 4.0e3 * m, 0.0), plafond));
         if clair {
             let sur = vide_sur(p, normale(p), vertical);
             if sur > 0.25 * fin {
-                // Arrivée à une place tirée au sort dans le premier pas : sinon toutes s'alignent en marches.
-                (*e).s += sur + graine * 0.5 * fin;
+                // Arrivée à une place tirée au sort dans le premier pas : sinon toutes s'alignent en marches. Pas plus loin : un rayon
+                // sur douze enjambait une nappe mince, et le ciel se voyait au travers en une trame de points.
+                (*e).s += sur + graine * min(0.5 * fin, 50.0 * m);
                 saut = 0.0;
                 retour.dehors = 0.0;
                 continue;
@@ -831,26 +911,27 @@ fn marcher_loin(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, b:
             // Le pavé des formes dit souvent jusqu'où rien ne commence. Le sommet d'une colonne ne monte pas plus vite
             // que la carte : l'écart en hauteur vaut aussi de côté.
             let ecart = 0.7 * m * max(k.h - k.sommet, k.base - k.h);
-            let borne = max(max(k.libre, select(300.0 * m, ecart, k.c >= 0.008)), serre * min(2000.0 * m / sqrt(max(1.0 - vertical * vertical, 0.04)), 150.0 * m + 0.05 * ((*e).s - r.camera)));
+            var borne = max(max(k.libre, select(300.0 * m, ecart, k.c >= 0.008)), serre * min(2000.0 * m / sqrt(max(1.0 - vertical * vertical, 0.04)), 150.0 * m + 0.05 * ((*e).s - r.camera)));
+            // Une autre nappe, au-dessus ou au-dessous : ne pas l'enjamber.
+            borne = min(borne, max(0.8 * k.autre / raide, fin_ici));
             let hasard = (0.7 + 0.6 * graine) * hate;
-            var vers_bord = hasard;
-            saut = borne;
+            saut = borne * hasard;
             var dehors = k.c < 0.008;
             if !dehors {
+                // Tirage au sort et hâte n'allongent que la recherche : jamais au-delà du bord connu. Un saut tiré un peu long passait
+                // par-dessus une nappe mince, et le sol se voyait au travers en une trame de points.
+                let entree = (0.1 + 0.4 * graine) * fin_ici;
                 if k.h >= k.sommet {
-                    saut = select(borne, min(borne, (k.h - k.sommet) * m / -vertical + (0.1 + 0.4 * graine) * fin_ici), vertical < 0.0);
-                    vers_bord = select(hasard, 1.0, saut < borne);
+                    saut = select(saut, min(saut, (k.h - k.sommet) * m / -vertical + entree), vertical < 0.0);
                     dehors = true;
                 } else if k.h <= k.base {
-                    saut = select(borne, min(borne, (k.base - k.h) * m / vertical + (0.1 + 0.4 * graine) * fin_ici), vertical > 0.0);
-                    vers_bord = select(hasard, 1.0, saut < borne);
+                    saut = select(saut, min(saut, (k.base - k.h) * m / vertical + entree), vertical > 0.0);
                     dehors = true;
                 } else {
-                    saut = max(k.libre, min(borne, max(1.2 * fin_ici, 0.3 * mince * smoothstep(60.0 * m, 400.0 * m, largeur))));
+                    saut = hasard * max(k.libre, min(borne, max(1.2 * fin_ici, 0.3 * mince * smoothstep(60.0 * m, 400.0 * m, largeur))));
                 }
             }
-            // Tirage au sort et hâte ne raccourcissent que la recherche : un saut calculé jusqu'à un bord reste exact.
-            saut = min(saut * vers_bord, jusqu_au_plein(retour, (*e).s));
+            saut = min(saut, jusqu_au_plein(retour, (*e).s));
             retour.dehors = k.bord;
             (*e).s += saut;
             dedans = 0.0;
@@ -934,15 +1015,18 @@ fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volu
 // Ombre d'un nuage proche, au détail de sa forme. y : 1 si les volumes proches suffisent.
 fn ombre_pres(p: vec3f, u: vec3f, mu: f32, largeur: f32, vue: bool) -> vec2f {
     let m = corps.a.x;
-    let bas = max(proches[0].nord.w - altitude(p), 0.0) * m / mu;
-    let part = part_pres(p + u * bas) * proches[2].etat.x;
+    if proches[2].etat.x <= 0.0 {
+        return vec2f(1.0, 0.0);
+    }
+    let bas = max(bas_pres() - altitude(p), 0.0) * m / mu;
+    let part = part_pres(p + u * bas);
     if part <= 0.0 {
         return vec2f(1.0, 0.0);
     }
     let haut = (proches[2].haut.w - altitude(p)) * m / mu;
     let km = 0.001 / m;
     // La profondeur du nuage est déjà rangée dans la lumière des volumes : ne reste à chercher que son bord.
-    let fond = lumiere_sous(tau_lueur(relire_pres(p + u * bas, u, clamp(log2(largeur / (62.0 * m)), 0.0, 3.0)).v.r));
+    let fond = lumiere_sous(tau_lueur(relire_vers(p, u, clamp(log2(largeur / (62.0 * m)), 0.0, 3.0), mu).v.r));
     if fond > 0.995 {
         return vec2f(1.0, part);
     }
@@ -1005,7 +1089,7 @@ fn ombre_nuages(p: vec3f, u: vec3f, mu: f32, largeur: f32, vue: bool) -> f32 {
             let h0 = 15000.0 * f32(i * i) / 49.0;
             let h1 = 15000.0 * f32((i + 1) * (i + 1)) / 49.0;
             let h = 0.5 * (h0 + h1);
-            let k = champ(normale(mer + u * (h * corps.a.x / penche)), niveau_champ(max(largeur, 3.0e-4)));
+            let k = champ_a(normale(mer + u * (h * corps.a.x / penche)), niveau_champ(max(largeur, 3.0e-4)), h);
             let bas = max(max(h0, sol), k.base);
             let haut = min(h1, k.sommet);
             if k.c < 0.008 || haut <= bas {

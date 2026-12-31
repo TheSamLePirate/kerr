@@ -95,6 +95,7 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
 }
 
 pub fn lancer() -> ExitCode {
+    let _eveil = crate::veille::rester_eveille();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match lire_options(&args).and_then(crate::application::executer) {
         Ok(()) => ExitCode::SUCCESS,

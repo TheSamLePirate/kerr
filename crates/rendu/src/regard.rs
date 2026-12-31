@@ -2,16 +2,15 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use kerr_contenu::tuiles::{CASES, Cle, Hauteurs, NIVEAU_MAX, Resume};
+use kerr_contenu::tuiles::{CASES, COTE, Cle, GRAND, Hauteurs, MARGE, NIVEAU_MAX, Resume};
 use kerr_mesures::math::{acos, racine};
 use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::CorpsVu;
 
 use crate::geometrie::Projection;
-use crate::terrain::RELIEF;
 
 /// Abscisse, ordonnée et perpendiculaire de chaque face, comme `axes_de_face` dans `tuiles.wgsl`.
-const AXES: [[Vec3; 3]; 6] = {
+pub(crate) const AXES: [[Vec3; 3]; 6] = {
     const fn v(x: f64, y: f64, z: f64) -> Vec3 {
         Vec3::new(x, y, z)
     }
@@ -37,6 +36,14 @@ pub(crate) fn sur_l_ellipsoide((a, b): (f64, f64), n: Vec3) -> Vec3 {
     let (a2, b2) = (a * a, b * b);
     let w = racine(a2 * (n.x * n.x + n.y * n.y) + b2 * n.z * n.z);
     Vec3::new(n.x * a2 / w, n.y * a2 / w, n.z * b2 / w)
+}
+
+/// Un lieu d'une face : compte de tuiles du niveau 16, et reste.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Lieu {
+    pub face: u8,
+    pub base: [i32; 2],
+    pub reste: [f64; 2],
 }
 
 /// Lieu sous la caméra, pour que le GPU n'ait que de petits écarts à calculer. Les nombres suivent `corps.wgsl`.
@@ -80,6 +87,17 @@ impl SousCamera {
         }
     }
 
+    /// Le même lieu, sur la face où il est le plus au large.
+    pub fn lieu(&self) -> Lieu {
+        let face = face_de(self.verticale);
+        let (e, reste) = self.lieux[usize::from(face)].unwrap_or(([0.0; 2], [0.0; 2]));
+        Lieu {
+            face,
+            base: e.map(|x| x as i32),
+            reste,
+        }
+    }
+
     /// Huit lignes de quatre nombres, dans l'ordre de `Corps`.
     pub fn nombres(&self, c: Vec3) -> Vec<f64> {
         let mut o = Vec::with_capacity(32);
@@ -106,16 +124,18 @@ pub(crate) struct Regard {
     demi: (f64, f64),
     pub focale: f64,
     pub hauteur: f64,
-    /// Angle au centre jusqu'au dernier lieu visible au niveau de la mer.
+    /// Hauteur de la sphère qui cache à coup sûr ce qui est derrière elle [m].
+    fond: f64,
+    /// Angle au centre jusqu'au dernier lieu visible sur cette sphère.
     horizon: f64,
 }
 
 impl Regard {
     /// `None` : la caméra est sous le plus bas des sols. Au bord de la mer Morte, elle est 430 m sous l'ellipsoïde.
-    pub fn new(vu: &CorpsVu, p: &Projection) -> Option<Self> {
+    pub fn new(vu: &CorpsVu, p: &Projection, altitudes: &Altitudes) -> Option<Self> {
         let camera = vu.axes.appliquer(-vu.vers);
         let hauteur = SousCamera::new(camera, vu.rayons).hauteur;
-        if hauteur <= RELIEF.0 {
+        if hauteur <= altitudes.partout.0 {
             return None;
         }
         let [droite, haut, arriere] = p.axes.0.map(|a| vu.axes.appliquer(a));
@@ -126,7 +146,8 @@ impl Regard {
             demi: (p.largeur * 0.5 / p.focale, p.hauteur * 0.5 / p.focale),
             focale: p.focale,
             hauteur,
-            horizon: portee(hauteur.max(0.0), vu.rayons.1),
+            fond: altitudes.fond,
+            horizon: portee((hauteur - altitudes.fond).max(0.0), vu.rayons.1 + altitudes.fond),
         })
     }
 
@@ -146,11 +167,30 @@ impl Regard {
         if z < -rayon || dehors(x, self.demi.0) || dehors(y, self.demi.1) {
             return None;
         }
+        // La sphère est large pour une dalle : tous ses points, au plus bas et au plus haut, sont-ils du même côté d'un bord ?
+        let mut dedans = [false; 4];
+        for &p in points {
+            let n = p + self.camera;
+            let n = n * (1.0 / n.norme());
+            for h in [bas, haut] {
+                let [x, y, z] = self.axes.map(|a| a.scalaire(p + n * h));
+                let marge = |demi: f64| demi * z + bombe * racine(1.0 + demi * demi);
+                let (a, b) = (marge(self.demi.0), marge(self.demi.1));
+                for (d, v) in dedans.iter_mut().zip([x <= a, -x <= a, y <= b, -y <= b]) {
+                    *d |= v;
+                }
+            }
+        }
+        if dedans.contains(&false) {
+            return None;
+        }
         let cosinus = verticale.scalaire(self.camera) / self.camera.norme();
         // Un peu plus loin que la sphère ne le dit : l'astre est aplati.
         let marge =
             (large + bombe) / self.rayons.1 + 0.004 * f64::from(u8::from(self.rayons.0 != self.rayons.1));
-        if acos(cosinus.clamp(-1.0, 1.0)) > self.horizon + portee(haut.max(0.0), self.rayons.1) + marge {
+        if acos(cosinus.clamp(-1.0, 1.0))
+            > self.horizon + portee((haut - self.fond).max(0.0), self.rayons.1 + self.fond) + marge
+        {
             return None;
         }
         Some((centre.norme() - rayon).max(self.hauteur - haut).max(0.0))
@@ -191,27 +231,107 @@ fn portee(h: f64, rayon: f64) -> f64 {
 pub(crate) struct Altitudes {
     /// Ce qu'on suppose sans rien savoir [m].
     pub partout: (f64, f64),
+    /// Sphère que le sol ne perce jamais assez pour laisser voir derrière elle [m]. La mer sur Terre. Ailleurs, le plus bas des sols : le
+    /// fond d'un bassin de la Lune est à neuf kilomètres sous son niveau de référence.
+    fond: f64,
     tuiles: HashMap<Cle, Resume>,
     /// Par tuile, présente ou mère d'une présente : ce qu'on perd à s'arrêter à sa mère [m].
     pertes: HashMap<Cle, f32>,
     /// Tuiles sur le GPU, puis celles qui n'y sont plus, de la plus ancienne à la plus récente.
     presentes: HashSet<Cle>,
     anciennes: VecDeque<Cle>,
+    /// Lieu sous la caméra, et les tuiles entières autour de lui : le sol exact, au mètre près de quelques tuiles seulement.
+    ici: Option<Cle>,
+    /// Hauteur exacte du sol en ce lieu [m].
+    sol: Option<f64>,
+    entieres: Vec<(Cle, Hauteurs)>,
 }
 
 /// Tuiles parties dont on garde le résumé, 3,5 Kio chacune. Les oublier aussitôt rouvrirait la question de leur altitude, donc de
 /// leur distance : on les redemanderait sans fin.
 const MEMOIRE: usize = 2048;
+/// Tuiles gardées entières, un demi-mébioctet chacune : celle sous la caméra, celles qu'elle vient de quitter.
+const ENTIERES: usize = 6;
 
 impl Altitudes {
-    pub fn new(partout: (f64, f64)) -> Self {
+    pub fn new(partout: (f64, f64), mer: bool) -> Self {
         Self {
             partout,
+            fond: if mer { 0.0 } else { partout.0 },
             tuiles: HashMap::new(),
             pertes: HashMap::new(),
             presentes: HashSet::new(),
             anciennes: VecDeque::new(),
+            ici: None,
+            sol: None,
+            entieres: Vec::new(),
         }
+    }
+
+    /// La caméra est au-dessus de ce lieu. Rend la tuile à relire pour en connaître le sol exact.
+    pub fn survoler(&mut self, n: Vec3) -> Option<Cle> {
+        self.ici = Some(case(n));
+        self.sous_la_camera()
+            .filter(|c| self.entieres.iter().all(|e| e.0 != *c))
+    }
+    /// Tuile d'où viennent les hauteurs exactes, si elle est là.
+    pub fn tuile_entiere(&self) -> Option<Cle> {
+        self.sous_la_camera()
+            .filter(|c| self.entieres.iter().any(|e| e.0 == *c))
+    }
+    pub fn poser_le_sol(&mut self, sol: Option<f64>) {
+        self.sol = sol;
+    }
+    /// Tuile présente la plus fine sous la caméra.
+    fn sous_la_camera(&self) -> Option<Cle> {
+        std::iter::successors(self.ici, |c| c.mere()).find(|c| self.presentes.contains(c))
+    }
+    /// Garde une tuile entière si la caméra est au-dessus.
+    pub fn garder(&mut self, c: Cle, h: &Hauteurs) {
+        let dessous = |c: Cle| std::iter::successors(self.ici, |c| c.mere()).any(|m| m == c);
+        if !dessous(c) {
+            return;
+        }
+        self.entieres.retain(|e| e.0 != c);
+        if self.entieres.len() >= ENTIERES {
+            let i = self.entieres.iter().position(|e| !dessous(e.0)).unwrap_or(0);
+            self.entieres.remove(i);
+        }
+        self.entieres.push((c, h.clone()));
+    }
+    /// Hauteur du sol en ce lieu [m], comme le GPU la lit de tout près. `None` : sa tuile n'est pas encore relue.
+    pub fn exacte(&self, l: Lieu) -> Option<f64> {
+        let c = self.sous_la_camera()?;
+        if l.face != c.face {
+            return None;
+        }
+        let h = &self.entieres.iter().find(|e| e.0 == c)?.1;
+        let cote = f64::from(1u32 << (NIVEAU_MAX - u32::from(c.niveau)));
+        let place = |i: usize, rang: u16| {
+            let x = (f64::from(l.base[i]) + l.reste[i]) / cote - f64::from(rang);
+            // Un peu de la voisine tient dans la marge.
+            let x = x * COTE as f64 + MARGE as f64;
+            (1.0..(GRAND - 1) as f64).contains(&x).then_some(x)
+        };
+        // Neuf points, la courbe de `hauteur_lisse` dans `relief.wgsl`.
+        let poids = |x: f64| {
+            let u = x - x.floor();
+            [
+                0.5 * (1.0 - u) * (1.0 - u),
+                0.75 - (u - 0.5) * (u - 0.5),
+                0.5 * u * u,
+            ]
+        };
+        let (x, y) = (place(0, c.colonne)?, place(1, c.ligne)?);
+        let (px, py) = (poids(x), poids(y));
+        let mut v = 0.0;
+        for (j, b) in py.iter().enumerate() {
+            for (i, a) in px.iter().enumerate() {
+                let rang = (y as usize + j - 1) * GRAND + x as usize + i - 1;
+                v += a * b * f64::from(h.valeurs[rang]);
+            }
+        }
+        Some(f64::from(h.base) + f64::from(h.pas) * v)
     }
 
     pub fn noter(&mut self, c: Cle, h: &Hauteurs) {
@@ -283,7 +403,8 @@ impl Altitudes {
 
     /// Hauteur du sol sous une verticale. Zéro si rien n'est encore là.
     pub fn sous(&self, n: Vec3) -> f64 {
-        self.lire(case(n)).map_or(0.0, |(a, b)| 0.5 * (a + b))
+        self.sol
+            .unwrap_or_else(|| self.lire(case(n)).map_or(0.0, |(a, b)| 0.5 * (a + b)))
     }
     /// Plus haut sol autour d'une verticale, à la finesse des tuiles présentes.
     pub fn sommet(&self, n: Vec3) -> Option<f64> {
@@ -308,18 +429,26 @@ impl Altitudes {
     }
 }
 
+fn face_de(n: Vec3) -> u8 {
+    (0..6u8)
+        .max_by(|&a, &b| {
+            let vers = |f: u8| n.scalaire(AXES[usize::from(f)][2]);
+            vers(a).total_cmp(&vers(b))
+        })
+        .unwrap_or(0)
+}
+
 /// Tuile du dernier niveau sous une verticale.
 fn case(n: Vec3) -> Cle {
-    let rang = (0..6).max_by(|&a, &b| n.scalaire(AXES[a][2]).total_cmp(&n.scalaire(AXES[b][2])));
-    let face = rang.unwrap_or(0);
-    let [s, t, m] = AXES[face];
+    let face = face_de(n);
+    let [s, t, m] = AXES[usize::from(face)];
     let place = |a: Vec3| {
         let v = (n.scalaire(a) / n.scalaire(m) * 0.5 + 0.5) * 65_536.0;
         v.clamp(0.0, 65_535.0) as u16
     };
     Cle {
         niveau: 16,
-        face: face as u8,
+        face,
         ligne: place(t),
         colonne: place(s),
     }
@@ -403,7 +532,7 @@ mod essais {
 
     #[test]
     fn altitudes_d_un_lieu() {
-        let mut a = Altitudes::new((-400.0, 8900.0));
+        let mut a = Altitudes::new((-400.0, 8900.0), true);
         let mere = Cle {
             niveau: 6,
             face: 4,
@@ -450,7 +579,7 @@ mod essais {
     /// Ce qu'une parcelle ignore : le détail des tuiles qu'elle lit trop large, et de toutes celles plus fines qu'elle.
     #[test]
     fn ce_qu_une_parcelle_ignore() {
-        let mut a = Altitudes::new((0.0, 1.0));
+        let mut a = Altitudes::new((0.0, 1.0), true);
         let cle = |niveau, ligne, colonne| Cle {
             niveau,
             face: 0,

@@ -12,7 +12,9 @@ Les données de `contenu/` ont leur origine et leur licence dans [`contenu/ORIGI
 
 **Diffusion multiple de l'air** (`crates/rendu/src/shaders/tables.wgsl`) : écrite d'après l'article de Sébastien Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique*, 2020. Paramétrage des tables d'après Éric Bruneton et Fabrice Neyret, 2008.
 
-**Lumière des nuages** (`crates/rendu/src/shaders/nuages.wgsl`, `lueur.wgsl`) : visibilité du Soleil rangée dans un volume, lumière rebondie en trois ordres et bourgeons, adaptés de `sat-clouds-lab` (Sam, 2026) et de [cloud-lab](https://github.com/lovisdotio/cloud-lab), licence MIT, © Lovis Odin.
+**Agrandissement de l'image** (`crates/rendu/src/shaders/agrandir.wgsl`) : adapté d'EASU, de [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR), licence MIT, © 2021 Advanced Micro Devices, Inc. Même texte de licence MIT que ci-dessous.
+
+**Formes et lumière des nuages** (`crates/rendu/src/formes.rs`, `shaders/nuages.wgsl`, `pres.wgsl`, `lueur.wgsl`) : visibilité du Soleil rangée dans un volume, lumière rebondie en trois ordres et bourgeons, adaptés de `sat-clouds-lab` (Sam, 2026) et de [cloud-lab](https://github.com/lovisdotio/cloud-lab), licence MIT, © Lovis Odin.
 
 **Nuages du 2 octobre 2026** (`contenu/terre/nuages`) : produits VIIRS de NOAA-20 et NOAA-21, [données ouvertes de la NOAA](https://registry.opendata.aws/noaa-jpss/), dérivées et moyennées. La NOAA n'approuve pas ce programme.
 
@@ -28,6 +30,32 @@ Texte de la licence de BakingLab :
 MIT License
 
 Copyright (c) 2016 MJP
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Texte de la licence de cloud-lab :
+
+```text
+MIT License
+
+Copyright (c) 2026 Lovis Odin
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

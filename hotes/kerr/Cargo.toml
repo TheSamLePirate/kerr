@@ -22,3 +22,6 @@ kerr-vue.workspace = true
 png.workspace = true
 wgpu.workspace = true
 winit.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation.workspace = true

@@ -94,6 +94,8 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-037 · Le LiDAR national d'abord, le reste du monde en fond.** Demande de Sam, 31 décembre 2026 : « le but c'est d'arriver au lidar IGN france et autres zones couvertes (luxembourg, suisse, usa, ...) ». La Terre entière à 305 m n'est que le fond. Chaque lieu fin est une archive creuse posée par-dessus, faite depuis les réponses déjà reçues par le jeu web, puis complétée à la source. Massif du Mont-Blanc en premier, puis Toulon et Paris, le Luxembourg, la Suisse, les États-Unis.
 
+**D-038 · Le jeu démarre au niveau « équilibré ».** Choix technique du 31 décembre 2026, à confirmer par Sam. Les nuages y calculent un point sur seize par image au lieu d'un sur neuf, et les images suivantes comblent. Un quart du temps en moins en avion. Écart à l'image entière, en vol : 2,06 niveaux au lieu de 2,01 ; tête qui tourne vite : 1,82 au lieu de 1,58 ; à l'arrêt, plus rien après seize images. Le Mac mini a besoin de ce temps pour tenir 30 images par seconde. « Beau » et « maximum » restent à un cran dans les réglages, et un réglage déjà enregistré ne change pas.
+
 - **Droits.** Relief LiDAR HD, RGE ALTI et BD ORTHO : Licence Ouverte 2.0, © IGN. Pour la BD ORTHO : [fiche du RGE](https://www.data.gouv.fr/datasets/referentiel-a-grande-echelle-rge) et [page de l'IGN sur la version à 50 cm](http://professionnels.ign.fr/bdortho-50cm), lues le 31 décembre 2026.
 - **Hauteurs.** Chaque pays garde sa référence verticale : quelques décimètres d'écart d'un pays à l'autre, non corrigés, et dits dans la recette.
 

@@ -6,8 +6,9 @@ use kerr_rendu::texte::{Couleur, Page, Plume, Police};
 use kerr_vue::cliche::Cliche;
 
 const CLAIR: Couleur = [0.93, 0.95, 0.98, 1.0];
-const DOUX: Couleur = [0.72, 0.78, 0.86, 0.85];
-const DISCRET: Couleur = [0.62, 0.68, 0.76, 0.6];
+// Le texte se lit sur l'espace noir comme sur un sol lunaire en plein soleil : clair, et cerné de sombre. La taille dit l'importance.
+const DOUX: Couleur = [0.88, 0.92, 0.97, 1.0];
+const DISCRET: Couleur = [0.78, 0.83, 0.89, 0.92];
 const ALERTE: Couleur = [1.0, 0.72, 0.38, 1.0];
 const VOILE: Couleur = [0.02, 0.03, 0.05, 0.78];
 
@@ -175,9 +176,18 @@ pub fn nombre(v: f64, d: usize) -> String {
     s
 }
 
+/// En dessous [m], le cadran donne aussi la hauteur au-dessus du sol : sur un relief, l'altitude ne dit plus si l'on va le toucher.
+const PRES_DU_SOL: f64 = 20e3;
+
 pub fn longueur(m: f64) -> String {
     let km = m / 1000.0;
-    if km.abs() < 1e6 {
+    if m.abs() < 9.95 {
+        format!("{} m", nombre(m, 1))
+    } else if m.abs() < 9999.5 {
+        format!("{} m", nombre(m, 0))
+    } else if km.abs() < 99.95 {
+        format!("{} km", nombre(km, 1))
+    } else if km.abs() < 1e6 {
         format!("{} km", nombre(km, 0))
     } else {
         format!("{} millions de km", nombre(km / 1e6, 2))
@@ -366,6 +376,9 @@ fn tableau(p: &mut Page, plume: &Plume, t: &Tableau, (marge, haut, hauteur): (f3
     let mut lignes = Vec::new();
     if t.cible == t.ancre {
         lignes.push((14.0, format!("Altitude {}", longueur(t.altitude)), DOUX));
+        if let Some(h) = t.hauteur.filter(|h| *h < PRES_DU_SOL) {
+            lignes.push((14.0, format!("À {} du sol", longueur(h)), DOUX));
+        }
     } else {
         lignes.push((
             14.0,
@@ -501,6 +514,15 @@ mod essais {
             (12_345_678.0, 2, "12 345 678,00"),
         ] {
             assert_eq!(nombre(v, d), t);
+        }
+        for (m, t) in [
+            (1.7, "1,7 m"),
+            (-2140.3, "−2 140 m"),
+            (9.96, "10 m"),
+            (9999.6, "10,0 km"),
+            (99_960.0, "100 km"),
+        ] {
+            assert_eq!(longueur(m), t);
         }
         assert_eq!(longueur(3.844e8), "384 400 km");
         assert_eq!(longueur(1.496e11), "149,60 millions de km");

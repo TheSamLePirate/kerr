@@ -19,6 +19,8 @@ pub enum Commande {
     Aller(Nom),
     /// Regarder ce corps sans changer de place.
     Viser(Nom),
+    /// Aller au-dessus de ce lieu du corps où l'on est, à la même distance. Longitude et latitude géodésiques [°].
+    Lieu(f64, f64),
     /// Corps suivant de la scène.
     Suivant,
     /// Suivre la rotation du corps, ou rester fixe par rapport aux étoiles.
@@ -93,6 +95,9 @@ impl Commande {
             "decaler" => Some(Self::Decaler(un()?.parse().ok()?)),
             "aller" => Some(Self::Aller(nom()?)),
             "viser" => Some(Self::Viser(nom()?)),
+            "lieu" => couple()
+                .filter(|(lon, lat)| lon.abs() <= 180.0 && lat.abs() <= 90.0)
+                .map(|(lon, lat)| Self::Lieu(lon, lat)),
             "suivant" => seul(Self::Suivant),
             "solidaire" => Some(Self::Solidaire(oui()?)),
             "exposer" => Some(Self::Exposer(reel()?)),

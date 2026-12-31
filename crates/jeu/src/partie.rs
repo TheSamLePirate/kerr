@@ -6,10 +6,12 @@ use kerr_contenu::ErreurContenu;
 use kerr_contenu::scene::{Lire, Scene};
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
-use kerr_mesures::longueur::Metres;
+use kerr_mesures::longueur::{HauteurEllipsoidale, Metres};
+use kerr_mesures::math::{atan2, hypot};
 use kerr_mesures::repere::Position;
 use kerr_mesures::temps::{DateUtc, Duree, Instant, QualiteUtc, Tai};
 use kerr_mesures::unite::Unite;
+use kerr_monde::figure::Geodesique;
 use kerr_monde::systeme::Systeme;
 use kerr_session::{
     Action, Attendu, Auteur, Canal, Champ, ErreurDocument, ErreurSauvegarde, Fabriques, IdOrdre, IdSession,
@@ -72,8 +74,10 @@ pub struct Tableau {
     pub ancre: String,
     pub cible: String,
     pub solidaire: bool,
-    /// Altitude au-dessus du rayon équatorial de l'ancre [m].
+    /// Altitude au-dessus de l'ellipsoïde de l'ancre [m].
     pub altitude: f64,
+    /// Hauteur au-dessus du sol dessiné sous la caméra [m], quand ce sol est connu.
+    pub hauteur: Option<f64>,
     /// Distance à la cible [m].
     pub distance: f64,
     /// Champ vertical [degrés].
@@ -110,6 +114,7 @@ fn depart(s: &Scene) -> Point {
         distance: v.distance,
         champ: v.champ,
         ecart: v.regard,
+        cap: Radians(0.0),
         correction: 0.0,
     }
 }
@@ -250,6 +255,7 @@ impl Partie {
                         distance: Metres(rayon * 3.5),
                         champ: Radians::depuis_degres(35.0),
                         ecart: (Radians(0.0), Radians(0.0)),
+                        cap: Radians(0.0),
                         ..avant
                     },
                     false,
@@ -261,6 +267,34 @@ impl Partie {
                 let point = Point {
                     cible: nom,
                     ecart: (Radians(0.0), Radians(0.0)),
+                    cap: Radians(0.0),
+                    ..avant
+                };
+                self.pilote.aller(&self.systeme, point, false)?;
+                Ok(())
+            }
+            Commande::Lieu(longitude, latitude) => {
+                if !(longitude.abs() <= 180.0 && latitude.abs() <= 90.0) {
+                    return Err(RefusPartie::Valeur);
+                }
+                let avant = self.point().clone();
+                let rang = self.systeme.rang(&avant.ancre).unwrap_or(0);
+                // La caméra se place depuis le centre du corps, une carte se lit perpendiculaire au sol : jusqu'à 21 km d'écart.
+                let sol = self.systeme.astres()[rang]
+                    .figure
+                    .vers_corps_fixe(Geodesique {
+                        longitude: Radians::depuis_degres(longitude),
+                        latitude: Radians::depuis_degres(latitude),
+                        hauteur: HauteurEllipsoidale(Metres(0.0)),
+                    })
+                    .v;
+                let point = Point {
+                    cible: avant.ancre.clone(),
+                    solidaire: true,
+                    longitude: Radians(atan2(sol.y, sol.x)),
+                    latitude: Radians(atan2(sol.z, hypot(sol.x, sol.y))),
+                    ecart: (Radians(0.0), Radians(0.0)),
+                    cap: Radians(0.0),
                     ..avant
                 };
                 self.pilote.aller(&self.systeme, point, false)?;
@@ -363,6 +397,7 @@ impl Partie {
             cible: titre(&p.cible),
             solidaire: p.solidaire,
             altitude: self.altitude(rang(&p.ancre), a),
+            hauteur: self.pilote.sol().map(|s| a.vers.norme() - s),
             distance: b.vers.norme(),
             champ: c.champ.to_degrees(),
             correction: p.correction,
@@ -394,6 +429,7 @@ impl Partie {
                     ("champ", Champ::Reel(p.champ.0)),
                     ("ecart_droite", Champ::Reel(p.ecart.0.0)),
                     ("ecart_haut", Champ::Reel(p.ecart.1.0)),
+                    ("cap", Champ::Reel(p.cap.0)),
                     ("correction", Champ::Reel(p.correction)),
                 ]),
             ),
@@ -445,6 +481,12 @@ fn lire_point(d: &Champ) -> Option<Point> {
         distance: Metres(reel("distance")?),
         champ: Radians(reel("champ")?),
         ecart: (Radians(reel("ecart_droite")?), Radians(reel("ecart_haut")?)),
+        // Absent des parties d'avant le cap : le nord était toujours en haut.
+        cap: Radians(if d.lire("cap").is_some() {
+            reel("cap")?
+        } else {
+            0.0
+        }),
         correction: reel("correction")?,
     })
 }

@@ -67,8 +67,9 @@ fn calculer_diffusion(@builtin(global_invocation_id) id: vec3u) {
             let diffuse = m.molecules + m.aerosols;
             let etape = exp(-m.extinction * dt);
             let direct = transmettre(rp, dot(p, soleil) / rp) * diffuse / (4.0 * PI);
-            recue += passe * (direct - direct * etape) / m.extinction;
-            renvoi += passe * (diffuse - diffuse * etape) / m.extinction;
+            let part = passe * dt * part_sortie(m.extinction * dt);
+            recue += direct * part;
+            renvoi += diffuse * part;
             passe *= etape;
         }
         if sol {
@@ -117,7 +118,7 @@ fn calculer_ciel(@builtin(global_invocation_id) id: vec3u) {
             let multiple = textureSampleLevel(diffusion, filtre, place_diffusion(rp, ms), 0.0).rgb;
             let source = transmettre(rp, ms) * (m.molecules * pm + m.aerosols * pa) + multiple * (m.molecules + m.aerosols);
             let etape = exp(-m.extinction * dt);
-            somme += passe * (source - source * etape) / m.extinction;
+            somme += passe * source * dt * part_sortie(m.extinction * dt);
             passe *= etape;
         }
     }

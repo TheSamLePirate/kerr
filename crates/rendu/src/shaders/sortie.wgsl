@@ -38,21 +38,6 @@ fn srgb(l: vec3f) -> vec3f {
 // Blanc de l'image : une feuille blanche en plein Soleil, hors de l'air. La Lune et les sommets des nuages y sont neutres.
 const BLANC = vec3f(1.0, 1.0, 1.0);
 
-// Bruit triangulaire d'un pas de quantification : les dégradés du ciel ne se découpent pas en bandes.
-fn bruit(p: vec2u) -> vec3f {
-    var h = p.x * 1664525u + p.y * 1013904223u + 3266489917u;
-    h ^= h >> 15u;
-    h *= 2246822519u;
-    h ^= h >> 13u;
-    h *= 3266489917u;
-    h ^= h >> 16u;
-    let a = vec3f(f32(h & 1023u), f32((h >> 10u) & 1023u), f32((h >> 20u) & 1023u)) / 1023.0;
-    h = h * 1664525u + 1013904223u;
-    h ^= h >> 16u;
-    let b = vec3f(f32(h & 1023u), f32((h >> 10u) & 1023u), f32((h >> 20u) & 1023u)) / 1023.0;
-    return a - b;
-}
-
 // Développement de l'image, comme un tirage photo : creuse les sombres sans brûler les clairs. La lumière calculée ne change pas.
 fn developper(c: vec3f) -> vec3f {
     let l = max(dot(c, vec3f(0.2126, 0.7152, 0.0722)), 1e-6);
@@ -69,11 +54,20 @@ fn nocturne(c: vec3f) -> vec3f {
     return mix(c, gris * vec3f(0.68, 0.94, 1.42), 0.78 * batonnets);
 }
 
-@fragment
-fn afficher(s: Sommet) -> @location(0) vec4f {
+fn developpee(s: Sommet) -> vec3f {
     let nette = textureLoad(scene, vec2u(s.place.xy), 0).rgb;
     let diffuse = textureSampleLevel(halo, lisse, s.uv, 0.0).rgb;
     let c = nocturne(mix(nette, diffuse, reglage.x));
-    let v = srgb(courbe(developper(c * BLANC)));
-    return vec4f(v + bruit(vec2u(s.place.xy)) / 255.0, 1.0);
+    return srgb(courbe(developper(c * BLANC)));
+}
+
+@fragment
+fn afficher(s: Sommet) -> @location(0) vec4f {
+    return vec4f(developpee(s) + bruit(vec2u(s.place.xy)) / 255.0, 1.0);
+}
+
+// Image plus petite que l'écran, rangée sur dix bits : `agrandir` pose le bruit de l'écran.
+@fragment
+fn ranger(s: Sommet) -> @location(0) vec4f {
+    return vec4f(developpee(s) + bruit(vec2u(s.place.xy)) / 1023.0, 1.0);
 }

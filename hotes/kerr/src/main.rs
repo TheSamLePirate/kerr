@@ -25,6 +25,8 @@ mod parcours;
 mod pertes;
 #[cfg(any(target_os = "macos", windows))]
 mod reglages;
+#[cfg(any(target_os = "macos", windows))]
+mod veille;
 
 #[cfg(any(target_os = "macos", windows))]
 fn main() -> std::process::ExitCode {

@@ -3,75 +3,6 @@
 // Le plus haut sommet de la Terre, en mètres.
 const EVEREST = 8900.0;
 
-struct ReliefIci {
-    // Pente vers l'est et vers le nord.
-    pente: vec2f,
-    // Hauteur du relief dans la direction du Soleil [rad]. Négative : à chercher.
-    horizon: f32,
-    // Part de ciel vue. Négative : à déduire de la pente.
-    ciel: f32,
-    // Plus petit écart qui ait un sens entre deux hauteurs [rad].
-    maille: f32,
-};
-// Lecture adoucie (B-spline cubique, quatre lectures bilinéaires) : agrandie, l'ombre d'une crête garde un bord souple au lieu d'un
-// escalier de cases.
-fn lire_horizon_doux(uv: vec2f, couche: i32) -> vec2f {
-    let c = vec2f(textureDimensions(horizons).xy);
-    let x = uv * c - 0.5;
-    let i = floor(x);
-    let f = x - i;
-    let g = 1.0 - f;
-    let w0 = g * g * g / 6.0;
-    let w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
-    let w3 = f * f * f / 6.0;
-    let bas = w0 + w1;
-    let haut = 1.0 - bas;
-    let a = (i - 0.5 + w1 / bas) / c;
-    let b = (i + 1.5 + w3 / haut) / c;
-    return (textureSampleLevel(horizons, carte, a, couche, 0.0).rg * bas.x + textureSampleLevel(horizons, carte, vec2f(b.x, a.y), couche, 0.0).rg * haut.x) * bas.y
-        + (textureSampleLevel(horizons, carte, vec2f(a.x, b.y), couche, 0.0).rg * bas.x + textureSampleLevel(horizons, carte, b, couche, 0.0).rg * haut.x) * haut.y;
-}
-// Pente et horizon lus dans une même tuile, en une seule recherche de place.
-fn lire_tuile_relief(p: PlaceTuile, uv: vec2f, couche: i32, echelle: f32, b: Base, largeur: f32) -> vec4f {
-    let maille = 0.5 * PI / TUILE_GRANDE / echelle;
-    let pas = max(largeur, maille);
-    let niveau = max(log2(largeur / maille), 0.0);
-    let x = glisser(p, b.est * pas) * echelle;
-    let y = glisser(p, b.nord * pas) * echelle;
-    let k = index_tuiles[2].couches[couche].z * corps.a.x / (2.0 * pas);
-    let dx = textureSampleLevel(pile_relief, carte, uv + x, couche, niveau).r - textureSampleLevel(pile_relief, carte, uv - x, couche, niveau).r;
-    let dy = textureSampleLevel(pile_relief, carte, uv + y, couche, niveau).r - textureSampleLevel(pile_relief, carte, uv - y, couche, niveau).r;
-    var e = vec2f(0.0);
-    if PROCHES && largeur < 0.7 * maille {
-        e = lire_horizon_doux(uv, couche);
-    } else {
-        e = textureSampleLevel(horizons, carte, uv, couche, niveau).rg;
-    }
-    return vec4f(vec2f(dx, dy) * k, e.x * e.x * HORIZON_MAX, e.y);
-}
-// Une seule sortie, et la carte de base mesurée à un seul endroit : Direct3D traduisait mal la version à trois sorties, et le sol
-// proche était noir.
-fn relief_ici(l: Lieu, n: vec3f, b: Base, largeur: f32) -> ReliefIci {
-    var o = ReliefIci(vec2f(0.0), -1.0, -1.0, maille());
-    var part = corps.fines[2].z * (1.0 - smoothstep(0.6, 1.0, largeur / maille()));
-    if part > 0.0 {
-        let p = placer(2u, l, n, largeur, corps.fines[2]);
-        if p.presente {
-            var f = lire_tuile_relief(p, p.a, p.couche.x, p.echelle.x, b, largeur);
-            if p.part < 1.0 && p.couche.y >= 0 {
-                f = mix(lire_tuile_relief(p, p.b, p.couche.y, p.echelle.y, b, largeur), f, p.part);
-            }
-            o = ReliefIci(f.xy, f.z, f.w, 0.5 * PI / TUILE_GRANDE / p.echelle.x);
-        } else {
-            part = 0.0;
-        }
-    }
-    if part < 1.0 {
-        o.pente = mix(pente_de_base(n, b, max(largeur, maille())), o.pente, part);
-    }
-    return o;
-}
-
 // Matière sous la mesure : grain, mottes, éboulis. Inventée, et tenue à sa place : le même caillou au même endroit au retour.
 // Elle ne commence que sous la finesse de la photo, qui garde seule tout ce qu'elle montre.
 struct Matiere {
@@ -97,12 +28,10 @@ fn matiere_du_sol(l: Lieu, hauteur: f32, point: f32, mesure: f32) -> Matiere {
             let e = exp2(max(niveau, 0.0)) / 64.0;
             let p = vec3f(place * tours, hauteur / periode) + f32(i) * vec3f(0.37, 0.61, 0.17);
             let n = max(niveau, 0.0);
-            let h = textureSampleLevel(bruit, repete, p, n).r;
-            let d = vec3f(
-                textureSampleLevel(bruit, repete, p + vec3f(e, 0.0, 0.0), n).r,
-                textureSampleLevel(bruit, repete, p + vec3f(0.0, e, 0.0), n).r,
-                textureSampleLevel(bruit, repete, p + vec3f(0.0, 0.0, e), n).r,
-            ) - h;
+            // Le bruit, et ce dont il change au point suivant dans chaque sens : quatre lectures en une.
+            let lu = textureSampleLevel(bruit_du_sol, repete, p, n);
+            let h = lu.x;
+            let d = lu.yzw;
             let part = neuf * (1.0 - smoothstep(2.5, 4.0, niveau));
             let g = d / e * (0.022 * part);
             o.pente += f.s * g.x + f.t * g.y + normalize(f.m) * g.z;
@@ -131,25 +60,31 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre: f32) -> vec3f {
     // Ce que la photo couvre en un point [m].
     let mesure = select(0.5 * PI / f32(textureDimensions(jour).x), POINT_LU, POINT_LU > 0.0) * corps.rayons.x;
     var couleur = fine.rgb;
-    if fine.a < 1.0 {
+    if BASE && fine.a < 1.0 {
         couleur = mix(lire_cube(jour, n, q).rgb, fine.rgb, fine.a);
     }
-    let rivage = lire_fine(1u, pile_eau, carte, lieu, n, e.x, e.y, corps.fines[1]);
-    var mer = rivage.r;
-    if rivage.a < 1.0 {
-        mer = mix(lire_cube(eau, n, q).r, rivage.r, rivage.a);
-    }
     let largeur = sqrt(length(e.x) * length(e.y));
+    let large = lire_large(1u, pile_eau, carte, lieu, max(length(e.x), length(e.y)), corps.fines[1]);
+    var mer = large.x;
+    if large.y < 1.0 {
+        let rivage = lire_fine(1u, pile_eau, carte, lieu, n, e.x, e.y, corps.fines[1]);
+        mer = rivage.r;
+        if BASE && rivage.a < 1.0 {
+            mer = mix(lire_cube(eau, n, q).r, rivage.r, rivage.a);
+        }
+    }
     var bosse = n;
-    var ici = ReliefIci(vec2f(0.0), -1.0, -1.0, 1.0);
+    var ici = ReliefIci(vec2f(0.0), -1.0, -1.0, 1.0, 0.0);
+    // De si près que la photo s'étale : un grain inventé prend la suite.
+    let grenu = PROCHES && effet(DETAIL_SOL) && effet(RELIEF) && largeur * corps.rayons.x < 0.7 * mesure && mer < 0.5;
     if effet(RELIEF) {
         let b = base_locale(n);
-        ici = relief_ici(lieu, n, b, largeur);
+        ici = relief_ici(lieu, n, b, largeur, grenu);
         let pente = ici.pente * (1.0 - mer);
         bosse = normalize(n - b.est * pente.x - b.nord * pente.y);
     }
-    if PROCHES && effet(DETAIL_SOL) && effet(RELIEF) && largeur * corps.rayons.x < 0.7 * mesure && mer < 0.5 {
-        let g = matiere_du_sol(lieu, hauteur_au(lieu, n, largeur) / corps.a.x, largeur * corps.rayons.x, mesure);
+    if grenu {
+        let g = matiere_du_sol(lieu, ici.hauteur / corps.a.x, largeur * corps.rayons.x, mesure);
         // La neige est lisse. Un versant raide montre sa roche.
         let neige = smoothstep(0.30, 0.55, min(couleur.r, min(couleur.g, couleur.b)));
         let raide = smoothstep(0.95, 0.75, dot(bosse, n));
@@ -184,7 +119,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre: f32) -> vec3f {
         if j == 0 && frappe > 0.0 && largeur < 3.0e-4 && effet(OMBRES_RELIEF) && effet(RELIEF) {
             if ici.horizon >= 0.0 {
                 frappe *= smoothstep(-l.direction.w, l.direction.w, asin(clamp(mu, -1.0, 1.0)) - ici.horizon);
-            } else if mu < 0.6 {
+            } else if SANS_TUILE && mu < 0.6 {
                 // Sans tuile, le trajet entier : au Soleil haut, il ne trouverait presque rien.
                 let h = hauteur_au(lieu, n, largeur);
                 frappe *= ombre_relief(n * (1.0 + h + 0.3 * largeur), u, l.direction.w, largeur, ici.maille, vec2f(0.0, EVEREST * corps.a.x));

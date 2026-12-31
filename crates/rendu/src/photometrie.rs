@@ -202,6 +202,14 @@ pub(crate) fn penombre(air: &Atmosphere, rayon: f64, distance: f64, etoile: f64)
     table
 }
 
+/// Lit [`penombre`] à `ecart` rayons apparents du centre, comme `eclairee` dans `roche.wgsl`.
+pub(crate) fn lire_penombre(table: &[[f32; 4]; 64], ecart: f64) -> [f64; 3] {
+    let x = (ecart / 1.5).clamp(0.0, 1.0) * 63.0;
+    let i = (x as usize).min(62);
+    let part = x - i as f64;
+    [0, 1, 2].map(|c| f64::from(table[i][c]) * (1.0 - part) + f64::from(table[i + 1][c]) * part)
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;

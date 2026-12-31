@@ -2,6 +2,257 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Des nuages qui ont du relief vus d'en haut
+
+- **Constat, sur la descente jouée en Retina.** Vers cent kilomètres, le maillon faible du trajet : dessus plats et uniformes, bords en billes toutes pareilles, fine trame de points sombres. Une image de référence à trois cents pas donnait la même chose : le modèle était en cause, pas l'échantillonnage.
+- **Lumière.** Au-delà des volumes proches, un nuage se faisait de l'ombre à 70 m, puis plus rien avant plusieurs kilomètres. Deux prises vers le Soleil, à 40 et 550 m, donnent son ombre et la pente de son dessus : une bosse tournée vers le Soleil reçoit jusqu'à une fois et demie plus de lumière, l'autre face jusqu'à trois fois moins. Au fond du nuage, où la pente ne veut plus rien dire, l'effet s'efface.
+- **Forme.** L'érosion des bords suivait l'épaisseur du nuage : une nappe mince gardait de gros galets ronds. Le pavé se plie maintenant à l'horizontale, à la largeur de ses bourgeons, et les nuages se groupent par bancs de quelques kilomètres.
+- **Trame de points.** Après un saut dans l'air sûr, le rayon avançait d'une distance tirée au sort, jusqu'à 200 m : un sur douze enjambait une nappe mince. Cinquante mètres au plus. Défaut remis, `les_sauts_ne_ratent_aucun_nuage` échoue (pire carré 0,163 pour 0,12 permis). Une seconde cause au même endroit : un saut trop court pour atteindre le nuage était ensuite allongé au hasard, jusqu'à 1,3 fois, et pouvait le dépasser. La distance au bord borne maintenant le saut déjà tiré.
+- **Puits alignés.** Dans les grandes nappes d'orage, de petits trous se répétaient tous les vingt-quatre kilomètres : des puits de trois kilomètres entre deux tours du pavé. Leur profondeur est bornée. L'écart à la référence tombe de 0,120 à 0,044 dans la vue de midi.
+- **Mesures, M1 Max, 1 512 × 945, passe des corps, au plus court.** À 92 km 7,3 → 7,9 ms ; à 300 km 7,0 → 7,7 ; à 22 km 6,7 → 7,0 ; au-dessus de la couche 8,5 → 9,0.
+- **Plaques.** La forme débordait du sommet mesuré et s'arrêtait net à la limite du calcul. Sa distance est maintenant bornée sous le sommet avant d'ajouter les bourgeons : ce sont eux qui dessinent le dessus. Les courbes de niveau visibles vers vingt kilomètres ont disparu avec elles.
+- **Plus juste qu'avant.** Écart moyen à une image de 400 pas : 0,0108 → 0,0102 le matin, 0,0066 → 0,0051 à midi ; pire carré 0,090 → 0,056 et 0,043 → 0,037.
+- **Essais.** Trois images de référence refaites, après les avoir regardées : `nuages`, `avion`, `sous-les-nuages`. Un seuil changé : un point noir se juge à la moitié de ses voisins au lieu de 0,6, parce qu'un bord de flocon isolé tombe à 0,58.
+- **Rejeté.** Un toit abaissé entre les galets : superbe à cent kilomètres, plat et en courbes de niveau à dix. Une dérive de tout le pavé : elle étirait les nuages en filaments.
+- **Descente dans l'application, 3 024 × 1 890**, images par seconde de l'orbite au sol et retour. À 100 % : 34, 32, 38, 30, 30. À 66 % : 68, 48, 71, 53, 61. À 100 %, le sol et la remontée sont donc au ras du plancher de trente.
+- **Limites.** Au Soleil couchant, une ligne de points brillants se voit là où les volumes proches laissent la place au lointain. Mac mini et Direct3D 12 à mesurer.
+
+## 2026-12-31 · J03 · Des horizons cuits là où ils comptent
+
+- **Trouvé en mesurant, Mac mini M1.** Tout ce que coûtait en plus un tour rapide venait de la cuisson des horizons : 16,0 ms sans elle, comme une image fixe, 22,4 avec trois tuiles par image.
+- **Une crête ne s'affine que si elle peut cacher le Soleil** : ni bien plus basse que lui, ni déjà au-dessus. L'horizon dépend donc aussi de la hauteur du Soleil : il se recuit quand sa direction a tourné de deux centièmes, plus seulement son azimut.
+- **Les niveaux de réduction sont la moyenne du niveau fin**, au lieu d'une recherche de plus. Meilleures ombres au loin : là où les deux façons diffèrent, l'écart à la même vue calculée en double définition passe de 65 à 24 niveaux dans la vallée le matin, de 38 à 23 l'été.
+- **Mesures, Mac mini M1, 1 920 × 1 080, `outils/tour.sh`, médianes, même tête avant et après.** Vite 34,0 → 31,8 ms ; vite sans nuages 22,3 → 21,0 ; sans changement quand la tête ne tourne pas ou tourne lentement (27,3 et 26,4). Surcoût du tour : 4,5 ms avec nuages, 5,4 sans.
+- **À 66 % de définition**, même Mac : immobile 14,9 ms, vite 20,3. Descente à Chamonix dans l'application, images par seconde : 59,8 en orbite, 59,9 dans les nuages, 59,5 à l'arrivée, 59,0 en tournant au sol, 59,9 à la remontée. À 100 %, sur `03908f1` : 37,6, 36,4, 49,2, 30,9 et 30,3.
+- **Premier lancement, M1** : créer tous les programmes prend 4,6 s, contre 14,9 à la suite ; 0,25 s ensuite.
+- **Preuve.** `l_ombre_d_un_relief_a_sa_longueur`, à l'équateur un jour d'équinoxe : le Soleil y monte sans changer d'azimut. S'il monte sans que rien se recuise, l'ombre de 9 h mesure 308 m au lieu de 353, et l'essai échoue.
+- **Prix.** Une limite d'ombre bouge d'un point au plus au premier plan, Soleil bas : les voisins d'un point affiné ne le sont pas toujours. Invisible agrandi quatre fois.
+- **Limites.** Direct3D 12 par la CI seulement. Dans le film de mesure sans nuages, une image isolée prend une centaine de millisecondes, toujours la même : cause à chercher.
+
+## 2026-12-31 · J03 · Premier lancement quatre fois plus court
+
+- **Constat de la session Terre.** La toute première fois, macOS traduit chaque programme graphique, l'un après l'autre : 11 à 15 s de fenêtre vide. Ensuite il les garde.
+- **Tous à la fois** (`programmes.rs`). Le moteur prépare la liste, l'hôte la mène sur ses cœurs (`equipe::ensemble`). Le moteur ne crée toujours aucun fil ; les essais font les mêmes travaux à la suite. Chaque travail surveille ses propres erreurs, wgpu les rendant au fil qui les fait.
+- **Mesures, M1 Max, deux fois chacune**, une constante changée à chaque fois pour que macOS ne reconnaisse rien. À la suite : 17,6 et 15,1 s. Ensemble : 3,8 et 3,8 s. Lancements suivants : 0,30 → 0,24 s.
+- **L'agrandissement, cinq fois moins cher.** Mesuré dans l'application, il prenait 4,2 ms à lui seul. Ses douze lectures passaient par des tableaux parcourus en boucle : elles se font maintenant quatre à la fois, et une zone unie s'arrête aux quatre voisins. 0,75 ms, même image à un dix-millième près.
+- **Image entière en 3 024 × 1 890, M1 Max, au plus court**, à 100, 75, 66 et 50 % (remplace les chiffres de l'entrée suivante). Chamonix, à hauteur d'homme : 29,3 ms, 18,9, 14,8, 10,6. Tycho debout : 15,1, 9,4, 7,6, 5,3.
+- **La descente dans l'application, à cette taille**, images par seconde de l'orbite au sol et retour, tête réunie avec la session Terre. À 100 % : Lune 64, 56, 40, 43, 48 ; Chamonix 36, 45, 45, 31, 35. À 66 % : Lune 119, 120, 94, 102, 112 ; Chamonix 64, 62, 91, 48, 66.
+- **Limites.** Direct3D 12 et Mac mini à mesurer. Le calcul du volume d'air reste à part, 0,4 s.
+
+## 2026-12-31 · J03 · Crêtes sans marches, définition au choix
+
+- **Marches d'escalier sur les crêtes.** Le maillage donne quatre prises par point, mais deux endroits n'en gardaient qu'une. Sur la Lune, un point à cheval sur une crête et le sol derrière prenait la seule couleur du plus proche. Sur Terre, il collait à tout le point les nuages d'un seul côté : une montagne sombre se découpait sur le ciel, avec des points bleus. Chaque côté prend maintenant ce qui lui revient, lu chez le voisin qui le montre (principe de SRAA, NVIDIA 2011). Rien n'est redessiné.
+- **Preuve.** `les_cretes_n_ont_pas_de_marches` compare aux mêmes vues calculées quatre fois plus grandes. Écart aux bords, en part du contraste : Lune 0,143, Terre 0,102. Défauts remis : 0,220 et 0,234. Temps inchangé sur M1 Max, à la mesure près.
+- **Réglage « Définition de l'image »**, de 50 à 100 %. L'image se calcule plus petite, puis s'agrandit en suivant les contours : EASU, de FidelityFX Super Resolution 1 (AMD, MIT). Choisi parce qu'il tient en une passe sur M1 et Direct3D 12, sans vecteurs de mouvement ; MetalFX n'existe que sur Mac. Textes et instruments restent à la définition de l'écran. **100 % par défaut**, sans changer un point : la baisser est une décision de Sam.
+- **Mesures, M1 Max, 3 024 × 1 890, image entière, au plus court**, à 100, 75, 66 et 50 %. Chamonix, à hauteur d'homme : 32,6 ms, 24,3, 20,0, 14,9. Tycho debout : 14,5, 12,6, 10,9, 8,6. Écart moyen à l'image pleine sur l'essai : 0,27 niveau à 75 %, 0,46 à 50 %.
+- **Essayé sans gain** : couper `nuager` par des branches selon l'altitude.
+- **Limites.** À 50 %, les petits cratères lointains disparaissent et les crêtes s'épaississent. Une crête à moins de 3 % de distance de ce qu'elle cache garde ses marches.
+
+## 2026-12-31 · J03 · Un sol qui ne porte que ce qui sert
+
+- **Trouvé en mesurant, Mac mini M1.** Une branche jamais prise coûte par sa seule présence dans le programme : la retirer rapporte, l'alléger ne rapporte rien. D'où des programmes de la Terre choisis à chaque image : quand tout le sol visible a ses tuiles, sans la carte de base ; quand aucune tuile de relief ne se fond, sans le fondu.
+- **Le second sol, derrière une crête**, ne se dessine plus que sur les carrés de huit points qui en montrent un (`cretes.rs`). Il se calculait sur tout l'écran.
+- **Une lecture au lieu de plusieurs** pour le masque de la mer au sol (`lire_large`) et pour le grain avec sa pente (`bruit::avec_pentes`).
+- **Mesures, Mac mini M1, 1 920 × 1 080, `outils/tour.sh`, médianes de 90 images, même tête avant et après.** Immobile 31,3 → 26,6 ms ; lentement 29,4 → 25,3 ; vite 36,7 → 33,2 ; vite sans nuages 26,0 → 22,4 ; immobile sans nuages 20,0 → 15,6. Le tour rapide est au ras des 33,3 ms, pas en dessous : 32,6 et 33,2 selon le passage. Le surcoût du tour monte à 6,6 ms, sur 7 permis.
+- **Défaut trouvé avant la livraison.** Le programme sans carte de base servait aussi quand une archive n'a pas de tuile à un endroit : la mer unie n'y est pas écrite, et 148 des 384 tuiles larges du relief manquent. De la forêt devenait de la mer. Dix vues comparées ne l'avaient pas montré. `le_sol_couvert_garde_son_image` compare au programme entier, au milieu d'un lieu et à cheval sur son bord ; défaut remis, il échoue.
+- **Même image ?** Sur dix vues et un tour rapide, trois niveaux d'écart au plus, sauf dix-sept points d'une crête (quinze niveaux au pire), et sauf là où le grain inventé habille le sol (Himalaya, Var) : 0,3 à 0,4 niveau en moyenne, 34 au pire sur des points isolés, parce que la pente du grain est lue au lieu d'être calculée par différences.
+- **Essai rejeté.** Trier toute l'image en carrés, plein sol d'un côté, ciel de l'autre : 2,4 ms de plus.
+- **Coût au premier lancement.** Six programmes de plus. La toute première fois sur un M1, les créer tous prend 14,9 s contre 11,3 ; ensuite 0,29 s contre 0,27, macOS les garde. Les créer en parallèle ramène à 7,3 s, mesuré, pas encore fait.
+- **Récolte** (`recolter.py`). Le service de l'IGN dit « couche inconnue » quand il refuse un débit : c'est maintenant un refus avec pause, pas une absence. Un arrêt à l'heure dite se voit.
+- **Limites.** Direct3D 12 par la CI seulement, sans mesure de vitesse. Rien n'a été rejoué dans l'application.
+
+## 2026-12-31 · J03 · Seconde relecture indépendante : ne pas clore, sept constats, tous repris
+
+Relecture de `e496d70` par un autre agent, sans mes conclusions. Chaque constat est reproduit avant d'être corrigé, et son défaut remis fait échouer l'essai.
+
+- **Plus d'image debout sur la Lune en Retina.** À 3 024 points de large, le sol demandait plus de 8 192 parcelles et un tampon refusé par WebGPU. Je ne mesurais qu'en 1 920 × 1 080. Trois corrections. Le tri à l'écran juge la boîte de la parcelle au lieu d'une sphère trois fois trop large. Un bloc n'est supposé que là où il y en a un. Et le nombre de parcelles a un plafond, quelle que soit l'image. Tycho debout : 3 630 parcelles → 500 en 1 920 × 1 080, 11 600 → 1 030 en Retina. La même image, au point près.
+- **Éclipse de Lune claire en temps accéléré.** Le lissage ne suivait que la direction du Soleil. Il suit aussi l'avancée de l'ombre : 0,94 à 1,00 fois l'image seule, contre 1,9 à 8 426 en bleu.
+- **Hauteur gardée fausse, et anneau flou autour du Mont-Blanc.** Une seule cause : la carte graphique cherche la tuile la plus fine par moitiés, donc suppose tous les niveaux présents. L'index porte maintenant une case à chaque niveau manquant, qui dit quelle tuile plus large lire. Défaut remis : 19,7 % des points. Derrière lui, un second : les ombres d'une tuile fine n'étaient pas refaites quand la large arrivait après elle.
+- **Essais trop indulgents.** `reveil_a_l_heure` juge la médiane sur Mac. `pas_de_fente_entre_niveaux` passe de 60 à 1 000 tirages et la portée minimale de 7 à 7,5 côtés : la relecture avait trouvé un cas sur 75 000, il n'y en a plus sur 180 000. Onze défauts reliés au registre, `KR-1` à `KR-11`.
+- **Affirmations corrigées.** Deux débits contradictoires dans ETAT. Les 23 Mio de hauteurs gardées n'étaient vrais qu'à Chamonix : la Lune en demandait 43 ; ils le sont partout en 1 920 × 1 080 depuis ce lot.
+- **Retour d'une fenêtre cachée** : le temps d'absence ne compte plus comme une période.
+- **En plus, l'exposition.** Compter les points par petits groupes au lieu d'écrire tous dans les mêmes casiers : 1,1 → 0,15 ms sur M1 Max, même image.
+- **Mesures, M1 Max, 1 920 × 1 080, image entière.** Lune debout 5,9 → 4,8 ms au plus court, pieds 9,8 → 8,5. Chamonix, `outils/tour.sh`, médianes : immobile 13,1 → 12,0 ; vite 16,4 → 15,9 ; immobile sans nuages 8,4 → 7,0.
+- **Limites.** Sol du processeur et de la carte graphique : sur 500 000 lieux, deux s'écartent de plus d'un centimètre, 25 cm au pire, sans doute au bord d'un bloc. Une couture droite se voit au bord des photos du Mont-Blanc. Jamais joué dans une vraie fenêtre à 90 ou 144 Hz.
+
+## 2026-12-31 · J03 · La Lune sans escaliers, des blocs qui ressemblent à des blocs, un rythme juste
+
+- **Lissage dans le temps du sol lunaire** (`lissage.rs`, `lisser.wgsl`). Un point d'image couvrait des bords d'ombre et des cailloux plus petits que lui : escaliers, scintillement au loin. Chaque image prend maintenant une prise un peu à côté et la réunit aux précédentes, ramenées à leur place. Le sol ne bouge pas : sa distance suffit à refuser une ancienne valeur, sans les réglages de voisinage des nuages. Un dixième de neuf par image en mouvement, jusqu'à trente-deux images réunies à l'arrêt.
+- **L'éclat suit le regard.** Un sol poudreux renvoie la lumière selon l'angle entre le Soleil et l'œil : l'ancienne valeur est ramenée à l'angle d'aujourd'hui. Sans cela, l'essai voyait 7,8 % d'écart en mouvement ; 0,2 % maintenant, et 3,9 % si l'on oublie le chemin de la caméra.
+- **Blocs.** Cinq épaules de plus entre le dessus et les flancs, une roche plus rugueuse que la poudre, plus ou moins claire selon le bloc. Leur ombre partait à 0,8 rayon du centre et dessinait une pointe de flèche : elle part du pied, à leur vraie largeur. Même forme au processeur, écart au GPU inchangé.
+- **Taches turquoise.** Dans la carte de couleur, le rouge y tombe à 0,58 fois le vert. Or tout sol lunaire renvoie davantage le rouge que le bleu : la teinte est bornée à ce qu'un sol peut être.
+- **Rythme** (relevé de la session Terre sur Mac mini). 63 images par seconde sur un écran à 60 : les heures sont maintenant exactes à tous les rythmes. Une marche à trois rafraîchissements sur 60 Hz, soit 20 images par seconde : le plancher se compte en temps, trente images par seconde. L'attente de la carte à l'envoi comptait comme du travail du processeur, jusqu'à 30 ms : elle a sa colonne.
+- **Une règle cassée, puis réparée.** Le découpage à la vraie taille des mailles laissait une parcelle changer de forme trop tôt au bord d'une voisine, de 1 à 3 %, un cas sur mille. Mes tirages ne l'avaient pas vu, ceux de la CI oui. Portée minimale à 7 côtés au lieu de 6 : aucun cas sur vingt mille.
+- **Mesures, Mac mini M1** (session Terre, sur `1d9a406`, avant ce lot). Lune debout 32,3 → 13,3 ms, en regardant ses pieds 44,4 → 23,5. Tour sur soi-même à Tycho, dans l'application : 18,3 → 50,0 images par seconde. Chamonix, `outils/tour.sh`, immobile 34,9 → 31,8, vite 38,4 → 36,6.
+- **Descente jouée dans l'application, M1 Max, ce lot.** Images par seconde depuis l'orbite, à l'approche, à l'arrivée, en tournant au sol, à la remontée. Lune : 119, 120, 96, 100, 113 (90, 116, 71, 48, 69 avant). Chamonix : 76, 74, 85, 60, 61 (34 au sol avant). La cible de soixante est tenue sur tout ce trajet, niveau « équilibré ».
+- **Une tuile qui arrive** laissait l'ancien sol lunaire visible une demi-seconde : le lissage ne garde alors que trois images. Vu par `le_sol_garde_suit_ses_tuiles`.
+- **Textes lisibles sur un sol clair** : plus clairs, cernés de sombre.
+- **Coût du lissage, M1 Max.** 0,6 ms debout, 0,9 en regardant ses pieds, 32 Mio en 1 920 × 1 080.
+- **Limites.** La Terre n'est pas lissée ainsi : son sol se mêle à l'air et aux nuages. Direct3D 12 par la CI seulement.
+
+## 2026-12-31 · J03 · Un sol calculé une fois
+
+- **Trouvé en mesurant.** Debout sur la Lune, le détail inventé coûtait 15 ms sur 17, et presque tout dans la forme, pas dans la lumière : chaque sommet du maillage cherchait sa tuile, la lisait sur neuf points et y ajoutait douze tailles de cratères, à chaque image, pour un sol qui ne bouge pas.
+- **Hauteurs gardées** (`hauteurs.rs`, `hauteurs.wgsl`). Une parcelle se calcule quand elle paraît, et se refait quand ce qu'elle lit change : tuile qui arrive, se fond, ou s'en va, voisine du bord comprise. Mémoire : 23 Mio pour 4 096 parcelles, un tour complet sur soi-même.
+- **Mailles à leur vraie taille.** Une face de cube resserre ses mailles vers ses bords, jusqu'à cinq fois en surface dans un coin. Le découpage prenait partout celle du milieu : à Tycho, près d'une arête, cinq millions de triangles par image. La portée suit maintenant la taille d'ici, sans saut d'une face à l'autre.
+- **Mesures, M1 Max, 1 920 × 1 080, passe des corps, au plus court.** Tycho debout : 13,4 → 4,1 ms. En regardant ses pieds : 17,0 → 7,3. Chamonix, `outils/tour.sh`, image entière en médiane : immobile 14,4 → 13,1 ; vite 17,8 → 16,4 ; immobile sans nuages 10,1 → 8,4.
+- **Preuve.** `pas_de_fente_entre_niveaux` sur des lieux tirés au sort, avec la nouvelle portée. `le_sol_garde_suit_ses_tuiles` : après des tuiles arrivées une à une, le sol est le même que calculé d'un coup ; sans la surveillance des tuiles, l'essai échoue.
+- **Limites.** Mac mini et Direct3D 12 à mesurer. Le tri de ce que l'image montre reste prudent pour les parcelles d'un mètre : il en garde environ deux fois trop.
+
+## 2026-12-31 · J03 · Ciel sans marches, nuit lunaire, images à l'heure
+
+- **Contribution.** Trois défauts trouvés par la mesure.
+  - *Le ciel changeait par marches près du sommet de l'air.* `1 − exp(−x)` y soustrait deux nombres presque égaux : `x` vaut un dix-millionième, et un nombre de 32 bits n'avance alors que de 6·10⁻⁸. `part_sortie` (`air.wgsl`) développe la formule pour les petites épaisseurs, dans le ciel, le volume d'air et les tables.
+  - *Une nuit éclairée par la seule Terre sortait presque blanche.* Le gain prévu pour les villes s'appliquait à un paysage uni. L'exposition distingue maintenant les deux par le rapport entre la luminance moyenne des points éclairés et celle qui commande. Chaque point se partage entre deux casiers de l'histogramme.
+  - *L'attente entre deux images se réveillait trop tard*, d'un cinquième sur le Mac mini (relevé par la session Terre) : 36 ms au lieu de 33,3. `Horloge::attendre` dort par parts, puis veille la dernière demi-milliseconde. Au-dessous du rythme de l'écran, les heures se suivent sans cumuler les retards.
+- Le cadran donne aussi la hauteur au-dessus du sol sous 20 km, et des mètres quand il le faut. Il affichait « −2 km » debout sur la Lune.
+- **Preuve.** À 86,7 km, regard vers le haut, 9 m de plus changeaient la lumière du ciel de 6,0 %. Après correction : 0,4 % au pire de 300 m à 200 km. L'essai existant ne le voyait pas : une étoile écrêtée y pesait plus que tout le ciel. Il écarte maintenant le millième le plus brillant et borne l'exposition à part. Clair de Terre : gris médian 222 sur 255 avant, refusé par le nouvel essai `le_clair_de_terre_reste_une_nuit`. Les douze vues de référence bougent de moins de 0,5 niveau. Attente de 25 ms : moins de 1 ms de retard, essai `reveil_a_l_heure`.
+- **CI Linux corrigée.** `le_meme_sol_que_le_gpu` cherchait une carte graphique là où il n'y en a pas. Même garde que les autres essais du moteur.
+- **Limites.** Le gain de l'attente précise reste à mesurer sur le Mac mini. Sous le rythme de l'écran, rien ne cale les images sur ses rafraîchissements : wgpu n'en donne pas l'heure.
+
+## 2026-12-31 · J03 · Le paysage reste net quand on tourne la tête
+
+- **Défaut principal, à la session Terre, présent depuis le premier relief.** Une tuile plus fine doit paraître peu à peu par-dessus celle qu'elle remplace. Le programme cherchait la tuile d'avant avec un test toujours faux : l'image repartait de la carte de base, à des kilomètres par point, à chaque niveau. En tournant, quatre éclairs de flou de suite. La Lune avait le même.
+- **Un second derrière lui.** Deux niveaux arrivés ensemble : le plus fin se fondait avec l'intermédiaire, que personne n'avait vu. Chacun part maintenant de ce qui était à l'écran (`Fines::remplacee`), et tous se fondent en même temps.
+- **Tuiles masquées** (`terrain::visibles`). Au sol à Chamonix, une vue demandait 269 à 345 tuiles de relief pour 256 places : il en manquait sans bouger. Celles qu'une crête cache à coup sûr ne sont plus demandées : 152 à 229. Même calcul que pour les parcelles, éprouvé par le même essai.
+- **Débit.** Huit tuiles posées par image au lieu de quatre, trois horizons cuits au lieu de deux, 512 places pour la couleur d'un lieu au mètre. Demander plus de tuiles d'avance ne changeait rien. Un fondu se presse, 0,1 s au lieu de 0,3, quand une tuile plus fine attend derrière.
+- **Mesure, Mac mini M1, tuiles servies au rythme du jeu à 30 images par seconde** (`outils/flou.sh`, nouveau). Niveaux de détail manquants en médiane, 1 voulant dire deux fois trop flou. Tour complet en dix secondes : couleur 1,63 avant, 0,43 après ; relief 1,02 et 0,36. Quart de tour en cinq secondes : 0,61 et 0,08 ; 0,34 et 0,10. La note « avant » compte un fondu depuis sa mère, la note « après » depuis ce qui était à l'écran.
+- **Regardé.** La même image d'un tour avant, après, et toutes tuiles chargées : le grain de la forêt manquait avant, il y est après.
+- **Coût, Mac mini M1**, `outils/tour.sh`, médianes : vite 38,4 ms contre 39,8 sur la même branche avant ces corrections, vite sans nuages 28,8 contre 29,6. Le tri des tuiles rend ce que prend la troisième cuisson. Processeur, choisir et poser les tuiles : 4,1 ms par image contre 3,4 pendant le tour rapide. Mémoire graphique : 89 Mio de plus, 1 658 en tout.
+- **Preuve.** `un_fondu_part_de_la_tuile_d_avant` : sur un sol rouge couvert de tuiles vertes, le rouge tombait de 23 461 à 1 335 au début du fondu ; il y reste, 24 011.
+- **Limites.** Au pied de la caméra, la photo n'a qu'un point tous les 30 cm : le sol y reste flou, même tout chargé. Au pire moment d'un tour rapide, il manque encore un niveau.
+
+## 2026-12-31 · J03 · Mêmes nuages sur toute carte graphique, et la Lune jouée d'un trait
+
+- **Défaut trouvé par la CI.** Sous Direct3D 12, 33 essais sur 34 : deux vues proches montraient les mêmes nuages, mais pas la même forme. 8,5 % des points à plus de huit niveaux.
+- **Fausse piste.** L'interpolation à 256 crans des cartes de nuages : refaite à la main, elle ne change que 0,3 niveau.
+- **Cause prouvée.** La norme de WGSL permet à `atan` deux dix-millièmes d'erreur, un kilomètre au rayon de la Terre : le pavé des nuages n'était pas au même endroit. Une arctangente écrite ici, juste à deux centimillionièmes près, ramène ces écarts à 2,5 et 1,3 %. Celle du Mac était déjà bonne.
+- **Aussi.** La place dans toutes les cartes de base passe par elle.
+- **L'essai juge maintenant la forme**, par carrés de dix points au lieu de quatre : le contour d'un nuage bouge encore d'un point d'une carte à l'autre. L'ancien défaut y donnait 5,4 et 6,7 % pour 1 % permis.
+- **Descente jouée sur la Lune**, `outils/descente.sh … lune`, M1 Max : 90 images par seconde depuis l'orbite, 116 à l'approche, 71 à l'arrivée, 48 en tournant sur soi-même, 69 à la remontée. Aucun trou, horizon droit.
+- **Cuisson étalée réunie.** Tourner la tête vite au sol, M1 Max, médianes : 26,0 → 17,2 ms, pour 14,0 immobile.
+- **Limites.** À reconfirmer sous Direct3D 12 et sur Mac mini.
+
+## 2026-12-31 · J03 · La Lune jusqu'au sol
+
+- **Avant.** La caméra s'arrêtait à 15 km de la Lune. Le relief se cherchait rayon par rayon, en simple précision, soit dix centimètres d'arrondi, sans sol connu sous la caméra.
+- **Choix, après confrontation.** Black Hole GPU sème cratères et blocs dans des grilles emboîtées, tracées sur la face du cube, avec les mêmes hauteurs au processeur : principe repris, code neuf. À l'équilibre, les petits cratères suivent une loi en D⁻² ([Minton et al., 2019](https://arxiv.org/pdf/1902.07746)) : autant de surface à chaque taille. Aucun moteur en temps réel publié ne combine cela avec les relevés, à ma connaissance.
+- **Changé.** La Lune passe au sol en triangles de la Terre, avec ses horizons cuits par tuile. Le parcours par rayon ne sert plus qu'à un astre lointain vu à la loupe. Sous 167 m, `regolithe.wgsl` invente douze tailles de cratères, trois de blocs et six d'ondulations, accrochées au lieu.
+- **Ombres proches sans parcours.** Le bord d'un cratère est un cercle : le chemin vers le Soleil le coupe en un point connu. 24 ms deviennent 6.
+- **On se pose sur ce que l'on voit.** `regolithe.rs` refait le même sol au processeur. Écart au GPU sur 4 000 lieux : 3 millièmes de millimètre en médiane, moins de 22 pour 99 % d'entre eux. C'est aussi ce sol qui portera les contacts physiques.
+- **Trouvé en chemin.** Une carte graphique n'interpole une image qu'avec 256 crans entre deux points : sur un relevé à 167 m, le sol montait en marches de 65 cm. Le relief agrandi se lit maintenant sur neuf points, par une courbe à pente continue, sur la Terre aussi.
+- **Mesures, M1 Max, 1 920 × 1 080, passe des corps, au plus court, Tycho.** 100 km : 12,9 → 3,3 ms. 10 km : 13,6 → 3,2. 1 km : 4,1. 100 m : 5,5. Debout : 13,6, et 16 en regardant ses pieds. Mer de la Tranquillité, debout : 9,6.
+- **Preuves.** `le_meme_sol_que_le_gpu`, `un_sol_plausible` (aucune marche, dans les deux sens), `on_se_pose_sur_la_lune` : sol sans trou debout, défaut vu 1,9 m plus bas. Deux références de la Lune refaites, seul le contour change : quatre prises par point au lieu d'une estimation.
+- **Mes erreurs.** Un essai de continuité qui ne marchait que dans un sens n'a rien vu. La lumière renvoyée par le sol ignorait l'éclipse : `lune_eclipsee_rouge` l'a refusée.
+- **Limites.** Mac mini et Direct3D 12 pas mesurés. Les fins traits d'ombre au loin ne sont pas adoucis. Pas de couleur sous 83 m autre qu'une variation inventée. Les sites d'atterrissage ont des relevés publics à quelques mètres, pour J05.
+
+## 2026-12-31 · J03 · Tourner la tête au sol coûte 12 ms, et un rythme qui oublie ses échecs
+
+- **Trouvé.** Descente rejouée avec un vrai tour complet : 34 images par seconde pendant le tour, contre 60 à l'arrêt. `outils/tour.sh`, M1 Max, 1 920 × 1 080, niveau « équilibré » : immobile 13,4 ms, tour lent 13,5, tour à 36° par seconde 26,0. Sans nuages : 8,5 et 21,0.
+- **Cause prouvée.** Chaque tuile de sol découverte calcule son horizon et sa part de ciel, deux tuiles par image, 5,5 ms chacune. Avec une seule, le tour tombe à 20,6 ms. Correction confiée à la session Terre : étaler ce calcul.
+- **Rythme.** Remonté en orbite, le jeu restait à 30 images par seconde alors que l'image ne coûtait plus que 8 ms : il se souvenait des échecs du sol. Un échec s'oublie quand la scène devient deux fois plus légère, et la remontée va droit au bon rythme. Fin de la descente : 30 puis 59 images par seconde. Essai : `un_echec_s_oublie_quand_la_scene_s_allege`.
+- **Limites.** Le tour au sol reste à 34 images par seconde jusqu'à la correction.
+
+## 2026-12-31 · J03 · Tourner la tête au sol : préparer une tuile coûte dix fois moins
+
+- **Défaut, trouvé par la session mère en jouant la descente.** Au sol, tourner vite faisait tomber le jeu de 60 à 30 ou 40 images par seconde. Chaque tuile de relief qui arrive fait calculer son horizon vers le Soleil et sa part de ciel : 5,6 ms par tuile sur M1 Max, 17 sur Mac mini M1, deux par image. Prouvé sur les deux machines en baissant le nombre de cuissons par image.
+- **Étaler n'aurait pas suffi.** Pendant un tour complet, jusqu'à 166 tuiles attendaient déjà leur horizon : moins par image, c'était un sol flou plus longtemps. Il fallait baisser le prix.
+- **Correction** (`horizon.wgsl`). L'horizon lointain varie lentement d'un point à l'autre : il se cherche un point sur quatre dans chaque sens, puis se corrige de la hauteur exacte du point. La part de ciel se finit un point sur deux. Seuls les 32 points voisins se lisent à pleine finesse, dans la tuile elle-même, sans chercher dans la table. Une tuile sortie du champ ne se prépare plus.
+- **Mesure, Mac mini M1, 1 920 × 1 080, `outils/tour.sh`, médianes.** Tour rapide : 68,6 ms avant, 38,1 après, pour 34,6 immobile. Sans nuages : 57,8 avant, 27,0 après, pour 23,5 immobile. Soit 3,5 ms de surcoût au lieu de 34. M1 Max à mesurer.
+- **Images.** Comparées à un horizon cinq fois plus dense, points de l'image à plus de 8 niveaux d'écart : vallée le soir 0,63 % contre 1,13 avec l'ancien calcul, vallée l'été 0,73 contre 1,31, Himalaya 0,80 contre 0,77, au sol le matin moins de 0,01 dans les deux cas. L'ancien calcul lisait parfois une tuile plus grossière que celle affichée. Ce n'est donc pas la même image au point près.
+- **Fausses pistes.** Une crête lue à la largeur de la grille raccourcissait les ombres ; une lecture large au bord d'une tuile revenait par le bord opposé et y traçait une ligne. Les deux sont corrigées.
+- **Preuves.** `les_tuiles_qui_arrivent_tiennent_dans_leur_budget` : 7,3 à 8,5 ms par image pendant l'arrivée pour 5,1 à 5,3 au repos ; l'ancien calcul, 38,6 pour 4,6, est refusé. 35 essais de scène sur 35 sur Metal. `tour.sh` échoue au-delà de 6 ms de surcoût. `l_ombre_d_un_relief_a_sa_longueur` tient toujours.
+- **Limites.** L'essai de budget ne dit rien en rendu logiciel. Pendant un tour rapide, des tuiles attendent encore. Sur Mac mini, cette vue avec nuages dépasse déjà 33,3 ms immobile.
+
+## 2026-12-31 · J03 · Un vrai cap : au sol, l'horizon reste droit
+
+- **Trouvé en jouant la descente.** Arrivé au sol, tourner la tête penchait l'horizon jusqu'à le mettre debout. Les deux angles du regard étaient comptés depuis la verticale : face à l'horizon, l'un des deux ne tournait plus que l'image sur elle-même.
+- **Changé.** La vue a un cap. Au-dessus de 1 300 km rien ne change ; au-dessous de 190, un geste horizontal tourne autour de la verticale ; entre les deux, l'image se redresse sans que le regard soit détourné. On lève les yeux jusqu'au zénith, et non plus seulement jusqu'à l'horizon. Tirer le sol vers soi fait avancer droit devant, quel que soit le cap et la latitude.
+- **Parties enregistrées.** Une partie sans cap se rouvre le nord en haut, avec la même image. Un cap abîmé est refusé.
+- **Preuves.** `l_horizon_reste_droit_au_sol`, sur une descente et un tour complet, échoue sans le redressement. `un_cap_absent_vaut_le_nord`.
+- **Limites.** Le regard posé sur un autre corps garde l'ancienne règle. Après un tour au sol, on remonte en orbite sans retrouver le nord en haut : viser le corps le remet.
+
+## 2026-12-31 · J03 · Rythme des images, et crêtes devant les nuages
+
+- **Rythme.** Le GPU baisse son horloge quand il est peu chargé : la même image prend 10 à 13 ms, ou 20 à 24. L'ancien régulateur jugeait sur ce temps et restait bloqué à 30 images par seconde. Il juge maintenant sur les images montrées en retard, et essaie de temps en temps le rythme supérieur. Descente jouée sur M1 Max, images par seconde avant puis après : orbite 45,5 et 47,5, nuages 33,5 et 41,1, arrivée 38,2 et 52,3, au sol 47,5 et 63,7, remontée 33,5 et 63,8.
+- **Descente.** De 16 000 km à hauteur d'homme dans la vallée de Chamonix, et retour, sans coupure, avec l'archive de relief.
+- **Crêtes.** En mouvement, un escalier longeait les montagnes devant les nuages : le ciel et la montagne se mélangeaient d'une image à l'autre. Un point ne se mélange plus qu'avec ceux de son espèce, à distance semblable. Film de 60 images dans la vallée : escalier disparu, coût inchangé, 8,2 ms.
+- **Mac mini M1 au niveau « équilibré », `7149105`, 1 920 × 1 080, image entière, mesuré par la session Terre**, au plus court et médiane des deux passages. Vallée 29,2 à 29,6 et 29,9 à 30,6 ms ; avion 24,1 à 25,6 et 25,7 à 26,5 ; orbite 22,0 à 22,4 et 23,0 à 23,3 ; ciel à deux nappes 16,8 à 17,3 et 18. Les quatre vues tiennent sous 33,3 ms.
+- **Limites.** Mesures sans fenêtre sur Mac mini : la descente entière n'y a pas été jouée. Pas d'essai automatique des crêtes. Le bord d'une crête n'est pas encore adouci : il montre ses points.
+
+## 2026-12-31 · J03 · Nuages et relief réunis
+
+- **Réuni.** La branche du relief (`be3f7d9`) et celle des nuages (`7059b01`). Conflits : des imports, le journal, sept images de référence refaites puis regardées. L'ombre des nuages garde un seul appel dans le programme de la Terre, comme Windows l'exige.
+- **Preuves.** 34 essais de scène sur 34 sur Metal. Raccord entre nappe et volume : 0,990, 1,096, 0,997 et 0,968. Air sous les nuages : 28 % de lumière en moins, contre 31 avant, la lumière diffuse du relief comprise.
+- **Limites.** Direct3D 12 et Mac mini à confirmer sur cette réunion.
+
+## 2026-12-31 · J03 · Le jeu s'endormait, et une descente jouée dans l'application
+
+- **Trouvé en jouant la première descente dans la vraie fenêtre.** Au bout de 26 secondes, le jeu tombait de 115 à 9 images par seconde, sur Terre immobile comme en mouvement, et y restait. macOS endort une application dont la fenêtre n'a pas le clavier : priorité 4 au lieu de l'ordinaire, processeur presque au repos.
+- **Corrigé.** Le jeu déclare un travail en temps réel tant qu'il tourne (`veille.rs`). 114,7 images par seconde pendant 45 secondes. La mise en veille de l'écran reste permise.
+- **Conséquence.** Tout relevé de plus de 26 secondes fait dans la fenêtre sans le clavier est suspect. Les mesures de `kerr-capture`, sans fenêtre, ne sont pas concernées.
+- **Aller au-dessus d'un lieu.** Commande `lieu <longitude> <latitude>`, en coordonnées de carte. Confondre la latitude d'une carte et l'angle au centre manquerait le lieu de 21 km : `un_lieu_se_rejoint`.
+- **`outils/descente.sh`.** De l'orbite au sol et retour, avec bandeau, captures et bilan par altitude. Sans l'archive de relief, la caméra s'arrête à 100 km : prévu, à rejouer avec elle.
+- **Limites.** Pas d'essai automatique de la mise en veille : il faudrait une fenêtre et une minute. `outils/reference.sh` et `outils/descente.sh` la verraient.
+
+## 2026-12-31 · J03 · Semis de points dans une nappe basse, cause non trouvée
+
+- **Vu.** De l'orbite, au bord des tours, de petits points sombres en grille dans une nappe basse et pleine. Ils existaient avant les deux nappes. À l'arrêt ils s'effacent en une seconde, et ils disparaissent avec cinq fois plus de pas.
+- **Établi.** La grille est celle du tirage au sort des rayons. Un rayon fautif touche la nappe mais n'en arrête que la moitié. La zone a des bords droits, comme les cases de bornes.
+- **Écarté par essai.** Budget de pas épuisé, saut par-dessus la nappe, pas qui grandissent trop vite, distance libre trop grande. Aucun ne change l'image.
+- **Corrigé en chemin, sans effet sur ce défaut.** La borne basse d'une région pouvait dépasser le sommet d'une nappe voisine, contrairement à ce qu'elle promet. Essai : `une_base_ne_depasse_pas_le_sommet`. Les volumes proches descendent parfois plus bas, à qualité égale contre le calcul dense. Trois images de référence refaites.
+
+## 2026-12-31 · J03 · Où passe le temps des nuages, et le niveau de départ
+
+- **Mesuré, M1 Max, 1 920 × 1 080, passe des corps, au plus court.** Avion 17,9 ms : marche des rayons 12 à 13, réunion des images 0,6, ombres des nuages 1 à 3, sol et air le reste. Sans nuages : 4,4.
+- **Un point sur seize au lieu d'un sur neuf.** Avion 17,9 → 13,3 ms, sol 17,4 → 11,9, orbite 12,3 → 10,5. Écart à une image entière après 48 images de mouvement, en niveaux sur 255 : vol 2,01 → 2,06, tête qui tourne vite 1,58 → 1,82, sous les nuages 1,83 → 1,94. Côte à côte, je ne vois pas la différence.
+- **Changé.** Le jeu démarre au niveau « équilibré », qui faisait déjà cela (D-038). Un réglage enregistré reste le sien.
+- **Limites.** Mac mini pas encore mesuré à ce niveau. `kerr-capture` et les essais gardent « beau ».
+
+## 2026-12-31 · J03 · Deux nappes de nuages l'une sur l'autre
+
+- **Avant.** Là où une nappe basse touche une nappe haute, la carte passe de l'une à l'autre en pente. Le moteur y tendait un rideau : arches, filets verticaux, plafonds affaissés. C'est aussi l'origine des filets du cirrus que je cherchais.
+- **Changé.** Une petite carte dit, autour de chaque point, le plus bas et le plus haut sommet (`bornes::nappes`, une lecture de plus). Quand ils s'écartent plus que l'épaisseur du nuage, chaque nappe garde sa hauteur, se prolonge au-dessus ou au-dessous de l'autre, puis s'efface. Ailleurs, rien ne change.
+- **Résultat.** Orages avec de vraies tours, ciels couverts à plusieurs étages, reliefs lisibles de l'orbite. Au raccord entre orbite et volume, l'écart de lumière passe de 2, 12, 5 et 5 % à 1, 10, 0 et 3 % : la vue qui passait de justesse ne le fait plus.
+- **Coût, M1 Max, 1 920 × 1 080, image entière, au plus court, A B B A.** Avion 18,6 et 18,7 ms avant, 18,9 et 18,8 après. Sol 18,5 et 18,7, puis 18,5 et 18,7. Orbite 12,5 et 13,9, puis 13,4 et 13,3. Ciel à deux nappes serrées 20,7 et 21,5, puis 27,4 deux fois.
+- **Trouvé en chemin.** Une ligne droite de lumière au milieu du ciel au couchant : le dernier demi-pas vers le Soleil était oublié en sortant d'un petit volume. Le défaut existait avant.
+- **Mes erreurs.** Un saut d'une nappe enjambait l'autre : jusqu'à 18 % de lumière perdue, vu par l'essai du raccord. Une nappe d'épaisseur nulle au ras de la mer rendait des points indéfinis, vus à l'œil et non par les essais : leurs cartes réduites n'ont pas de tels bords.
+- **Essais.** `deux_nappes_restent_dans_les_bornes` échoue sans l'élargissement des bornes. `les_bords_de_nappes_restent_definis` compte 2 593 points fautifs avec le défaut, zéro sans. Lui et `les_sauts_ne_ratent_aucun_nuage` lisent maintenant les vraies cartes fines. `le_ciel_tient_du_sol_a_l_orbite` refuse une image noire.
+- **Essayé et écarté.** Pencher les colonnes avec le vent : presque rien ne change. Effacer la pente : la moitié du ciel couvert disparaît. Couper net au milieu : des bords carrés et des orages en miettes.
+- **Limites.** Le ciel à deux nappes serrées coûte 6 ms de plus sur M1 Max. Mac mini pas mesuré : cette vue y dépasse sans doute 33,3 ms, et les dépassait sans doute déjà. En finesse basse, celle des essais, des trous régulièrement espacés se voient dans les nappes ; ils existaient avant.
+
+## 2026-12-31 · J03 · Clair de Lune éclipsé, essais près du sol partout, registre des preuves
+
+- **Défaut trouvé.** Pendant une éclipse totale, la Lune était rouge dans le ciel mais n'éclairait plus rien : sol et nuages de la Terre à zéro. Le calcul ne gardait que la lumière directe du Soleil, prise au centre de la Lune.
+- **Corrigé.** La lumière reçue est une moyenne sur 64 lieux du disque : ce qui passe à côté de la Terre, plus la lueur rouge que courbe son air. Une éclipse partielle baisse donc le clair de Lune peu à peu. La même table sert à dessiner la Lune et à calculer ce qu'elle renvoie.
+- **Preuve.** `le_clair_de_lune_s_eteint_dans_l_eclipse`, 31 décembre 2028, océan Indien, avec et sans nuages : il reste entre un millième et un cent-millionième du vert de la pleine Lune, et le rouge domine. Avant la correction, l'image était à zéro exactement.
+- **Constat H, près du sol sous Direct3D 12.** Trois essais sortaient aussitôt en rendu logiciel, et passaient donc sans rien regarder. Ils y tournent maintenant, celui des ombres rasantes sur une image seize fois plus petite. Deux vues basses, en avion et sous les nuages, rejoignent les images communes : douze en tout. `KERR_LENT=1` rejoue ces parcours courts sur une vraie carte.
+- **Un essai regardait un ciel vide.** La vue « du sol, matin » de `les_sauts_ne_ratent_aucun_nuage` n'avait aucun nuage : écart nul avec ou sans défaut. Elle regarde maintenant sous un cumulus.
+- **Registre des preuves.** Dix-sept lignes pour J03, chacune avec ce qu'elle ne prouve pas. Sans preuve encore : le semis gris des petits nuages de nuit (DG-1447) et les points blancs du ciel de jour (DG-1716).
+- **Preuves.** 30 essais de scène sur 30 sur Metal.
+- **Mac mini M1, `0f33d59`, 1 920 × 1 080, image entière, mesuré par la session Terre**, deux passages, au plus court (médiane). Avion 30,8 et 30,6 ms (33,5 et 34,4), vallée 32,6 et 32,6 (33,1 et 33,3), orbite 25,8 et 25,8 (26,6 et 26,4). Sa version sans les pas rasants : avion 32,6 et 33,5 (35,7 et 34,9). La médiane en avion bouge trop d'un passage à l'autre pour conclure : elle reste à 33,3 ou un peu au-dessus.
+- **Limites.** Rien de ceci n'a tourné sous Direct3D 12 : la première image y bloque en rendu logiciel depuis la réunion des nuages et du relief. Cause trouvée par la session Terre, correction en essai. La lumière des étoiles et du ciel nocturne n'éclaire pas encore le sol : une nuit d'éclipse totale est plus noire ici qu'en vrai.
+
+## 2026-12-31 · J03 · Contre-revue : six constats corrigés, et une milliseconde rendue en avion
+
+- **Contre-revue indépendante : « ne pas clore ».** Quatorze constats, A à N. Les miens ici : C, D, I, J, K, L. La session Terre traite A, B, E, F, G, M et N. H (essais près du sol sous Direct3D 12), les contradictions d'ETAT et le registre des preuves suivent.
+- **C, relevé de référence trop crédule.** `outils/reference.sh` publiait un relevé même si le programme s'arrêtait en erreur, perdait le GPU, passait sous une autre fenêtre ou sautait une phase. Il le refuse maintenant. Essai : `outils/controle/tests/reference.rs`, un relevé sain accepté, un défaut de chaque sorte refusé.
+- **D, volumes de nuages mélangés.** Un volume calculé d'un coup pouvait laisser en route celui qui se préparait, à cheval sur deux endroits. La décision est isolée dans une fonction pure, `prevoir`. Essai : `un_volume_ne_lit_que_son_brouillon`, qui échoue sans la correction.
+- **I, ordre des calculs.** La lueur du ciel passe avant les volumes qui la lisent, puis l'air. Une coupe avait une image de retard.
+- **L, ombres lues dans le mauvais volume.** Les trois volumes n'ont pas la même base, et l'ombre au sol supposait celle du premier. Chacun lit la sienne (`relire_vers`).
+- **J et K.** Licence MIT de cloud-lab reproduite dans `AVIS-TIERS.md`. En-tête du moteur remis d'accord avec le code.
+- **Mémoire dite en entier.** `kerr-capture` annonce aussi les volumes et images de travail : scène 1 001 Mio en finesse par défaut, plus 308 Mio en 1 920 × 1 080. L'ancien chiffre de 660 Mio ne comptait ni les uns ni les tuiles actuelles.
+- **Allégé.** Au loin, le plus grand pas dépend de la pente du rayon : 1 200 m s'il rase la couche, 350 m s'il plonge dedans. L'air prend une à quatre lectures d'ombre selon l'épaisseur de sa tranche, aucune au-dessus des nuages. M1 Max, 1 920 × 1 080, passe des corps, en médiane : avion 18,75 → 17,95 ms, sol 18,6 → 18,1, orbite inchangée. Écart à une référence dense, vue de 17 km : 1,83 → 2,08 niveaux sur 255, sans différence visible côte à côte.
+- **Preuves.** 29 essais de scène sur 29 sur Metal. Références `limbe` et `nuages` refaites après les avoir regardées.
+- **Limites.** Mac mini à remesurer : l'avion y était à 33,2 et 33,7 ms, au-dessus des 33,3 permis. Le raccord entre nappe et volume « Atlantique, matin » vaut 1,118 pour une limite de 1,12 : il passe de justesse.
+
+## 2026-12-31 · J03 · Les nuages font de l'ombre dans l'air
+
+- **Avant.** L'air placé sous une couche recevait tout le Soleil : un voile bleu devant les nuages sombres, et une lueur du Soleil en plein ciel couvert.
+- **Changé.** Le volume d'air (`aerien.wgsl`) lit à chaque tranche la lumière que les nuages laissent passer, déjà rangée dans leurs volumes. Quatre prises par tranche, un flou à sa mesure. L'effet se fond quand les tranches dépassent quelques kilomètres, puis entre 300 et 800 km d'altitude, avant la nappe lointaine. Interrupteur à lui : « Ombres des nuages dans l'air », `sans=ombres-air`.
+- **Preuve.** `l_air_est_a_l_ombre_sous_les_nuages` : sous un ciel couvert, la lumière médiane baisse de 31 %. À 19 km, au-dessus de tout, elle ne bouge pas (1,0001). M1 Max, 1 920 × 1 080, image entière : avion 26,3 → 26,7 ms, sol 21,5 → 21,2, dans le bruit.
+- **Défaut trouvé en chemin.** Une teinte violette en plaques au loin : à la première image, l'air se calculait avant les nuages, donc sans leur ombre. Il vient maintenant après.
+- **Limites.** Les volumes d'air ont 64 crans en azimut : pas de rayon fin. Par temps clair, l'air d'altitude porte peu d'aérosols et l'effet reste discret. Mac mini pas mesuré.
 ## 2026-12-31 · J03 · Un essai trop lourd sous Windows faisait échouer les vingt suivants
 
 - **Défaut.** La correction précédente passait sous Windows essai par essai, avec 200 s d'attente laissées au GPU pour le diagnostic. La suite entière, avec les 20 s du jeu, échouait : 10 essais de scène sur 31. J'avais annoncé Windows corrigé trop tôt. `l_ombre_d_un_relief_a_sa_longueur` cuit d'un coup l'horizon de dizaines de tuiles, trop pour un processeur en 20 s, puis laissait son décor dans le banc commun. Aucune image n'était fausse.
@@ -71,6 +322,7 @@ Trois défauts reproduits par la contre-revue de J03.
 ## 2026-12-31 · J03 · Filets verticaux du cirrus : une cause écartée
 
 - Je croyais qu'ils venaient du bruit qui décale la lecture de la carte. Lissé à 0,5 puis à 1,2 km, le filet reste au même endroit. Rien n'est changé. Il faut chercher dans les colonnes mesurées (sommet, base, part de glace), avec le vent.
+- Vu ensuite, en retirant les termes un par un : le filet suit le sommet et la base mesurés, qui changent brusquement de place en place alors que chaque colonne monte tout droit. Remède prévu avec le vent : lire la carte plus loin à mesure qu'on monte, et élargir d'autant les bornes de saut.
 
 ## 2026-12-31 · J03 · Nuages : éclairer ensemble
 

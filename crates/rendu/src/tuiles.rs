@@ -15,22 +15,30 @@ use kerr_vue::cliche::CorpsVu;
 use crate::cartes::copier_niveau;
 use crate::geometrie::Projection;
 use crate::peripherique::Peripherique;
-use crate::regard::{Altitudes, Regard, direction};
+use crate::regard::{Altitudes, Regard};
+use crate::terrain::Visibles;
 
-/// Tuiles en mémoire par carte. Huit bits de l'index les désignent.
-const PILE_MAX: u32 = 256;
+/// Tuiles en mémoire par carte. Neuf bits de l'index les désignent.
+pub(crate) const PILE_MAX: u32 = 512;
+/// Niveau à partir duquel une archive de couleur montre un lieu au mètre. Du sol, une seule vue y demande plus de trois cents tuiles :
+/// elle en garde deux fois plus que les autres.
+const NIVEAU_D_UN_LIEU: u8 = 14;
 /// Une carte est trop grossière quand un de ses points dépasse cette taille à l'image.
 const GROSSIER: f64 = 0.9;
 /// Secondes que met une tuile à remplacer la précédente.
 const FONDU: f32 = 0.3;
-/// Horizons cuits par image, au plus. Le reste attend : une tuile ne se montre qu'une fois le sien prêt.
-const CUISSONS: usize = 2;
-/// Écart d'azimut du Soleil au-delà duquel un horizon se recuit [rad].
-const AZIMUT: f64 = 0.02;
+/// Les mêmes quand une plus fine attend derrière elle. En tournant, quatre niveaux arrivent à la fois : à 0,3 s chacun, le dernier
+/// paraissait quand le lieu quittait déjà l'image.
+const FONDU_PRESSE: f32 = 0.1;
+/// Horizons cuits par image, au plus : 1,8 ms chacun sur Mac mini M1. Le reste attend : une tuile ne se montre qu'une fois le sien
+/// prêt. Un tour sur soi-même au sol en demande une centaine.
+const CUISSONS: usize = 3;
+/// Le Soleil a tourné de tant : l'horizon se recuit [rad]. `horizon.wgsl` compte une fois et demie plus.
+const TOURNE: f64 = 0.02;
 /// Tuiles demandées en même temps par carte : assez pour occuper les fils, trop peu pour décoder du périmé.
 const EN_ROUTE_MAX: usize = 12;
 /// Cases de l'index. Huit fois plus que de tuiles : une recherche tombe juste du premier coup, ou presque.
-const CASES: usize = 2048;
+const CASES: usize = 4096;
 /// Cases essayées à la suite par `chercher` dans `tuiles.wgsl`.
 const ESSAIS: usize = 16;
 /// Taille d'un index : couches, puis cases.
@@ -59,7 +67,10 @@ struct Presente {
     publiee: bool,
     /// De 0, à peine arrivée, à 1.
     fondu: f32,
-    /// Direction horizontale du Soleil pour laquelle l'horizon est cuit. Sans elle, la tuile reste cachée.
+    /// Celle qui était à l'écran quand elle a paru, et qu'elle remplace peu à peu. Une intermédiaire arrivée en même temps n'y était
+    /// pas encore.
+    avant: Option<Cle>,
+    /// Direction du Soleil, axes du corps, pour laquelle l'horizon est cuit. Sans elle, la tuile reste cachée.
     cuite: Option<Vec3>,
     /// Hauteur d'une valeur nulle, et mètres par unité.
     echelle: (f32, f32),
@@ -94,6 +105,12 @@ pub(crate) struct Fines {
     /// jamais, une erreur de disque passagère laisserait un trou jusqu'à la fin de la partie.
     refusees: HashMap<Cle, (u32, u64)>,
     changee: bool,
+    /// Fois où l'index a été récrit.
+    pub revision: u64,
+    /// Tuiles que la dernière image voulait, de la plus large à la plus fine. La mémoire n'en tient peut-être pas autant.
+    voulues: Vec<Cle>,
+    /// Un bout du sol visible n'a de tuile à aucun niveau.
+    nue: bool,
     /// Horizon vers le Soleil de chaque tuile de relief, dans les mêmes couches.
     horizons: Option<wgpu::Texture>,
 }
@@ -167,7 +184,12 @@ fn en_pile(t: &wgpu::Texture) -> wgpu::TextureView {
 
 /// Tuiles que cette image devrait avoir, des plus larges aux plus fines, les plus grossières à l'écran d'abord.
 /// `sol` : celles sous la caméra comptent aussi, vues ou non. Jamais plus que la pile n'en tient : une tuile demandée doit pouvoir rester, ou elle serait relue sans fin.
-fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], sol: bool, pile: usize) -> Vec<Cle> {
+///
+/// Puis les places visibles sans aucune tuile : le sol y vient de la carte de base. Une archive n'écrit pas la mer unie, un lieu fin ne
+/// couvre pas la Terre, et de très loin aucune tuile ne sert.
+fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], sol: bool) -> (Vec<Cle>, Vec<Cle>) {
+    let premier = archives.iter().map(|a| a.1.premier()).min().unwrap_or(0);
+    let mut nues = Vec::new();
     let mut a_voir: Vec<Cle> = (0..6)
         .map(|face| Cle {
             niveau: 0,
@@ -185,11 +207,16 @@ fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], sol: bool, p
         };
         let maille = core::f64::consts::FRAC_PI_2 * r.rayons.0 / (COTE as f64 * f64::from(1u32 << c.niveau));
         let point = maille / distance.max(0.5) * r.focale;
-        if archives.iter().any(|a| a.1.place(c).is_some()) {
+        let presente = archives.iter().any(|a| a.1.place(c).is_some());
+        if presente {
             trouvees.push((c, point));
         }
         // Une tuile absente peut avoir des filles présentes : un îlot dans une mer unie.
-        if point <= GROSSIER || !archives.iter().any(|a| a.1.continue_sous(c)) {
+        let fin = point <= GROSSIER || !archives.iter().any(|a| a.1.continue_sous(c));
+        if !presente && (c.niveau == premier || c.niveau < premier && fin) {
+            nues.push(c);
+        }
+        if fin {
             continue;
         }
         for k in 0..4 {
@@ -202,14 +229,22 @@ fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], sol: bool, p
         }
     }
     trouvees.sort_by(|a, b| a.0.niveau.cmp(&b.0.niveau).then(b.1.total_cmp(&a.1)));
-    trouvees.truncate(pile);
-    trouvees.into_iter().map(|t| t.0).collect()
+    (trouvees.into_iter().map(|t| t.0).collect(), nues)
 }
 
 /// Case où commence la recherche d'une tuile. Même calcul que `chercher` dans `tuiles.wgsl`.
 fn hacher(cle: u32, bas: u32) -> usize {
     let h = cle.wrapping_mul(2_654_435_761) ^ bas.wrapping_mul(2_246_822_519);
     (h ^ (h >> 15)) as usize % CASES
+}
+
+/// Horizon d'une tuile cuit sans ce qui l'entoure : une plus large manquait. Aucune direction du Soleil ne lui ressemble.
+const A_REFAIRE: Vec3 = Vec3::NUL;
+
+/// Mélange deux nombres en un seul, assez pour que deux suites différentes ne se confondent pas.
+pub(crate) fn melanger(a: u64, b: u64) -> u64 {
+    let x = (a.rotate_left(23) ^ b).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    x ^ x >> 29
 }
 
 impl Fines {
@@ -221,7 +256,9 @@ impl Fines {
         pile: u32,
         (index, rang): (&wgpu::Buffer, usize),
     ) -> Self {
-        let pile = pile.min(PILE_MAX);
+        let lieu = archives.iter().any(|a| a.1.dernier() >= NIVEAU_D_UN_LIEU);
+        let double = lieu && matches!(nature, Nature::Couleur(_));
+        let pile = if double { 2 * pile } else { pile }.min(PILE_MAX);
         let t = texture(p, GRAND, pile, NIVEAUX, format(nature));
         Self {
             archives,
@@ -235,6 +272,9 @@ impl Fines {
             en_route: HashSet::new(),
             refusees: HashMap::new(),
             changee: true,
+            revision: 0,
+            voulues: Vec::new(),
+            nue: true,
             horizons: None,
         }
     }
@@ -253,6 +293,36 @@ impl Fines {
             .find_map(|m| self.presentes.get(&m).filter(|t| t.publiee).map(|t| (m, t)))
     }
 
+    /// Ce que lit un lieu qui voudrait cette tuile, en un nombre : la plus fine qui soit là, son fondu et celle qu'elle remplace. Il change si, et seulement
+    /// si, la hauteur lue change. Même choix que `placer` dans `tuiles.wgsl`. Zéro : la carte de base.
+    pub fn lecture(&self, voulue: Cle) -> u64 {
+        let numero = |c: Cle| {
+            1 << 40
+                | u64::from(c.niveau) << 35
+                | u64::from(c.face) << 32
+                | u64::from(c.ligne) << 16
+                | u64::from(c.colonne)
+        };
+        let la = self.presentes.get(&voulue).filter(|t| t.publiee);
+        let Some((cle, t)) = la.map(|t| (voulue, t)).or_else(|| self.dessous(voulue)) else {
+            return 0;
+        };
+        let lu = numero(cle);
+        if t.fondu >= 1.0 {
+            return lu;
+        }
+        let avant = self.remplacee(cle, t).map_or(0, |(c, _)| numero(c));
+        melanger(melanger(lu, avant), t.fondu.to_bits().into())
+    }
+
+    /// Tuile dont celle-ci prend peu à peu la place : ce qui était à l'écran quand elle a paru. Si la mémoire l'a chassée entre-temps,
+    /// la plus fine qui reste au-dessus.
+    fn remplacee(&self, c: Cle, t: &Presente) -> Option<(Cle, &Presente)> {
+        t.avant
+            .and_then(|m| Some((m, self.presentes.get(&m).filter(|t| t.publiee)?)))
+            .or_else(|| self.dessous(c))
+    }
+
     /// Vrai si une tuile peut paraître : celle qu'elle remplace a fini de le faire. Sinon l'image sauterait d'un coup de
     /// l'une à l'autre.
     fn peut_paraitre(&self, c: Cle) -> bool {
@@ -266,31 +336,24 @@ impl Fines {
             return Vec::new();
         }
         let image = self.presentes.values().map(|t| t.vue).max().unwrap_or(0);
-        let mut liste: Vec<(f64, Cle, Vec3)> = self
+        let mut liste: Vec<(f64, Cle)> = self
             .presentes
             .iter()
             .filter_map(|(c, t)| {
-                let pas = 2.0 / f64::from(1u32 << c.niveau);
-                let n = direction(
-                    c.face,
-                    (f64::from(c.colonne) + 0.5) * pas - 1.0,
-                    (f64::from(c.ligne) + 0.5) * pas - 1.0,
-                );
-                let a = (soleil - n * soleil.scalaire(n)).unitaire()?;
-                let ecart = t.cuite.map_or(f64::INFINITY, |b| (a - b).norme());
+                let ecart = t.cuite.map_or(f64::INFINITY, |b| (soleil - b).norme());
                 let utile = match t.cuite {
-                    None => tout || self.peut_paraitre(*c),
+                    None => tout || t.vue == image && self.peut_paraitre(*c),
                     Some(_) => t.vue == image,
                 };
-                (ecart > AZIMUT && utile).then_some((ecart, *c, a))
+                (ecart > TOURNE && utile).then_some((ecart, *c))
             })
             .collect();
         liste.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         liste.truncate(if tout { usize::MAX } else { CUISSONS });
         let mut faites = Vec::with_capacity(liste.len());
-        for (_, c, a) in liste {
+        for (_, c) in liste {
             if let Some(t) = self.presentes.get_mut(&c) {
-                let neuve = t.cuite.replace(a).is_none();
+                let neuve = t.cuite.replace(soleil).is_none_or(|b| b == A_REFAIRE);
                 faites.push((c, t.couche, neuve));
             }
         }
@@ -319,6 +382,37 @@ impl Fines {
         )
     }
 
+    /// Niveaux de détail qui manquent en moyenne là où l'image en veut le plus : 0, tout est net ; 1, deux fois trop flou. Un
+    /// fondu en cours compte pour ce qui lui reste.
+    pub fn retard(&self) -> f64 {
+        let meres: HashSet<Cle> = self.voulues.iter().filter_map(|c| c.mere()).collect();
+        let (mut somme, mut nombre) = (0.0, 0);
+        for c in self.voulues.iter().filter(|c| !meres.contains(c)) {
+            let montree = std::iter::successors(Some(*c), |c| c.mere())
+                .find_map(|m| self.presentes.get(&m).filter(|t| t.publiee).map(|t| (m, t)));
+            somme += montree.map_or(f64::from(c.niveau), |(m, t)| {
+                let avant = t.avant.map_or(0, |a| a.niveau);
+                f64::from(c.niveau - m.niveau) + f64::from(1.0 - t.fondu) * f64::from(m.niveau - avant)
+            });
+            nombre += 1;
+        }
+        somme / f64::from(nombre.max(1))
+    }
+
+    /// Vrai si tout le sol de l'image a sa tuile, aussi large soit-elle, et parue en entier : plus rien à chercher sur la carte de base.
+    pub fn partout(&self) -> bool {
+        let Some(premier) = self.voulues.first().map(|c| c.niveau) else {
+            return false;
+        };
+        let mut larges = self.voulues.iter().take_while(|c| c.niveau == premier);
+        !self.nue && larges.all(|c| self.presentes.get(c).is_some_and(|t| t.publiee && t.fondu >= 1.0))
+    }
+
+    /// Vrai si une tuile prend en ce moment la place d'une autre.
+    pub fn en_fondu(&self) -> bool {
+        self.presentes.values().any(|t| t.publiee && t.fondu < 1.0)
+    }
+
     /// Niveau le plus fin en mémoire.
     pub fn present(&self) -> Option<u8> {
         self.presentes
@@ -340,21 +434,22 @@ impl Fines {
         vu: &CorpsVu,
         p: &Projection,
         altitudes: &Altitudes,
+        visibles: Option<&Visibles>,
         image: u64,
         carte: usize,
     ) -> Vec<DemandeTuile> {
         let mut demandes = Vec::new();
-        let Some(r) = Regard::new(vu, p) else {
+        let Some(r) = Regard::new(vu, p, altitudes) else {
             return demandes;
         };
         let pile = self.pile.depth_or_array_layers() as usize;
-        for c in voulues(
-            &r,
-            altitudes,
-            &self.archives,
-            self.nature == Nature::Hauteurs,
-            pile,
-        ) {
+        let (voulues, nues) = voulues(&r, altitudes, &self.archives, self.nature == Nature::Hauteurs);
+        self.voulues = voulues;
+        if let Some(v) = visibles {
+            self.voulues.retain(|c| v.contient(*c));
+        }
+        self.nue = nues.iter().any(|c| visibles.is_none_or(|v| v.contient(*c)));
+        for &c in self.voulues.iter().take(pile) {
             if let Some(t) = self.presentes.get_mut(&c) {
                 t.vue = image;
             } else if self.en_route.len() < EN_ROUTE_MAX
@@ -373,6 +468,25 @@ impl Fines {
             }
         }
         demandes
+    }
+
+    /// Demande de relire une tuile déjà sur le GPU, pour la connaître aussi du côté du processeur.
+    pub fn relire(&mut self, cle: Cle, carte: usize) -> Option<DemandeTuile> {
+        if self.en_route.len() >= EN_ROUTE_MAX || self.en_route.contains(&cle) {
+            return None;
+        }
+        let (archive, place) = self
+            .archives
+            .iter()
+            .find_map(|a| Some((a.0.clone(), a.1.place(cle)?)))?;
+        self.en_route.insert(cle);
+        Some(DemandeTuile {
+            archive,
+            nature: self.nature,
+            carte,
+            cle,
+            place,
+        })
     }
 
     /// Une couche libre, ou celle de la tuile oubliée depuis le plus longtemps, et cette tuile.
@@ -413,6 +527,9 @@ impl Fines {
             return (false, None);
         };
         self.refusees.remove(&cle);
+        if self.presentes.contains_key(&cle) {
+            return (false, None);
+        }
         let Some((couche, partie)) = self.couche(image) else {
             return (false, None);
         };
@@ -463,6 +580,7 @@ impl Fines {
                 vue: image,
                 publiee: false,
                 fondu: 0.0,
+                avant: None,
                 cuite: None,
                 echelle,
             },
@@ -473,11 +591,26 @@ impl Fines {
 
     /// Fait paraître les tuiles prêtes, avance les fondus, et récrit l'index si quelque chose a changé.
     pub fn avancer(&mut self, p: &Peripherique, dt: f32, coupe: bool) {
-        for t in self.presentes.values_mut().filter(|t| t.publiee && t.fondu < 1.0) {
-            t.fondu = (t.fondu + dt / FONDU).min(1.0);
+        let attendues: HashSet<Cle> = self
+            .presentes
+            .iter()
+            .filter(|(_, t)| !t.publiee)
+            .filter_map(|(c, _)| self.dessous(*c).map(|d| d.0))
+            .collect();
+        for (c, t) in self
+            .presentes
+            .iter_mut()
+            .filter(|(_, t)| t.publiee && t.fondu < 1.0)
+        {
+            let duree = if attendues.contains(c) {
+                FONDU_PRESSE
+            } else {
+                FONDU
+            };
+            t.fondu = (t.fondu + dt / duree).min(1.0);
             self.changee = true;
         }
-        let pretes: Vec<Cle> = self
+        let pretes: Vec<(Cle, Option<Cle>)> = self
             .presentes
             .iter()
             .filter(|(c, t)| {
@@ -485,35 +618,47 @@ impl Fines {
                     && (t.cuite.is_some() || self.horizons.is_none())
                     && (coupe || self.peut_paraitre(**c))
             })
-            .map(|(c, _)| *c)
+            .map(|(c, _)| (*c, self.dessous(*c).map(|d| d.0)))
             .collect();
         self.changee |= !pretes.is_empty() || coupe;
         for t in self.presentes.values_mut().filter(|t| t.publiee && coupe) {
             t.fondu = 1.0;
         }
-        for c in pretes {
+        // D'ordinaire, les plus larges arrivent d'abord. En retard, une tuile change le relief lointain de celles qu'elle contient.
+        let arrivees: HashSet<Cle> = pretes.iter().map(|p| p.0).collect();
+        for (c, t) in self.presentes.iter_mut().filter(|(_, t)| t.publiee) {
+            if std::iter::successors(c.mere(), |c| c.mere()).any(|m| arrivees.contains(&m)) {
+                t.cuite = t.cuite.map(|_| A_REFAIRE);
+            }
+        }
+        for (c, avant) in pretes {
             if let Some(t) = self.presentes.get_mut(&c) {
+                t.avant = avant;
                 t.publiee = true;
                 t.fondu = if coupe { 1.0 } else { 0.0 };
             }
         }
         if self.changee {
             self.changee = false;
+            self.revision += 1;
             p.queue
                 .write_buffer(&self.index, (self.rang * OCTETS_INDEX) as u64, &self.ecrire());
         }
     }
 
     /// Par couche : fondu, base et pas des hauteurs, zéro. Puis les cases : colonne et ligne ; niveau (5 bits), face (3), couche
-    /// (8), couche (8) et niveau (4) de la tuile d'avant, un bit si elle existe, un bit toujours vrai.
+    /// (9), couche (9) et niveau (4) de la tuile d'avant, un bit si elle existe, un bit vrai pour une tuile.
+    ///
+    /// La carte graphique cherche la plus fine par moitiés : il lui faut une case à chaque niveau, du premier à la plus fine. Un niveau
+    /// peut manquer, parce qu'aucune archive ne l'a ou qu'il n'est pas encore lu. Sa case a le dernier bit faux, et dit quelle tuile
+    /// plus large lire à la place.
     fn ecrire(&self) -> Vec<u8> {
         let mut couches = vec![[0f32; 4]; PILE_MAX as usize];
         let mut cases = vec![[0u32; 2]; CASES];
-        for (c, t) in self.presentes.iter().filter(|(_, t)| t.publiee) {
-            couches[t.couche as usize] = [t.fondu, t.echelle.0, t.echelle.1, 0.0];
-            let avant = self
-                .dessous(*c)
-                .map_or(0, |(m, t)| 1 << 28 | u32::from(m.niveau) << 24 | t.couche << 16);
+        let avant = |plus_large: Option<(Cle, &Presente)>| {
+            plus_large.map_or(0, |(m, t)| 1 << 30 | u32::from(m.niveau) << 26 | t.couche << 17)
+        };
+        let mut poser = |c: Cle, reste: u32| {
             let cle = u32::from(c.colonne) | u32::from(c.ligne) << 16;
             let bas = u32::from(c.niveau) | u32::from(c.face) << 5;
             let debut = hacher(cle, bas);
@@ -522,8 +667,22 @@ impl Fines {
                 .map(|i| i % CASES)
                 .find(|&i| cases[i][1] == 0)
             {
-                cases[i] = [cle, 1 << 29 | avant | t.couche << 8 | bas];
+                cases[i] = [cle, reste | bas];
             }
+        };
+        let premier = self.niveaux().0 as u8;
+        let mut creuses = HashSet::new();
+        for (c, t) in self.presentes.iter().filter(|(_, t)| t.publiee) {
+            couches[t.couche as usize] = [t.fondu, t.echelle.0, t.echelle.1, 0.0];
+            poser(*c, 1 << 31 | avant(self.remplacee(*c, t)) | t.couche << 8);
+            creuses.extend(
+                std::iter::successors(c.mere(), |c| c.mere())
+                    .take_while(|m| m.niveau >= premier)
+                    .filter(|m| self.presentes.get(m).is_none_or(|t| !t.publiee)),
+            );
+        }
+        for c in creuses {
+            poser(c, avant(self.dessous(c)));
         }
         let mut o = Vec::with_capacity(OCTETS_INDEX);
         o.extend(couches.as_flattened().iter().flat_map(|v| v.to_le_bytes()));
@@ -545,6 +704,7 @@ fn reduire(m: &[i16], cote: usize) -> Vec<i16> {
 #[cfg(test)]
 mod essais {
     use super::*;
+    use crate::regard::direction;
     use kerr_mesures::math::acos;
     use kerr_mesures::repere::Matrice3;
     use proptest::prelude::*;
@@ -565,9 +725,9 @@ mod essais {
         let t = Table::lire("x", &o[..], o.len() as u64).unwrap();
         vec![("x".into(), Arc::new(t))]
     }
-    fn tuiles(vu: &CorpsVu, p: &Projection, t: &[Archive], pile: usize) -> Vec<Cle> {
-        let r = Regard::new(vu, p).unwrap();
-        voulues(&r, &Altitudes::new((0.0, 1.0e4)), t, false, pile)
+    fn tuiles(vu: &CorpsVu, p: &Projection, t: &[Archive]) -> Vec<Cle> {
+        let a = Altitudes::new((0.0, 1.0e4), true);
+        voulues(&Regard::new(vu, p, &a).unwrap(), &a, t, false).0
     }
     fn vue(altitude: f64, focale: f64) -> (CorpsVu, Projection) {
         // À l'aplomb de la longitude 0, le regard vers le centre.
@@ -597,7 +757,7 @@ mod essais {
         let t = table();
         let finesses = |altitude: f64, focale: f64| {
             let (vu, p) = vue(altitude, focale);
-            let v = tuiles(&vu, &p, &t, 256);
+            let v = tuiles(&vu, &p, &t);
             (
                 v.iter().filter(|c| c.niveau == 3).count(),
                 v.iter().filter(|c| c.niveau == 4).count(),
@@ -612,13 +772,13 @@ mod essais {
         assert!((1..10).contains(&a) && (1..20).contains(&b), "{a} {b}");
     }
 
-    /// Une pile trop petite garde d'abord les tuiles larges, toujours les mêmes pour une même vue.
+    /// Une pile trop petite prend les premières : les plus larges, et toujours les mêmes pour une même vue.
     #[test]
-    fn jamais_plus_que_la_pile() {
-        let (t, (vu, p)) = (table(), vue(1.0e5, 1000.0));
-        let tout = tuiles(&vu, &p, &t, 256);
-        assert!(tout.len() > 8);
-        assert_eq!(tuiles(&vu, &p, &t, 8), tout[..8]);
+    fn les_plus_larges_d_abord() {
+        let (t, (vu, p)) = (table(), vue(4.0e5, 1000.0));
+        let tout = tuiles(&vu, &p, &t);
+        assert!(tout.len() > 8, "{} tuiles", tout.len());
+        assert_eq!(tuiles(&vu, &p, &t), tout);
         assert!(tout.is_sorted_by_key(|c| c.niveau));
     }
 
@@ -645,7 +805,7 @@ mod essais {
             let q = Matrice3::autour_x(tourne[0]).apres(&Matrice3::autour_y(tourne[1])).apres(&Matrice3::autour_z(tourne[2]));
             vu.axes = q.apres(&vu.axes);
             p.axes = Matrice3::autour_x(vise.0).apres(&Matrice3::autour_y(vise.1));
-            let liste = tuiles(&vu, &p, &t, 256);
+            let liste = tuiles(&vu, &p, &t);
             let r = vu.rayons.0;
             for (x, y) in points {
                 let d = p.axes.transposee().appliquer(Vec3::new((x - 960.0) / focale, (540.0 - y) / focale, -1.0)).unitaire().unwrap();
@@ -693,12 +853,12 @@ mod essais {
         for _ in 0..200 {
             // Des voisines, comme en vrai : le cas le plus dur pour un hachage.
             let (niveau, l, c) = (hasard() % 14 + 3, hasard(), hasard());
-            let cles: HashSet<(u32, u32)> = (0..256)
+            let cles: HashSet<(u32, u32)> = (0..PILE_MAX)
                 .map(|i| {
-                    let n = niveau - (i / 64).min(niveau - 3);
+                    let n = niveau - (i / 128).min(niveau - 3);
                     let place = |v: u32, d: u32| ((v >> 4) + d) % (1 << n);
                     (
-                        place(c, i % 8) | place(l, i / 8 % 8) << 16,
+                        place(c, i % 8) | place(l, i / 8 % 16) << 16,
                         n | (hasard() % 2) << 5,
                     )
                 })

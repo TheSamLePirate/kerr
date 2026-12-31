@@ -608,6 +608,7 @@ dependencies = [
  "kerr-services",
  "kerr-session",
  "kerr-vue",
+ "objc2-foundation 0.3.2",
  "png",
  "wgpu",
  "winit",
