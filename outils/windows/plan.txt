@@ -21,15 +21,31 @@ Mesurer 'ref3' 1
 Relever-Presentation
 ### visite session 150 | Terre, Lune et bandeau, images à regarder
 Visiter
-### endurance session 700 | Sauvegarde, perte du GPU, cent changements de scène
-Endurer $(if ($repetition) { 12 } else { 100 })
 ### fixe session 240 calme | Temps GPU d'images fixes
 Mesurer-Fixe 'terre' @()
 Mesurer-Fixe 'terre-proche' @('ancre=terre', 'cible=terre', 'distance=7000000', 'latitude=30', 'longitude=10', 'solidaire=oui', 'date=2026-06-21T11:00:00Z')
 Mesurer-Fixe 'lune-rasante' @('ancre=lune', 'cible=lune', 'distance=1900000', 'latitude=-30', 'longitude=-10', 'solidaire=oui', 'date=2027-01-17T01:00:00Z')
+### horloge session 260 calme | Trajet de référence, avance=1, horloge de la carte bloquée au plus haut
+if (-not $repetition) { nvidia-smi.exe -lgc 2040,2040 }
+Mesurer 'horloge' 1
+### horloge-libre systeme 30 | Horloge de la carte rendue au pilote
+if (-not $repetition) { nvidia-smi.exe -rgc }
+### endurance session 600 | Sauvegarde, perte du GPU, cent changements de scène
+Endurer $(if ($repetition) { 12 } else { 100 })
+### dxc session 240 | Compilateur de shaders DXC au lieu de FXC, sur des copies
+Essayer-Dxc
 ### scene session 300 | Toutes les épreuves de lumière du moteur
 Eprouver-Scene
+### dxc2 session 240 | DXC, nom accentué contourné dans la copie
+Essayer-Dxc-Sans-Accent
 ### dxdiag session 120 | Fiche de Direct3D
 Diagnostiquer
+### ecran120 session 100 | Écran virtuel à 120 Hz, comme celui du M1 Max
+Ajouter-Ecran 120
+Regler-Ecran @('2560x1440@120')
+### ref120a session 260 calme | Trajet de référence à 120 Hz, avance=2
+Mesurer 'ref120a' 2 -presentations
+### ref120b session 260 calme | Trajet de référence à 120 Hz, avance=1
+Mesurer 'ref120b' 1 -presentations
 ### retrait session 180 | Carte redémarrée par Windows pendant le jeu
 Retirer-Carte

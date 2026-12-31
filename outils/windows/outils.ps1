@@ -272,9 +272,9 @@ function Dire-Ecrans {
     }
 }
 # La fenêtre fait 1 920 × 1 080 à l'intérieur : l'écran doit être plus grand que son cadre. Vrai si c'est fait.
-function Regler-Ecran {
+function Regler-Ecran($modes = @('2560x1440@60', '2560x1600@60', '1920x1200@60', '3840x2160@60', '1920x1080@60')) {
     Charger-Ecrans
-    foreach ($voulu in '2560x1440@60', '2560x1600@60', '1920x1200@60', '3840x2160@60', '1920x1080@60') {
+    foreach ($voulu in $modes) {
         foreach ($e in [Ecrans]::Lister() | Sort-Object { $_.Carte -notmatch 'NVIDIA' }) {
             if ($e.Modes -contains $voulu) {
                 $n = $voulu -split '[x@]'
@@ -288,9 +288,9 @@ function Regler-Ecran {
     Dire 'aucun mode assez grand'
 }
 # Secours : écran virtuel libre et signé (VirtualDrivers), si le pilote NVIDIA n'en offre pas.
-function Ajouter-Ecran {
+function Ajouter-Ecran($hertz = 60) {
     New-Item -ItemType Directory -Force C:\VirtualDisplayDriver | Out-Null
-    $x = [IO.File]::ReadAllText("$R\ecran\vdd_settings.xml") -replace '<g_refresh_rate>(?!60<)\d+</g_refresh_rate>', ''
+    $x = [IO.File]::ReadAllText("$R\ecran\vdd_settings.xml") -replace "<g_refresh_rate>(?!(60|$hertz)<)\d+</g_refresh_rate>", ''
     [IO.File]::WriteAllText('C:\VirtualDisplayDriver\vdd_settings.xml', $x, $sansBom)
     $s = (Get-AuthenticodeSignature "$R\ecran\mttvdd.cat").SignerCertificate
     $m = New-Object Security.Cryptography.X509Certificates.X509Store 'TrustedPublisher', 'LocalMachine'
@@ -390,7 +390,7 @@ function Mesurer($nom, $avance, [switch]$presentations) {
     Lancer $kerr @('terre-lune', 'taille=1920x1080', 'devant=oui', "avance=$avance", "sauvegardes=$nom/parties", "releve=$nom/images.tsv", "parcours=$nom/parcours.txt") "$nom/rapport" -gestes @{ 40 = { Photographier-Ecran "$nom-bureau.jpg" } }
     $c = $code
     if ($smi) { Stop-Process $smi -Force -ErrorAction SilentlyContinue; Resumer-Smi "$R\t\$nom\smi.csv" }
-    if ($pm) { [void]$pm.WaitForExit(8000); if (-not $pm.HasExited) { Stop-Process $pm -Force }; Get-Content "$R\t\$nom\pm.txt", "$R\t\$nom\pm.err.txt" | Select-Object -First 12; Resumer-Presentations "$R\t\$nom\presentations.csv" }
+    if ($pm) { [void]$pm.WaitForExit(8000); if (-not $pm.HasExited) { Stop-Process $pm -Force }; Get-Content "$R\t\$nom\pm.txt", "$R\t\$nom\pm.err.txt" | Select-Object -First 12; Resumer-Presentations "$R\t\$nom\presentations.csv" "$nom-presentations.csv.gz" }
     # Mêmes refus que reference.sh : un relevé incomplet ne se lit pas.
     if ($vus -match 'aucune image montrée|fenêtre cachée' -or ([regex]::Matches($vus, 'par seconde')).Count -lt 5) { Dire '✗ relevé à jeter : fenêtre cachée ou phase sans image' }
     if ($vus -notmatch 'image 1920 × 1080') { Dire '✗ la fenêtre ne fait pas 1 920 × 1 080' }
@@ -555,4 +555,34 @@ titre Carte graphique redémarrée par Windows
 function Mesurer-Fixe($nom, $arguments) {
     Lancer "$R\kerr-capture.exe" (@('terre-lune', "$nom.png", "contenu=$R\paquet\contenu", 'taille=1920x1080', "mesurer=$(if ($repetition) { 3 } else { 200 })") + $arguments) "fixe-$nom"
     Garder "$R\t\$nom.png" "fixe-$nom.jpg" 960
+}
+
+# Le compilateur de shaders de Microsoft, DXC, posé à côté des programmes : wgpu le prend s'il le trouve, sinon FXC, plus
+# lent. Ces programmes sont des copies : le paquet essayé reste intact.
+function Essayer-Dxc {
+    curl.exe -fsSL --retry 5 -o "$R\dl\dxc.zip" https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/dxc_2026_11_26.zip
+    if ((Get-FileHash "$R\dl\dxc.zip").Hash -ne 'C3A3A2AE487B80907671EB2B141749A875FE316F50DE228D1BF20EB96374F113') { Dire '✗ dxc.zip altéré'; exit 1 }
+    Expand-Archive "$R\dl\dxc.zip" "$R\dxc" -Force
+    New-Item -ItemType Directory -Force "$R\avec-dxc" | Out-Null
+    Copy-Item "$R\dxc\bin\x64\*.dll", "$R\kerr-capture.exe", "$R\essai-scene.exe" "$R\avec-dxc"
+    Get-ChildItem "$R\avec-dxc" | ForEach-Object { Dire "$($_.Name) $($_.VersionInfo.FileVersion)" }
+    $a = @('terre-lune', "contenu=$R\paquet\contenu", 'taille=1920x1080', 'mesurer=200')
+    Lancer "$R\kerr-capture.exe" (@($a[0], 'fxc.png') + $a[1..3]) 'fxc'
+    Lancer "$R\avec-dxc\kerr-capture.exe" (@($a[0], 'dxc.png') + $a[1..3]) 'dxc'
+    Poser-Depot
+    Lancer "$R\avec-dxc\essai-scene.exe" @('memes_images_sur_chaque_plateforme', '--exact', '--nocapture', '--test-threads=1') 'dxc-images'
+}
+
+# DXC refuse le nom accentué « étoile », que wgpu lui donne comme nom de fichier. Ces sept octets changent dans les copies.
+function Essayer-Dxc-Sans-Accent {
+    $l = [Text.Encoding]::GetEncoding(28591)
+    foreach ($f in 'kerr-capture.exe', 'essai-scene.exe') {
+        $t = $l.GetString([IO.File]::ReadAllBytes("$R\avec-dxc\$f"))
+        $avant = "image`0" + $l.GetString([Text.Encoding]::UTF8.GetBytes([string][char]0xE9 + 'toile')) + "`0"
+        Dire "$f : $(([regex]::Matches($t, [regex]::Escape($avant))).Count) nom à changer"
+        [IO.File]::WriteAllBytes("$R\avec-dxc\$f", $l.GetBytes($t.Replace($avant, "image`0eetoile`0")))
+    }
+    Lancer "$R\avec-dxc\kerr-capture.exe" @('terre-lune', 'dxc.png', "contenu=$R\paquet\contenu", 'taille=1920x1080', 'mesurer=200') 'dxc2'
+    Lancer "$R\avec-dxc\kerr-capture.exe" @('terre-lune', 'dxc-lune.png', "contenu=$R\paquet\contenu", 'taille=1920x1080', 'mesurer=200', 'ancre=lune', 'cible=lune', 'distance=1900000', 'latitude=-30', 'longitude=-10', 'solidaire=oui', 'date=2027-01-17T01:00:00Z') 'dxc3'
+    Lancer "$R\avec-dxc\essai-scene.exe" @('memes_images_sur_chaque_plateforme', '--exact', '--nocapture', '--test-threads=1') 'dxc-images2'
 }
