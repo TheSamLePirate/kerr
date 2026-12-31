@@ -1,18 +1,17 @@
 //! Rythme des images : le plus rapide que la machine tient, et régulier. Une image sur deux à 120 par seconde et l'autre
 //! à 60 se voit comme un tremblement : mieux vaut 60 sans écart.
 
-use std::collections::VecDeque;
-
 /// Images observées avant de juger.
 const FENETRE: usize = 45;
-/// Part du temps disponible au-delà de laquelle le rythme est trop serré, et en deçà de laquelle le suivant tiendrait.
-/// L'écart entre les deux évite l'aller-retour.
+/// Part d'images en retard au-delà de laquelle le rythme ne tient pas. Moins : un à-coup passager, qui ne justifie pas de
+/// ralentir tout le reste.
+const RETARDS: f64 = 0.25;
+/// Part du temps disponible que l'image ordinaire doit laisser libre pour essayer le rythme supérieur.
 const SERRE: f64 = 0.92;
-const LARGE: f64 = 0.70;
 /// Fenêtres de suite au large avant d'accélérer.
-const PATIENCE: u32 = 4;
-/// Un GPU peu chargé ralentit son horloge : au rythme lent, chaque image semble coûter trop cher pour le rythme
-/// supérieur, qui tiendrait pourtant. On l'essaie donc de temps en temps [s], deux fois moins souvent après un échec.
+const PATIENCE: u32 = 2;
+/// Un GPU peu chargé ralentit son horloge, parfois de moitié : au rythme lent, chaque image semble coûter trop cher pour le
+/// rythme supérieur, qui tiendrait pourtant. On l'essaie donc de temps en temps [s], deux fois moins souvent après un échec.
 const ESSAI_MIN: f64 = 3.0;
 const ESSAI_MAX: f64 = 48.0;
 /// Trente images par seconde au moins sur un écran à 120 Hz : plus lent, on ne ralentit pas exprès.
@@ -24,12 +23,16 @@ pub struct Cadence {
     /// Rafraîchissements par image.
     pas: u32,
     pas_min: u32,
-    couts: VecDeque<f64>,
+    couts: Vec<f64>,
+    /// Images de la fenêtre montrées après leur tour.
+    retards: usize,
     au_large: u32,
     /// Temps passé au rythme présent [s].
     depuis: f64,
     /// Temps à attendre avant le prochain essai [s].
     essai: f64,
+    /// Le rythme présent est un essai, pas encore confirmé.
+    monte: bool,
 }
 
 impl Cadence {
@@ -46,10 +49,12 @@ impl Cadence {
             trame: 1.0 / hertz,
             pas: pas_min,
             pas_min,
-            couts: VecDeque::new(),
+            couts: Vec::with_capacity(FENETRE),
+            retards: 0,
             au_large: 0,
             depuis: 0.0,
             essai: ESSAI_MIN,
+            monte: false,
         }
     }
 
@@ -58,43 +63,51 @@ impl Cadence {
         self.trame * f64::from(self.pas)
     }
 
-    /// Travail d'une image, processeur et GPU [s].
-    pub fn noter(&mut self, cout: f64) {
-        self.couts.push_back(cout);
+    /// `cout` : travail d'une image, processeur et GPU. `periode` : temps depuis la précédente [s].
+    ///
+    /// Seule l'image en retard dit qu'un rythme ne tient pas. Le coût double quand le GPU baisse son horloge, sans que rien
+    /// ne se voie : il ne sert qu'à choisir où aller.
+    pub fn noter(&mut self, cout: f64, periode: f64) {
+        self.couts.push(cout);
+        self.retards += usize::from(periode > self.trame * (f64::from(self.pas) + 0.5));
         if self.couts.len() < FENETRE {
             return;
         }
-        let mut tri: Vec<f64> = self.couts.drain(..).collect();
-        tri.sort_by(f64::total_cmp);
-        let haut = tri[tri.len() * 9 / 10];
+        self.couts.sort_by(f64::total_cmp);
+        // L'image ordinaire, puis celle des moments où l'horloge est haute.
+        let (milieu, vif) = (self.couts[FENETRE / 2], self.couts[FENETRE / 4]);
+        self.couts.clear();
+        let retards = std::mem::take(&mut self.retards) as f64 / FENETRE as f64;
         let place = |pas: u32| self.trame * f64::from(pas);
         self.depuis += FENETRE as f64 * place(self.pas);
-        if haut > SERRE * place(self.pas) {
-            // Droit au rythme qui tient : une marche à la fois ferait durer les à-coups.
-            let avant = self.pas;
-            while self.pas < PAS_MAX && haut > SERRE * place(self.pas) {
-                self.pas += 1;
-            }
-            self.au_large = 0;
-            if self.pas > avant {
+        if retards > RETARDS {
+            if self.pas < PAS_MAX {
+                // Droit au rythme qui tient : une marche à la fois ferait durer les à-coups.
+                let tient = |pas: &u32| milieu <= SERRE * place(*pas);
+                self.pas = (self.pas + 1..PAS_MAX).find(tient).unwrap_or(PAS_MAX);
                 // Vite retombé : l'essai était de trop. Tenu longtemps : la gêne est neuve, on réessaiera tôt.
-                self.essai = if self.depuis < ESSAI_MIN {
+                self.essai = if self.monte && self.depuis < ESSAI_MIN {
                     (self.essai * 2.0).min(ESSAI_MAX)
                 } else {
                     ESSAI_MIN
                 };
                 self.depuis = 0.0;
+                self.monte = false;
             }
+            self.au_large = 0;
         } else if self.pas > self.pas_min {
-            self.au_large = if haut < LARGE * place(self.pas - 1) {
+            self.au_large = if vif < SERRE * place(self.pas - 1) {
                 self.au_large + 1
             } else {
                 0
             };
-            if self.au_large >= PATIENCE || self.depuis >= self.essai {
+            // Au large ou non, un échec récent se respecte : sinon le rythme oscillerait.
+            let calme = self.essai <= ESSAI_MIN || self.depuis >= self.essai;
+            if (self.au_large >= PATIENCE && calme) || self.depuis >= self.essai {
                 self.pas -= 1;
                 self.au_large = 0;
                 self.depuis = 0.0;
+                self.monte = true;
             }
         }
     }
@@ -104,9 +117,12 @@ impl Cadence {
 mod essais {
     use super::*;
 
-    fn apres(c: &mut Cadence, couts: impl Fn(usize) -> f64, images: usize) -> f64 {
+    /// Une machine : chaque image prend `cout`, puis attend son tour. Rend les images par seconde voulues à la fin.
+    fn apres(c: &mut Cadence, cout: impl Fn(usize) -> f64, images: usize) -> f64 {
         for i in 0..images {
-            c.noter(couts(i) / 1000.0);
+            let cout = cout(i) / 1000.0;
+            let trames = (cout / c.trame).ceil().max(f64::from(c.pas));
+            c.noter(cout, trames * c.trame);
         }
         (1.0 / c.periode()).round()
     }
@@ -116,12 +132,13 @@ mod essais {
         let mut c = Cadence::new(120.0, 120.0);
         assert_eq!(apres(&mut c, |_| 4.0, 90), 120.0);
         // Terre proche : douze millisecondes, quinze parfois. Soixante réguliers, pas un mélange.
-        assert_eq!(apres(&mut c, |i| if i % 12 == 0 { 15.0 } else { 12.0 }, 90), 60.0);
+        assert_eq!(apres(&mut c, |i| if i % 12 == 0 { 15.0 } else { 12.0 }, 45), 60.0);
         // Trop lourd d'un coup : la marche est franchie en une fois.
+        let mut c = Cadence::new(120.0, 120.0);
         assert_eq!(apres(&mut c, |_| 26.0, 45), 30.0);
         assert_eq!(apres(&mut c, |_| 90.0, 90), 30.0);
         // Léger de nouveau : on accélère, sans se presser.
-        assert_eq!(apres(&mut c, |_| 3.0, 45 * 3), 30.0);
+        assert_eq!(apres(&mut c, |_| 3.0, 45), 40.0);
         assert_eq!(apres(&mut c, |_| 3.0, 45 * 13), 120.0);
         // Écrans ordinaires, et un nombre absurde.
         assert_eq!(apres(&mut Cadence::new(59.94, 120.0), |_| 4.0, 90), 60.0);
@@ -129,42 +146,57 @@ mod essais {
         assert_eq!(apres(&mut Cadence::new(f64::NAN, 120.0), |_| 4.0, 90), 60.0);
     }
 
+    /// Part du temps passée au moins à ce rythme, sur une machine dont le coût dépend du rythme.
+    fn part(c: &mut Cadence, secondes: f64, images: f64, cout: impl Fn(&Cadence, usize) -> f64) -> f64 {
+        let (mut t, mut vite, mut i) = (0.0, 0.0, 0);
+        while t < secondes {
+            let cout = cout(c, i) / 1000.0;
+            let periode = (cout / c.trame).ceil().max(f64::from(c.pas)) * c.trame;
+            t += periode;
+            vite += if c.periode() < 1.01 / images { periode } else { 0.0 };
+            c.noter(cout, periode);
+            i += 1;
+        }
+        vite / t
+    }
+
     /// Mesuré sur M1 Max : 6,5 ms de GPU à 120 images par seconde, 9,2 à 60 parce que son horloge ralentit.
     #[test]
     fn une_gene_passagere_ne_condamne_pas_au_rythme_lent() {
         let mut c = Cadence::new(120.0, 120.0);
-        let gpu = |c: &Cadence| if c.periode() < 0.01 { 6.5e-3 } else { 9.2e-3 };
-        let jouer = |c: &mut Cadence, secondes: f64, cout: &dyn Fn(&Cadence) -> f64| {
-            let (mut t, mut vite) = (0.0, 0.0);
-            while t < secondes {
-                t += c.periode();
-                vite += if c.periode() < 0.01 { c.periode() } else { 0.0 };
-                c.noter(cout(c));
-            }
-            vite / t
-        };
-        assert!(jouer(&mut c, 20.0, &gpu) > 0.99);
-        jouer(&mut c, 1.0, &|_| 14.0e-3);
+        let gpu = |c: &Cadence, _| if c.periode() < 0.01 { 6.5 } else { 9.2 };
+        assert!(part(&mut c, 20.0, 120.0, gpu) > 0.99);
+        part(&mut c, 1.0, 120.0, |_, _| 14.0);
         assert_eq!((1.0 / c.periode()).round(), 60.0);
-        assert!(jouer(&mut c, 20.0, &gpu) > 0.8);
-        // Quand 120 ne tient vraiment pas, les essais se font rares : moins de 3 % du temps.
-        let mut c = Cadence::new(120.0, 120.0);
-        jouer(&mut c, 60.0, &|_| 10.0e-3);
-        assert!(jouer(&mut c, 600.0, &|_| 10.0e-3) < 0.03);
+        assert!(part(&mut c, 20.0, 120.0, gpu) > 0.8);
+        // Quand 120 ne tient vraiment pas, les essais se font rares.
+        let rare = part(&mut c, 300.0, 120.0, |_, _| 12.0);
+        assert!(rare < 0.05, "{rare}");
     }
 
+    /// Mesuré pendant une descente sur M1 Max : 13 ms par image, 21 à 27 par moments quand l'horloge tombe, surtout au rythme
+    /// lent. L'ancien régulateur y restait bloqué à trente.
     #[test]
-    fn juste_a_la_limite_les_essais_s_espacent() {
+    fn une_horloge_qui_tombe_ne_bloque_pas_a_trente() {
         let mut c = Cadence::new(120.0, 120.0);
-        let mut changements = 0;
-        let mut avant = c.periode();
-        for i in 0..45 * 60 {
-            // Entre six et huit millisecondes, au hasard d'une suite fixe.
-            c.noter((6.0 + 2.0 * (f64::from(i) * 0.618_033_988_75).fract()) / 1000.0);
-            changements += u32::from((c.periode() - avant).abs() > 1e-9);
-            avant = c.periode();
-        }
-        // Une chute, puis des essais à 3, 6, 12 et 24 s, chacun suivi d'un retour. Sans eux, un à-coup condamnerait au lent.
-        assert!((1..=9).contains(&changements), "{changements}");
+        let gpu = |c: &Cadence, i: usize| match c.pas {
+            // Neuf images lentes de suite, de temps en temps.
+            1 | 2 => {
+                if i % 300 < 9 {
+                    26.0
+                } else {
+                    13.0
+                }
+            }
+            _ => {
+                if i % 80 < 60 {
+                    21.0
+                } else {
+                    12.0
+                }
+            }
+        };
+        let tenu = part(&mut c, 120.0, 60.0, gpu);
+        assert!(tenu > 0.9, "{tenu}");
     }
 }

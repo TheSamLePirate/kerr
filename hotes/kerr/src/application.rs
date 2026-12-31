@@ -1006,11 +1006,14 @@ impl Application {
             let gpu: Duration = g.moteur.durees().map_or(Duration::ZERO, |d| d.iter().sum());
             // Une image d'avance de plus laisse le processeur et le GPU travailler ensemble.
             let processeur = ((fin - debut) - (pris - attente)).en_secondes();
-            self.cadence.noter(if self.options.avance > 1 {
+            let cout = if self.options.avance > 1 {
                 processeur.max(gpu.as_secs_f64())
             } else {
                 processeur + gpu.as_secs_f64()
-            });
+            };
+            if let Some(periode) = periode {
+                self.cadence.noter(cout, periode.en_secondes());
+            }
         }
         if let (Some(m), Some(periode)) = (&mut self.mesures, periode) {
             m.presentee(

@@ -36,6 +36,19 @@ fn lire_histoire(place: vec2f) -> vec4f {
     return s / (m.x * m.y + m.x * a.y + a.x * m.y + e.x * m.y + m.x * e.y);
 }
 
+// Distance du sol en un point de l'image, ou zéro pour le ciel.
+fn sol_en(place: vec2f) -> f32 {
+    return textureLoad(sol_vu, vec2i(clamp(place, vec2f(0.0), image.taille.xy - 1.0)), 0).r;
+}
+// Un rayon arrêté par une crête ne dit rien du ciel d'à côté, ni l'inverse. Les mêler dessinait un escalier le long des
+// montagnes dès que la caméra bougeait. Presque nul et non nul : seul de son espèce, un point garde ce qu'il a.
+fn accord(ici: f32, voisin: f32) -> f32 {
+    if ici <= 0.0 || voisin <= 0.0 {
+        return select(1.0e-5, 1.0, ici <= 0.0 && voisin <= 0.0);
+    }
+    return select(1.0e-5, 1.0, max(ici, voisin) < 1.3 * min(ici, voisin));
+}
+
 @fragment
 fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let t = vec2i(textureDimensions(volume_demi));
@@ -49,6 +62,8 @@ fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
     var proche = 1e9;
     var vide = 1e9;
     var plus_pres = 0.0;
+    let devant = sol_en(place.xy);
+    var comptes = 0.0;
     // Largeur du noyau en points de l'image finale. Plus large il floute, plus étroit il laisse le grain : 1,5 donne le plus
     // petit écart au calcul complet, à un point sur quatre comme à un sur neuf.
     let serre = select(1.5, 3.0, image.demi.z < 1.5) * image.demi.z * image.demi.z;
@@ -57,11 +72,13 @@ fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let c = clamp(k, vec2i(0), t - 1);
         let v = textureLoad(volume_demi, c, 0);
         let e = vec2f(k) + 0.5 - q;
-        let w = exp(-serre * dot(e, e));
+        let a = accord(devant, sol_en((vec2f(c) + 0.5) * image.demi.z + image.demi.xy));
+        let w = exp(-serre * dot(e, e)) * a;
         somme += v * w;
         poids += w;
-        m1 += v;
-        m2 += v * v;
+        m1 += v * a;
+        m2 += v * v * a;
+        comptes += a;
         plus_pres = max(plus_pres, w);
         let d = textureLoad(profondeur, c, 0).a;
         if d > 0.0 {
@@ -84,8 +101,8 @@ fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
         return neuf;
     }
     let bouge = length(avant - place.xy);
-    let moyenne = m1 / 9.0;
-    let ecart = sqrt(max(m2 / 9.0 - moyenne * moyenne, vec4f(0.0)));
+    let moyenne = m1 / comptes;
+    let ecart = sqrt(max(m2 / comptes - moyenne * moyenne, vec4f(0.0)));
     // Immobile, toute l'histoire est bonne. En mouvement, ce qui sort du voisinage n'est plus vrai.
     let vif = smoothstep(0.02, 0.6, bouge);
     let marge = ecart * mix(6.0, 1.25, vif) + vec4f(moyenne.rgb, 1.0) * (1.0 - vif) + 1e-4;
