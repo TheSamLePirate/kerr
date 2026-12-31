@@ -2,6 +2,18 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Nuages vus du sol et d'avion, de jour et sous la Lune
+
+- **Demande de Sam.** « les nuages doivent être beaucoup mieux au sol, comme dans cloud-lab et black-hole-gpu », puis « encore mieux », et « corrects la nuit (lune) ».
+- **Formes.** Un pavé de ciel de 24 km, sculpté au chargement (`formes.rs`), donne la distance au bord de quatre familles : cumulus, stratocumulus, cumulonimbus, altocumulus. La mesure satellite choisit la famille, l'épaisseur et la part de ciel. L'usure du bord, les bases plates et les filaments de glace suivent cloud-lab (Lovis Odin, MIT). Chaque niveau réduit du pavé a ses propres seuils : la même part de ciel reste couverte à toute distance.
+- **Volumes proches** (`pres.rs`). Trois volumes emboîtés autour de la caméra, cases de 42, 146 et 500 m, gardent cette distance et la lumière. L'œil, la lumière et l'ombre au sol les relisent au lieu de refaire le calcul. La distance dit aussi de combien avancer dans l'air clair. Démarche de Nubis³ (Guerrilla, SIGGRAPH 2023), sans matériel particulier.
+- **Mesure, M1 Max, 1 280 × 720, un point sur neuf, corps seuls, au plus court.** Vue de 17 km : 33,1 ms avant, 15,0 après. Du sol au couchant : 23,3 avant, 12,2 après. Sans nuages, 2,8 et 3,1.
+- **Lumière.** Les bourgeons ont des creux, un nuage épais renvoie les trois quarts de la lumière, et le raccord avec l'éclairage lointain ne se voit plus. L'ombre au sol a la vraie forme du nuage, adoucie par le disque du Soleil.
+- **Nuit.** Quand le Soleil est à huit degrés sous l'horizon, la Lune éclaire les nuages, les volumes et les ombres par le même calcul. L'exposition ne rattrape plus tout, et l'œil perd les couleurs sous un centième de cd/m² (`mesure.wgsl`, `sortie.wgsl`). Les villes gardent les leurs. Leur lumière sous les nuages reste à faire.
+- **Trois défauts trouvés en mesurant.** Un peigne sur les bords proches venait de la reprise de l'image précédente : deux places sur la planète soustraites en simple précision, un tiers de point d'erreur. Les huit places de calcul d'une maille en oubliaient sur neuf : chaque point a maintenant son tour. Des pas trop longs rataient des nuages minces vus de plus de 50 km, et l'essai de contrôle, qui suivait les mêmes pas, ne le voyait pas. Il en fait désormais vingt fois plus, vingt fois plus courts.
+- **Preuves.** 22 essais de scène. Sauts : écart moyen de 1,3 % au plus contre cette référence plus sévère, seuil porté de 1 à 1,5 %. Nappe et volume : de 0,97 à 1,06. Descente : pire écart de 2,0 % entre deux images. Mouvement, un point sur neuf : 4,0 et 4,8 %, contre 2,5 et 2,8 avec les anciennes formes, moins détaillées.
+- **Limites.** Mac mini pas remesuré. Grain visible sur les nuages à plus de 50 km rasant l'horizon. Toujours une seule couche par colonne et pas de vent.
+
 ## 2026-12-31 · J03 · Nuages mesurés, en volume, du même éclat à toute distance
 
 - **Données.** Une journée VIIRS (NOAA-20 et NOAA-21, 2 octobre 2026) à 750 m en entrée : couverture, sommet, base, part de lumière renvoyée. Dans le jeu, une case fait en moyenne 2,25 km pour la couverture et le sommet, 4,5 pour le reste. L'ancienne carte ne donnait qu'une blancheur. Recette `contenu/fabrique/nuages.py`, exécutée sur GitHub.

@@ -53,10 +53,12 @@ fn banc() -> MutexGuard<'static, Banc> {
                 .into_iter()
                 .map(|t| {
                     s.spawn(move || {
-                        (
-                            t.fichier.clone(),
-                            t.preparer(&lire(&t.fichier).unwrap(), Finesse::Basse),
-                        )
+                        let lus = if t.sans_fichier() {
+                            Vec::new()
+                        } else {
+                            lire(&t.fichier).unwrap()
+                        };
+                        (t.fichier.clone(), t.preparer(&lus, Finesse::Basse))
                     })
                 })
                 .collect();
@@ -874,7 +876,8 @@ fn les_sauts_ne_ratent_aucun_nuage() {
             "{nom} : écart moyen {:.4}, pire carré {:.3} ; cinq pas {:.4} et {:.3}",
             ici.0, ici.1, faux.0, faux.1
         );
-        if ici.0 > 0.01 || ici.1 > 0.12 || faux.0 < 2.0 * ici.0 {
+        // Vingt fois plus de pas, et vingt fois plus courts : la référence est bien plus fine que l'image.
+        if ici.0 > 0.015 || ici.1 > 0.12 || faux.0 < 2.0 * ici.0 {
             fautes.push((nom, ici, faux));
         }
     }

@@ -4,6 +4,7 @@
 use kerr_contenu::image::Image;
 use kerr_contenu::relief::Relief;
 use kerr_mesures::math::{cos, sin};
+use kerr_mesures::repere::Vec3;
 
 /// Points de la carte par case de bornes, le long d'un côté.
 const CASE: usize = 4;
@@ -162,6 +163,20 @@ fn unir<const N: usize>(cases: [[u8; 2]; N]) -> [u8; 2] {
             [a[0].max(c[0]), a[1].min(c[1])]
         }
     })
+}
+
+/// Plus basse base et plus haut sommet des nuages à moins de `rayon` [rad] d'une direction. Rien : le ciel y est clair.
+pub fn autour(niveaux: &[Niveau], v: Vec3, rayon: f64) -> Option<(u8, u8)> {
+    let cote = |n: &Niveau| n[0].len().isqrt();
+    // Une case couvre ses voisines : autour d'un point, sa largeur est sûre.
+    let n = niveaux
+        .iter()
+        .find(|n| 0.66 / cote(n) as f64 >= rayon)
+        .or(niveaux.last())?;
+    let c = cote(n);
+    let (f, x, y) = case_de([v.x, v.y, v.z], c);
+    let [sommet, base] = n[f][y * c + x];
+    (sommet > 0).then_some((base, sommet))
 }
 
 fn elargir(n: &Niveau, cote: usize) -> Niveau {
