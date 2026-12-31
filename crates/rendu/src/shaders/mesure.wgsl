@@ -27,6 +27,8 @@ const PLANCHER = 4e-3;
 const CLE = 0.65;
 // De nuit, l'image monte jusqu'à ce facteur : les villes éblouissent un peu, mais la terre autour se devine.
 const NUIT = 2.6;
+// Sous la seule Lune, l'œil ne rattrape plus tout : un paysage à deux centièmes de cd/m² reste une nuit, pas un jour pâle.
+const PENOMBRE = 0.14;
 
 @compute @workgroup_size(8, 8)
 fn compter(@builtin(global_invocation_id) id: vec3u) {
@@ -60,7 +62,8 @@ fn adapter() {
         bas += n * l * l;
     }
     let mesure = max(select(PLANCHER, haut / bas, bas > 0.0), PLANCHER);
-    let cle = CLE * mix(NUIT, 1.0, smoothstep(-1.0, 2.0, log2(mesure) / 3.3219));
+    let dizaines = log2(mesure) / 3.3219;
+    let cle = CLE * mix(NUIT, 1.0, smoothstep(-1.0, 2.0, dizaines)) * mix(PENOMBRE, 1.0, smoothstep(-1.8, -0.4, dizaines));
     let voulu = cle / mesure * exp2(reglage.v.y);
     // S'éblouir est plus rapide que s'habituer au noir.
     let vitesse = select(1.2, 4.0, voulu < etat.facteur);

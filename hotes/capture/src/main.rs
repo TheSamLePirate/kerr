@@ -348,7 +348,12 @@ fn charger(
         let travail = || {
             let mut faits = Vec::new();
             while let Some(t) = liste.get(suivante.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                let r = std::fs::read(racine.join(&t.fichier))
+                let lus = if t.sans_fichier() {
+                    Ok(Vec::new())
+                } else {
+                    std::fs::read(racine.join(&t.fichier))
+                };
+                let r = lus
                     .map_err(|e| format!("{} : {e}", t.fichier))
                     .and_then(|o| t.preparer(&o, finesse).map_err(|e| e.to_string()));
                 faits.push((t.fichier.clone(), r));

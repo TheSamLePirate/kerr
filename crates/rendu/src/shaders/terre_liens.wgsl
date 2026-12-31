@@ -16,7 +16,8 @@
 // Horizon vers le Soleil, dans les mêmes couches que `pile_relief`. `horizon.wgsl`.
 @group(1) @binding(14) var horizons: texture_2d_array<f32>;
 @group(1) @binding(15) var pile_eau: texture_2d_array<f32>;
-@group(1) @binding(16) var bruit: texture_3d<f32>;
+// Grain des nuages : fond doux, bourgeons de trois tailles.
+@group(1) @binding(16) var grain: texture_3d<f32>;
 @group(1) @binding(17) var repete: sampler;
 @group(1) @binding(18) var matiere: texture_cube<f32>;
 @group(1) @binding(19) var pile_relief: texture_2d_array<f32>;
@@ -25,3 +26,12 @@
 @group(1) @binding(21) var net: sampler;
 // Plus haut sol par région, voisines comprises.
 @group(1) @binding(22) var sommets: texture_cube<f32>;
+// Pavé de ciel : distance au bord, quatre familles. `formes.rs`.
+@group(1) @binding(23) var pave: texture_3d<f32>;
+struct Formes {
+    // Dix-sept par niveau de détail du pavé.
+    seuils: array<vec4f, 102>,
+    // Épaisseur pour laquelle chaque famille est dessinée [km].
+    epaisseurs: vec4f,
+};
+@group(1) @binding(24) var<uniform> formes: Formes;

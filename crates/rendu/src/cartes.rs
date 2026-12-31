@@ -11,6 +11,7 @@ use kerr_contenu::texture::{Blocs, Codage, Texture, comprimer, reduire};
 use kerr_mesures::math::{PI, cos, sin};
 
 use crate::bornes::{self, Extremes};
+use crate::formes::{self, Formes};
 use crate::peripherique::{ErreurGpu, Peripherique};
 
 /// Finesse des cartes. Chaque cran divise la mémoire par quatre.
@@ -45,6 +46,8 @@ enum Genre {
     /// Vrai : la mer borne les hauteurs en bas.
     Relief(bool),
     Etoiles,
+    /// Pavé et grain des nuages : sculptés, sans fichier.
+    Formes,
 }
 
 /// Un fichier à lire et à préparer.
@@ -65,7 +68,12 @@ pub enum Pret {
     /// Hauteurs, et plus haut sol de chaque région.
     Relief(Relief, Vec<bornes::Niveau>),
     Etoiles(Vec<Etoile>),
+    /// Pavé des formes, et niveaux du grain.
+    Formes(Box<Formes>, Vec<Vec<u8>>),
 }
+
+/// Nom de la tâche qui sculpte les nuages.
+pub(crate) const FORMES: &str = "nuages sculptés";
 
 /// Fichiers que le moteur lit pour cette scène, sans doublon.
 pub fn taches(scene: &Scene) -> Vec<Tache> {
@@ -101,6 +109,7 @@ pub fn taches(scene: &Scene) -> Vec<Tache> {
                     l.extend(faces(d).iter().map(|f| t(f, genre)));
                 }
                 l.push(t(relief, Genre::Relief(true)));
+                l.push(t(FORMES, Genre::Formes));
             }
         }
     }
@@ -114,6 +123,11 @@ pub fn taches(scene: &Scene) -> Vec<Tache> {
 }
 
 impl Tache {
+    /// Vrai si la tâche se calcule sans rien lire : `preparer` ignore alors les octets.
+    pub fn sans_fichier(&self) -> bool {
+        self.genre == Genre::Formes
+    }
+
     pub fn preparer(&self, octets: &[u8], finesse: Finesse) -> Result<Pret, ErreurContenu> {
         let texture = |i: Image, codage| {
             comprimer(i, codage, finesse.sauter())
@@ -168,6 +182,7 @@ impl Tache {
                 };
                 Ok(Pret::Relief(r, sommets))
             }
+            Genre::Formes => Ok(Pret::Formes(Box::new(formes::sculpter()), formes::grain())),
             Genre::Etoiles => etoiles::lire(&self.fichier, octets).map(Pret::Etoiles),
         }
     }

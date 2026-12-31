@@ -39,8 +39,44 @@ fn bourgeons(p: [f64; 3], n: i32) -> f64 {
     1.0 - racine(proche)
 }
 
+/// Points semés un par maille, tirés d'avance : le même voisinage sert à des milliers de lectures.
+pub(crate) struct Semis {
+    n: i32,
+    points: Vec<[f64; 3]>,
+}
+impl Semis {
+    pub(crate) fn new(n: i32) -> Self {
+        let points = (0..n * n * n)
+            .map(|i| {
+                let m = [i % n, i / n % n, i / (n * n)];
+                [0, 1, 2].map(|k| f64::from(hacher(m[0], m[1], m[2], n as u32 * 3 + k) & 0xffff) / 65_536.0)
+            })
+            .collect();
+        Self { n, points }
+    }
+
+    /// Un au centre d'un bourgeon, zéro à une maille de tous.
+    pub(crate) fn proche(&self, p: [f64; 3]) -> f64 {
+        let q = p.map(|v| v * f64::from(self.n));
+        let i = q.map(|v| v.floor() as i32);
+        let mut d2 = 9.0f64;
+        for dz in -1..=1 {
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    let c = [i[0] + dx, i[1] + dy, i[2] + dz];
+                    let m = c.map(|v| v.rem_euclid(self.n));
+                    let g = self.points[((m[2] * self.n + m[1]) * self.n + m[0]) as usize];
+                    let e = [0, 1, 2].map(|k| f64::from(c[k]) + g[k] - q[k]);
+                    d2 = d2.min(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+                }
+            }
+        }
+        (1.0 - racine(d2)).max(0.0)
+    }
+}
+
 /// Formes douces, sans arrondi marqué : pentes tirées aux coins de chaque maille, reliées sans cassure (Perlin).
-fn volutes(p: [f64; 3], n: i32) -> f64 {
+pub(crate) fn volutes(p: [f64; 3], n: i32) -> f64 {
     let q = p.map(|v| v * f64::from(n));
     let i = q.map(|v| v.floor() as i32);
     let w = [0, 1, 2].map(|k| {
