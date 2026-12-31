@@ -2,6 +2,12 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Crédits du Mont-Blanc, et une couleur gardée en réserve
+
+- **Un crédit manquait, ajouté.** L'archive de couleur publiée contient 0,27 % de points de swisstopo, au bord suisse du massif. Ni `FINES.tsv` ni la page de publication ne le disaient. Relevé de la session Terre : 256 points relus par tuile, avec les lectures de la recette. swisstopo permet de distribuer et de transformer ses géodonnées, [source obligatoire](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices). La fiche de licence propre à SWISSIMAGE n'a pas été lue. Les fichiers n'ont pas changé.
+- **Reste ouvert.** La même archive a 0,15 % de points de la photo large de l'IGN, dont on ne sait pas encore s'ils sont en France.
+- **La nouvelle couleur, celle qui corrige KR-19, n'est pas publiée.** Elle va jusqu'à 100 km autour du massif : 6,1 % de swisstopo, 12 % de photo large de l'IGN. Hors de France, rien trouvé qui dise à qui sont ces images larges, ni sous quelle licence. L'accord D-040 ne couvre pas non plus cet élargissement. Proposé à la session Terre : les composites Sentinel-2 de l'ESA pour tout l'anneau, licence à vérifier.
+
 ## 2026-12-31 · J04 · Rayons crépusculaires, brume, ombres ouvertes
 
 Demande de Sam : « ajouter les rayons crepusculaires (god rays) », puis « Hyper realist lighting, god ray, atmosphere, shadow, AAA+ ».
