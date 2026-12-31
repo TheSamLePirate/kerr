@@ -21,7 +21,15 @@ fn nom(t: &str) -> Nom {
 
 #[test]
 fn scenes_livrees_et_leurs_ressources() {
-    for n in ["terre-lune", "eclipse-2026", "clair-de-terre"] {
+    let livrees = [
+        "terre-lune",
+        "eclipse-2026",
+        "clair-de-terre",
+        "toulon",
+        "mont-blanc",
+        "tycho",
+    ];
+    for n in livrees {
         for r in ouvrir(n).ressources() {
             assert!(racine(&r).is_ok_and(|o| !o.is_empty()), "{n} : {r}");
         }

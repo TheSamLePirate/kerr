@@ -1014,60 +1014,19 @@ fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volu
     return v;
 }
 
-// Ombre d'un nuage proche, au détail de sa forme. y : 1 si les volumes proches suffisent.
-fn ombre_pres(p: vec3f, u: vec3f, mu: f32, largeur: f32, vue: bool) -> vec2f {
-    let m = corps.a.x;
-    if proches[2].etat.x <= 0.0 {
-        return vec2f(1.0, 0.0);
-    }
-    let bas = max(bas_pres() - altitude(p), 0.0) * m / mu;
-    let part = part_pres(p + u * bas);
-    if part <= 0.0 {
-        return vec2f(1.0, 0.0);
-    }
-    let haut = (proches[2].haut.w - altitude(p)) * m / mu;
-    let km = 0.001 / m;
-    // La profondeur du nuage est déjà rangée dans la lumière des volumes : ne reste à chercher que son bord.
-    let fond = lumiere_sous(tau_lueur(relire_vers(p, u, clamp(log2(largeur / (62.0 * m)), 0.0, 3.0), mu).v.r));
-    if fond > 0.995 {
-        return vec2f(1.0, part);
-    }
-    if !vue {
-        return vec2f(fond, part);
-    }
-    var s = bas;
-    var couvert = 0.0;
-    // Au Soleil bas, le trajet sous les nuages est long. Une image de contrôle va toujours au bout.
-    let pas_max = select(160, 2000, image.arriere.w > 20.0);
-    for (var i = 0; i < pas_max && s < haut && couvert < 1.0; i++) {
-        let q = p + u * s;
-        let lu = lire_forme(q);
-        // Le Soleil a un disque : plus le nuage est haut, plus le bord de son ombre est doux. Et jamais plus net que l'image.
-        let bord = max(2.0 * largeur, 0.0093 * s) * km;
-        if vide_ici(lu.f, lu.garde) {
-            s += max(libre_pres(lu.f, bord) / km, 60.0 * m);
-            continue;
-        }
-        let d = finir(lu.f, q * km, bord, lu.garde).y;
-        couvert = max(couvert, smoothstep(-0.5 * bord, 0.5 * bord, d));
-        s += max(franchir(d, lu.f.z, bord) / km, 45.0 * m);
-    }
-    return vec2f(mix(1.0, fond, couvert), part);
-}
-
 // Part de la lumière qui atteint le sol à travers les nuages, vers la source u.
-// `vue` : faux si un nuage cache ce sol. Son ombre ne sert alors qu'à ses voisins, sans son bord exact.
-fn ombre_nuages(p: vec3f, u: vec3f, mu: f32, largeur: f32, vue: bool) -> f32 {
+fn ombre_nuages(p: vec3f, u: vec3f, mu: f32, largeur: f32) -> f32 {
     if !effet(NUAGES) || !effet(OMBRES_NUAGES) {
         return 1.0;
     }
-    // Tout près, le rayon vers la source traverse les formes elles-mêmes.
+    // Tout près, la même carte que l'air : un rayon éclaire l'endroit qu'il touche.
     var pres = vec2f(1.0, 0.0);
-    if PROCHES && mu > 0.02 && largeur < 1.0e-4 {
-        pres = ombre_pres(p, u, mu, largeur, vue);
-        if pres.y >= 1.0 {
-            return pres.x;
+    if PROCHES && mu > 0.02 {
+        let o = lire_ombrage(p, u, largeur);
+        if o.reste <= 0.0 {
+            return o.v.y;
         }
+        pres = vec2f(o.v.y / max(1.0 - o.reste, 1.0e-3), 1.0 - o.reste);
     }
     // Le même rayon de lumière, prolongé jusqu'au niveau de la mer : les hauteurs des nuages se comptent de là.
     let penche = max(mu, 0.10);

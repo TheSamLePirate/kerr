@@ -28,9 +28,24 @@ const MOIS: [&str; 12] = [
 ];
 
 /// Touches, dans l'ordre de l'aide.
-pub const AIDE: [(&str, &str); 20] = [
-    ("Souris", "tourner autour du corps, molette pour approcher"),
-    ("Clic droit", "écarter le regard"),
+pub const AIDE: [(&str, &str); 27] = [
+    (
+        "Z Q S D",
+        "avancer vers où l'on regarde, aller à gauche, reculer, à droite",
+    ),
+    ("E  A", "monter, descendre"),
+    ("Flèches", "tourner le regard"),
+    ("Maj", "tenue avec ces touches : quatre fois plus vite"),
+    (
+        "Glisser",
+        "tourner autour du corps ; près du sol, tourner la tête",
+    ),
+    ("Clic droit", "glisser pour tourner la tête, à toute hauteur"),
+    (
+        "Tab",
+        "la souris tourne le regard sans appuyer ; Tab ou Échap la rend",
+    ),
+    ("Molette", "approcher, reculer"),
     ("Clic sur un corps", "aller vers lui"),
     ("1 2 3", "aller vers la Terre, la Lune, le Soleil"),
     ("Alt + 1 2 3", "regarder ce corps sans bouger"),
@@ -42,11 +57,19 @@ pub const AIDE: [(&str, &str); 20] = [
     ("Espace", "pause"),
     ("L  J", "plus vite, moins vite"),
     ("K", "vitesse réelle"),
-    ("D", "choisir la date"),
-    ("S  O", "sauvegarder, rouvrir"),
+    ("T", "choisir la date"),
+    (
+        if cfg!(target_os = "macos") {
+            "Cmd S, O"
+        } else {
+            "Ctrl S, O"
+        },
+        "sauvegarder, rouvrir",
+    ),
     ("G", "scène suivante"),
     ("N", "revenir au départ de la scène"),
     ("P", "enregistrer l'image"),
+    ("V", "noter cette vue pour en parler : à coller dans le chat"),
     ("I  M  F11", "masquer les textes, mesures, plein écran"),
     ("H", "fermer cette aide"),
 ];
@@ -309,7 +332,7 @@ pub fn composer(
     if x.aide {
         aide(&mut p, plume, taille, e);
     } else if x.rappel && !x.masquee {
-        let texte = "H  aide";
+        let texte = "Z Q S D  avancer     Flèches  regarder     H  aide";
         let w = plume.largeur(Police::Texte, 13.0 * e, texte);
         p.ecrire(
             Police::Texte,

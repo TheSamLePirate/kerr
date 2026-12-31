@@ -1,0 +1,14 @@
+# Départ tout prêt : un lieu à regarder de près.
+format = 1
+base = "terre-lune"
+titre = "Mont-Blanc"
+date = 2026-10-02T08:30:00Z
+
+[vue]
+ancre = "kerr:terre"
+cible = "kerr:terre"
+solidaire = true
+longitude = 6.87
+latitude = 45.731
+distance = 6457200.0
+champ = 35.0

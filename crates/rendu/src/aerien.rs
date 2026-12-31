@@ -6,14 +6,15 @@ use kerr_mesures::math::{acos, asin, atan2};
 use kerr_mesures::repere::Vec3;
 
 use crate::geometrie::Rayons;
-use crate::moteur::{Lien, calcul_lie, disposition_depuis, groupe_depuis, image, module};
+use crate::moteur::{Lien, calcul_lie, disposition_de, groupe_de, image, module};
+use crate::ombrage::Ombrage;
 use crate::peripherique::Peripherique;
 use crate::tables::octets;
 
 /// Mêmes nombres que dans `aerien_lire.wgsl`.
-const AZIMUTS: u32 = 64;
+const AZIMUTS: u32 = 128;
 const HAUTEURS: u32 = 96;
-const PROFONDEURS: u32 = 40;
+const PROFONDEURS: u32 = 96;
 /// Au-delà, en rayons, la planète est assez petite pour que chaque point fasse son propre trajet.
 const PLUS_LOIN: f64 = 3.0;
 /// Altitudes entre lesquelles l'ombre des nuages dans l'air s'efface, en rayons : 300 et 800 km pour la Terre.
@@ -137,7 +138,8 @@ pub(crate) struct Aerien {
     /// Lumière de l'air, brume de la première source sans sa phase, part qui passe.
     pub vues: [wgpu::TextureView; 3],
     pub champ: wgpu::Buffer,
-    ecrire: wgpu::BindGroup,
+    /// Selon le double de la carte d'ombre à lire.
+    ecrire: [wgpu::BindGroup; 2],
     cuire: wgpu::ComputePipeline,
 }
 
@@ -147,6 +149,7 @@ impl Aerien {
         terre: &str,
         d_terre: &wgpu::BindGroupLayout,
         [d_lueur, d_pres]: [&wgpu::BindGroupLayout; 2],
+        ombrage: &Ombrage,
     ) -> Self {
         let vues = ["air", "brume", "passage"].map(|nom| {
             p.device
@@ -170,17 +173,36 @@ impl Aerien {
         // Zéros : volume pas prêt, chaque point fait son trajet.
         let champ = p.tampon(&[0; 64], wgpu::BufferUsages::UNIFORM);
         let e = Lien::EcritureFine;
-        let d = disposition_depuis(
+        let d = disposition_de(
             p,
             "air",
             wgpu::ShaderStages::COMPUTE,
-            8,
-            &[e, e, e, Lien::Uniforme],
+            &[
+                (8, e),
+                (9, e),
+                (10, e),
+                (11, Lien::Uniforme),
+                (16, Lien::Volume),
+                (17, Lien::Volume),
+                (18, Lien::Uniforme),
+            ],
         );
         let m = module(p, "air", &[terre, include_str!("shaders/aerien.wgsl")]);
         let [a, b, c] = vues.each_ref().map(image);
         Self {
-            ecrire: groupe_depuis(p, &d, 8, &[a, b, c, champ.as_entire_binding()]),
+            ecrire: ombrage.vues().map(|[pres, loin]| {
+                let (pres, loin) = (image(pres), image(loin));
+                let liens = [
+                    (8, a.clone()),
+                    (9, b.clone()),
+                    (10, c.clone()),
+                    (11, champ.as_entire_binding()),
+                    (16, pres),
+                    (17, loin),
+                    (18, ombrage.boite.as_entire_binding()),
+                ];
+                groupe_de(p, &d, &liens)
+            }),
             cuire: calcul_lie(
                 p,
                 &m,
@@ -211,6 +233,7 @@ impl Aerien {
         e: &mut wgpu::CommandEncoder,
         terre: &wgpu::BindGroup,
         [lueur, pres]: [&wgpu::BindGroup; 2],
+        ombrage: &Ombrage,
         marques: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
         let mut q = e.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -221,7 +244,7 @@ impl Aerien {
         q.set_bind_group(1, terre, &[]);
         q.set_bind_group(2, lueur, &[]);
         q.set_bind_group(3, pres, &[]);
-        q.set_bind_group(0, &self.ecrire, &[]);
+        q.set_bind_group(0, &self.ecrire[ombrage.avant()], &[]);
         q.dispatch_workgroups(AZIMUTS / 8, HAUTEURS / 8, 1);
     }
 }

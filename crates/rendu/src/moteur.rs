@@ -24,7 +24,9 @@ use crate::cretes::{Cretes, Tri};
 use crate::formes::{self, Formes};
 use crate::geometrie::{Projection, Rayons, Reprojection};
 use crate::lissage::{Lissage, Sujet};
+use crate::locale::Locale;
 use crate::lueur::Lueur;
+use crate::ombrage::{self, Ombrage};
 use crate::peripherique::{ErreurGpu, Peripherique};
 use crate::photometrie::{self, ALBEDO_TERRE};
 use crate::pres::Pres;
@@ -74,6 +76,20 @@ fn trame(rang: u32, maille: u32) -> (u32, u32) {
     }
     (r % maille, (r + r / maille) % maille)
 }
+/// Rang donné aux programmes, qui en tirent le hasard de chaque point. Autant de tirages différents que de tours : avec quatre seulement,
+/// une trame restait à jamais dans les nuages arrêtés.
+fn rang_tire(rang: u32, maille: u32) -> u32 {
+    rang % (64 * maille * maille)
+}
+/// Part d'un nouveau point dans les nuages réunis : en mouvement, puis au plus bas quand rien ne bouge.
+const SUITE: f64 = 0.14;
+const SUITE_ARRETEE: f64 = 0.03;
+/// Mouvement [points] sous lequel la vue est arrêtée.
+const IMMOBILE: f64 = 0.02;
+/// Retard permis à la lumière des nuages [rad].
+const RETARD_LUMIERE: f64 = 4.4e-3;
+/// Altitudes [m] entre lesquelles l'exposition locale s'efface.
+const OUVERTURE: [f64; 2] = [30.0e3, 200.0e3];
 /// Exposition de départ : plein soleil.
 const DEPART: f32 = 5.0e-5;
 fn depart_exposition() -> Vec<u8> {
@@ -104,7 +120,7 @@ const SOURCES_ROCHE: [&str; 9] = [
     terrain::REGOLITHE,
     include_str!("shaders/roche.wgsl"),
 ];
-const SOURCES_TERRE: [&str; 14] = [
+const SOURCES_TERRE: [&str; 15] = [
     include_str!("shaders/constantes.wgsl"),
     include_str!("shaders/commun.wgsl"),
     include_str!("shaders/corps.wgsl"),
@@ -118,6 +134,7 @@ const SOURCES_TERRE: [&str; 14] = [
     include_str!("shaders/terre.wgsl"),
     include_str!("shaders/relief_lu.wgsl"),
     include_str!("shaders/sol.wgsl"),
+    include_str!("shaders/ombrage_lire.wgsl"),
     include_str!("shaders/nuages.wgsl"),
 ];
 
@@ -246,11 +263,20 @@ pub(crate) fn groupe_depuis(
     premier: u32,
     liens: &[wgpu::BindingResource<'_>],
 ) -> wgpu::BindGroup {
+    let numerotes: Vec<_> = (premier..).zip(liens.iter().cloned()).collect();
+    groupe_de(p, layout, &numerotes)
+}
+
+/// Chaque ressource à son numéro.
+pub(crate) fn groupe_de(
+    p: &Peripherique,
+    layout: &wgpu::BindGroupLayout,
+    liens: &[(u32, wgpu::BindingResource<'_>)],
+) -> wgpu::BindGroup {
     let entrees: Vec<_> = liens
         .iter()
-        .enumerate()
         .map(|(i, r)| wgpu::BindGroupEntry {
-            binding: premier + i as u32,
+            binding: *i,
             resource: r.clone(),
         })
         .collect();
@@ -567,6 +593,9 @@ pub struct Effets {
     /// Développement de l'image. Un : neutre.
     pub contraste: f32,
     pub couleur: f32,
+    /// Exposition locale : part dont les grandes ombres s'ouvrent, et dont les grands clairs se retiennent. Zéro : comme une photo
+    /// d'une seule pose.
+    pub ombres_ouvertes: f32,
     /// Côté de l'image calculée, en part de celui de l'écran, d'un demi à un. Plus petite, elle s'agrandit en suivant les contours.
     pub definition: f32,
 }
@@ -591,6 +620,7 @@ impl Default for Effets {
             halo: true,
             contraste: 1.25,
             couleur: 1.15,
+            ombres_ouvertes: 0.8,
             definition: 1.0,
         }
     }
@@ -679,7 +709,7 @@ pub struct Moteur {
     d_cumul: wgpu::BindGroupLayout,
     reprise: wgpu::Buffer,
     /// Vue de l'image d'avant, et images déjà réunies.
-    precedente: Option<(Reprojection, u32)>,
+    precedente: Option<(Reprojection, Vec3, u32)>,
     /// Images réunies depuis la dernière coupe.
     rang: u32,
     /// Part de l'air sombre entre la caméra et l'espace. Zéro sous un ciel de jour, qui noie les étoiles.
@@ -687,6 +717,8 @@ pub struct Moteur {
     lueur: Lueur,
     pres: Pres,
     aerien: Aerien,
+    ombrage: Ombrage,
+    locale: Locale,
     voie: wgpu::RenderPipeline,
     etoiles: wgpu::RenderPipeline,
     halo_reduire: wgpu::RenderPipeline,
@@ -825,7 +857,8 @@ impl Chrono {
 /// Textures à la taille de l'image.
 struct Cible {
     taille: (u32, u32),
-    g_image: wgpu::BindGroup,
+    /// Selon le double de la carte d'ombre à lire.
+    g_image: [wgpu::BindGroup; 2],
     /// Distance au sol, plusieurs prises par point, et de quoi garder la plus proche.
     sol: wgpu::TextureView,
     profondeur: wgpu::TextureView,
@@ -848,6 +881,7 @@ struct Cible {
     /// Points d'image par point calculé des nuages.
     echelle: u32,
     g_compter: wgpu::BindGroup,
+    g_locale: wgpu::BindGroup,
     g_reduire: Vec<wgpu::BindGroup>,
     g_agrandir: Vec<wgpu::BindGroup>,
     g_sortie: wgpu::BindGroup,
@@ -1015,14 +1049,14 @@ impl Moteur {
         let relief = include_str!("shaders/relief.wgsl");
         let tout = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let points = wgpu::ShaderStages::FRAGMENT;
-        let d_image = disposition(
-            p,
-            "image",
-            tout,
-            &[
+        let mut liens_image: Vec<(u32, Lien)> = (0..)
+            .zip([
                 Uniforme, Stockage, Prises, Volume, Volume, Volume, Uniforme, Stockage,
-            ],
-        );
+            ])
+            .collect();
+        // `ombrage_lire.wgsl`
+        liens_image.extend([(16, Volume), (17, Volume), (18, Uniforme)]);
+        let d_image = disposition_de(p, "image", tout, &liens_image);
         let d_terrain = terrain::disposition_corps(p);
         let terrain = Terrain::new(
             p,
@@ -1053,7 +1087,12 @@ impl Moteur {
         let d_volume = disposition(p, "volume", points, &[Image, Image, Image, Volume, Uniforme]);
         let d_ciel = disposition(p, "ciel", tout, &[Image, Filtre, Stockage]);
         let d_halo = disposition(p, "halo", points, &[Image, Filtre]);
-        let d_sortie = disposition(p, "sortie", points, &[Image, Image, Filtre, Uniforme, Stockage]);
+        let d_sortie = disposition(
+            p,
+            "sortie",
+            points,
+            &[Image, Image, Filtre, Uniforme, Stockage, Volume],
+        );
 
         let m_etoile = module(p, "etoile", &SOURCES_ETOILE);
         let m_roche = module(
@@ -1064,11 +1103,18 @@ impl Moteur {
         let m_terre = module(p, "terre", &SOURCES_TERRE);
         let lueur = Lueur::new(p, &SOURCES_TERRE.concat(), &d_terre);
         let pres = Pres::new(p, &SOURCES_TERRE.concat(), &d_terre, &lueur.d_lire);
+        let ombrage = Ombrage::new(
+            p,
+            &SOURCES_TERRE.concat(),
+            &d_terre,
+            [&lueur.d_lire, &pres.d_lire],
+        );
         let aerien = Aerien::new(
             p,
             &SOURCES_TERRE.concat(),
             &d_terre,
             [&lueur.d_lire, &pres.d_lire],
+            &ombrage,
         );
         let m_cumul = module(
             p,
@@ -1284,6 +1330,8 @@ impl Moteur {
             lueur,
             pres,
             aerien,
+            ombrage,
+            locale: Locale::new(p),
             voie: fait(voie),
             etoiles: fait(etoiles),
             effets: Effets::default(),
@@ -1443,24 +1491,31 @@ impl Moteur {
         let filtre = || wgpu::BindingResource::Sampler(&self.atelier.lisse);
         let lit = |v: &wgpu::TextureView| groupe(p, &self.d_halo, &[image(v), filtre()]);
         self.cible = Some(Cible {
-            g_image: groupe(
-                p,
-                &self.d_image,
-                &[
-                    self.image.as_entire_binding(),
-                    self.etat.as_entire_binding(),
-                    image(&sol),
-                    image(&self.aerien.vues[0]),
-                    image(&self.aerien.vues[1]),
-                    image(&self.aerien.vues[2]),
-                    self.aerien.champ.as_entire_binding(),
-                    cretes.liste.as_entire_binding(),
-                ],
-            ),
+            g_image: self.ombrage.vues().map(|[pres, loin]| {
+                let mut liens: Vec<_> = (0..)
+                    .zip([
+                        self.image.as_entire_binding(),
+                        self.etat.as_entire_binding(),
+                        image(&sol),
+                        image(&self.aerien.vues[0]),
+                        image(&self.aerien.vues[1]),
+                        image(&self.aerien.vues[2]),
+                        self.aerien.champ.as_entire_binding(),
+                        cretes.liste.as_entire_binding(),
+                    ])
+                    .collect();
+                liens.extend([
+                    (16, image(pres)),
+                    (17, image(loin)),
+                    (18, self.ombrage.boite.as_entire_binding()),
+                ]);
+                groupe_de(p, &self.d_image, &liens)
+            }),
             cretes,
             profondeur: prises(wgpu::TextureFormat::Depth32Float, wgpu::TextureUsages::empty()),
             sol,
             sol_present: true,
+            g_locale: self.locale.groupe(p, &lumiere),
             g_compter: groupe(
                 p,
                 &self.compter.get_bind_group_layout(0),
@@ -1485,6 +1540,7 @@ impl Moteur {
                     filtre(),
                     self.r_sortie.as_entire_binding(),
                     self.etat.as_entire_binding(),
+                    image(&self.locale.vue),
                 ],
             ),
             developpee,
@@ -1590,6 +1646,18 @@ impl Moteur {
                 commence = true;
             }
         }
+        // Sous un ciel, l'œil lit à la fois l'ombre et le clair. Dans l'espace et sur la Lune, une ombre est noire.
+        let ouvertes = lots
+            .iter()
+            .map(|l| &scene.corps[l.corps])
+            .find_map(|c| match &c.genre {
+                Genre::Terre { rayon, .. } => Some((c.vue.o.norme() - 1.0) * rayon),
+                _ => None,
+            })
+            .map_or(0.0, |altitude| {
+                let [bas, haut] = OUVERTURE;
+                f64::from(self.effets.ombres_ouvertes) * ((haut - altitude) / (haut - bas)).clamp(0.0, 1.0)
+            });
         p.queue.write_buffer(
             &self.r_sortie,
             0,
@@ -1597,7 +1665,7 @@ impl Moteur {
                 if self.effets.halo { DISPERSION } else { 0.0 },
                 self.effets.contraste.into(),
                 self.effets.couleur.into(),
-                0.0,
+                ouvertes,
             ]),
         );
 
@@ -1627,13 +1695,26 @@ impl Moteur {
             .map(|l| &scene.corps[l.corps])
             .rfind(|c| matches!(c.genre, Genre::Terre { .. }))
             .filter(|c| self.effets.air && self.effets.air_par_point == 0 && c.champ.is_some());
-        let ombres = self.effets.nuages && self.effets.ombres_air && self.effets.pas_nuages > 0;
+        let nuages_dans_l_air = self.effets.nuages && self.effets.ombres_air && self.effets.pas_nuages > 0;
+        let ombres = nuages_dans_l_air || (self.effets.ombres_air && self.effets.relief);
+        let eclaires = aerien.filter(|_| ombres).and_then(|c| match &c.genre {
+            Genre::Terre { rayon, .. } => Some((c.vue, *rayon)),
+            _ => None,
+        });
+        let mut bandes = self.ombrage.preparer(
+            p,
+            eclaires,
+            (nuages_dans_l_air, self.pres.etendue()),
+            self.effets.relief && self.effets.ombres_relief,
+            d.coupe,
+        );
         self.aerien
             .regler(p, aerien.and_then(|c| c.champ), self.effets.air_par_point, ombres);
         let vue = lots
             .iter()
             .rfind(|l| matches!(scene.corps[l.corps].genre, Genre::Terre { .. }))
-            .map(|l| scene.corps[l.corps].reprojection);
+            .map(|l| &scene.corps[l.corps])
+            .map(|c| (c.reprojection, c.vue.soleil));
         if d.coupe {
             self.precedente = None;
             // Rien de la vue d'avant : reprise d'une autre exposition, la même vue finissait à un niveau près, tantôt l'un, tantôt l'autre.
@@ -1659,8 +1740,8 @@ impl Moteur {
                 }
                 // Après les nuages : ils font de l'ombre dans l'air.
                 if let Some(c) = aerien.filter(|_| i == 0) {
-                    self.aerien
-                        .cuire(&mut e, &c.groupe, [self.lueur.lire(), self.pres.lire()], None);
+                    let bandes = std::mem::take(&mut bandes);
+                    self.air(&mut e, c, &bandes, None);
                 }
                 self.nuages(&mut e, scene, &lots, &proj, false);
                 // L'exposition se règle vite ; les nuages demandent quelques images de plus.
@@ -1691,12 +1772,15 @@ impl Moteur {
         }
         if let Some(c) = aerien {
             let marques = self.depart(&mut commence);
-            self.aerien
-                .cuire(&mut e, &c.groupe, [self.lueur.lire(), self.pres.lire()], marques);
+            self.air(&mut e, c, &bandes, marques);
         }
         let nuages = self.nuages(&mut e, scene, &lots, &proj, !commence);
         self.corps(&mut e, scene, &lots, &proj, !commence && !nuages);
         self.mesurer(p, &mut e);
+        // Avant le ciel : une étoile près du bord de la Terre n'en change pas la clarté.
+        if let Some(c) = self.cible.as_ref().filter(|_| ouvertes > 0.0) {
+            self.locale.mesurer(&mut e, &c.g_locale, c.taille);
+        }
         self.ciel(&mut e, scene);
         if let Some(c) = &self.cible {
             e.copy_buffer_to_buffer(&self.etat, 0, &c.appliquee, 0, 16);
@@ -1720,22 +1804,54 @@ impl Moteur {
         }
     }
 
+    /// L'ombre des nuages, puis l'air qui la lit.
+    fn air(
+        &self,
+        e: &mut wgpu::CommandEncoder,
+        c: &CorpsGpu,
+        bandes: &[ombrage::Travail],
+        mut marques: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) {
+        let nuages = [self.lueur.lire(), self.pres.lire()];
+        if !bandes.is_empty() {
+            self.ombrage.cuire(e, &c.groupe, nuages, bandes, marques.take());
+        }
+        self.aerien.cuire(e, &c.groupe, nuages, &self.ombrage, marques);
+    }
+
     /// Prépare la prochaine accumulation des nuages : décalage des points calculés, et vue de l'image d'avant.
-    fn reprendre(&mut self, p: &Peripherique, d: &Demande<'_>, proj: &Projection, vue: Option<Reprojection>) {
-        let (avant, faites) = self.precedente.unwrap_or((Reprojection::default(), 0));
+    fn reprendre(
+        &mut self,
+        p: &Peripherique,
+        d: &Demande<'_>,
+        proj: &Projection,
+        vue: Option<(Reprojection, Vec3)>,
+    ) {
+        let (avant, soleil, faites) = self.precedente.unwrap_or((Reprojection::default(), Vec3::NUL, 0));
         self.rang = if faites == 0 { 0 } else { self.rang.wrapping_add(1) };
         self.ecrire_image(p, d, proj);
+        // Vue arrêtée, le grain s'efface tant que la lumière ne tourne pas. Au total, elle a au plus un quart de degré de retard.
+        let tour = self.cible.as_ref().map_or(1, |c| c.echelle * c.echelle);
+        let (immobile, plancher) = vue.map_or((false, SUITE), |(r, s)| {
+            let vite = (s - soleil).norme() * f64::from(tour) / RETARD_LUMIERE;
+            (
+                r.bouge(&avant, proj.focale) < IMMOBILE,
+                vite.clamp(SUITE_ARRETEE, SUITE),
+            )
+        });
         let v = |v: Vec3, w: f64| [v.x, v.y, v.z, w];
         let [a, b, c] = avant.lignes;
         let l = [
             v(a, 0.0),
             v(b, 0.0),
             v(c, 0.0),
-            v(vue.map_or(Vec3::NUL, |n| n.o - avant.o), f64::from(faites)),
-            [avant.reference.0, avant.reference.1, 0.0, 0.0],
+            v(vue.map_or(Vec3::NUL, |n| n.0.o - avant.o), f64::from(faites)),
+            [avant.reference.0, avant.reference.1, plancher, 0.0],
         ];
         p.queue.write_buffer(&self.reprise, 0, &octets(l.as_flattened()));
-        self.precedente = vue.map(|r| (r, (faites + 1).min(64)));
+        // En mouvement, l'histoire ancienne ne compte plus : l'arrêt repart d'un compte court.
+        let assez = if immobile { 64 * tour } else { 64 };
+        self.precedente = vue.map(|(r, s)| (r, s, (faites + 1).min(assez)));
         if let Some(c) = &mut self.cible {
             c.neuve = 1 - c.neuve;
         }
@@ -1764,7 +1880,7 @@ impl Moteur {
                 f64::from(x) + 0.5 - 0.5 * echelle + tremble(0.754_877_666),
                 f64::from(y) + 0.5 - 0.5 * echelle + tremble(0.569_840_291),
                 echelle,
-                f64::from(self.rang % 64),
+                f64::from(rang_tire(self.rang, cote)),
             ],
         ];
         p.queue.write_buffer(&self.image, 0, &octets(v.as_flattened()));
@@ -1943,7 +2059,7 @@ impl Moteur {
             let mut r = self.passe(&mut e, 0, (premier, false), vers, noir);
             let (x, y, largeur, hauteur) = l.rectangle;
             r.set_scissor_rect(x, y, largeur, hauteur);
-            r.set_bind_group(0, &c.g_image, &[]);
+            r.set_bind_group(0, &c.g_image[self.ombrage.avant()], &[]);
             r.set_bind_group(1, &scene.corps[l.corps].groupe, &[]);
             r.set_bind_group(2, avant, &[]);
             r.set_pipeline(&self.roche_lisser);
@@ -1994,6 +2110,7 @@ impl Moteur {
         Pres::octets()
             + Lueur::octets()
             + Aerien::octets()
+            + Ombrage::octets()
             + self.terrain.octets()
             + self.lissage.octets()
             + cible
@@ -2059,7 +2176,7 @@ impl Moteur {
             let x1 = borne((x + largeur).div_ceil(k) + 1, c.taille.0);
             let y1 = borne((y + hauteur).div_ceil(k) + 1, c.taille.1);
             r.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-            r.set_bind_group(0, &c.g_image, &[]);
+            r.set_bind_group(0, &c.g_image[self.ombrage.avant()], &[]);
             r.set_bind_group(1, &scene.corps[l.corps].groupe, &[]);
             r.set_bind_group(2, self.lueur.lire(), &[]);
             r.set_bind_group(3, self.pres.lire(), &[]);
@@ -2072,7 +2189,7 @@ impl Moteur {
             ..Default::default()
         });
         r.set_scissor_rect(x, y, largeur, hauteur);
-        r.set_bind_group(0, &c.g_image, &[]);
+        r.set_bind_group(0, &c.g_image[self.ombrage.avant()], &[]);
         r.set_bind_group(1, &scene.corps[l.corps].groupe, &[]);
         r.set_bind_group(2, &c.g_cumul[c.neuve], &[]);
         r.set_pipeline(&self.cumuler);
@@ -2097,7 +2214,7 @@ impl Moteur {
             a: 1.0,
         });
         let mut r = self.passe(e, 0, (premier, true), &c.lumiere, vide);
-        r.set_bind_group(0, &c.g_image, &[]);
+        r.set_bind_group(0, &c.g_image[self.ombrage.avant()], &[]);
         let volume = &c.g_volume[c.neuve][self.lueur.avant()];
         let carres = c.sol_present.then_some(&c.cretes.appel);
         r.set_bind_group(3, self.pres.lire(), &[]);
@@ -2170,7 +2287,7 @@ impl Moteur {
     fn ciel(&self, e: &mut wgpu::CommandEncoder, scene: &SceneGpu) {
         let Some(c) = &self.cible else { return };
         let mut r = self.passe(e, 1, (true, true), &c.lumiere, wgpu::LoadOp::Load);
-        r.set_bind_group(0, &c.g_image, &[]);
+        r.set_bind_group(0, &c.g_image[self.ombrage.avant()], &[]);
         r.set_bind_group(1, &scene.ciel, &[]);
         r.set_pipeline(&self.voie);
         r.draw(0..3, 0..1);
@@ -2278,7 +2395,7 @@ impl Moteur {
             color_attachments: &attaches,
             ..Default::default()
         });
-        r.set_bind_group(0, &c.g_image, &[]);
+        r.set_bind_group(0, &c.g_image[self.ombrage.avant()], &[]);
         r.set_bind_group(2, &c.g_volume[c.neuve][self.lueur.avant()], &[]);
         r.set_bind_group(3, self.pres.lire(), &[]);
         for l in lots {
@@ -3168,6 +3285,18 @@ fn part_de_disque(rayon: f64) -> f64 {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// Un même point tire une valeur neuve à chaque tour, autant de tours que l'histoire en retient.
+    #[test]
+    fn un_point_arrete_ne_retire_pas_les_memes_valeurs() {
+        for maille in 1..=4u32 {
+            let tour = maille * maille;
+            let tires: std::collections::BTreeSet<_> = (0..64)
+                .map(|n| rang_tire(5 % tour + n * tour, maille) / tour)
+                .collect();
+            assert!(tires.len() == 64, "maille {maille} : {} tirages", tires.len());
+        }
+    }
 
     #[test]
     fn etapes_entrelacees_comptees_une_fois() {

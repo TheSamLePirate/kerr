@@ -6,3 +6,7 @@ pub mod contenus;
 pub mod disque;
 pub mod equipe;
 pub mod horloge;
+pub mod presse_papiers;
+
+/// Révision du dépôt dont vient ce programme. Un « + » : des fichiers avaient changé depuis.
+pub const REVISION: &str = env!("KERR_REVISION");

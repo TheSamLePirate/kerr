@@ -47,7 +47,7 @@ enum Genre {
     Dose(fn(&mut Effets) -> &mut f32, f32, f32),
 }
 
-const LIGNES: [Ligne; 19] = [
+const LIGNES: [Ligne; 20] = [
     Ligne {
         cle: "niveau",
         nom: "Niveau",
@@ -139,6 +139,11 @@ const LIGNES: [Ligne; 19] = [
         genre: Genre::Dose(|e| &mut e.couleur, 0.0, 1.6),
     },
     Ligne {
+        cle: "ombres-ouvertes",
+        nom: "Ombres ouvertes, comme l'œil",
+        genre: Genre::Dose(|e| &mut e.ombres_ouvertes, 0.0, 1.0),
+    },
+    Ligne {
         cle: "neutre",
         nom: "Image neutre, sans développement",
         genre: Genre::Niveau,
@@ -201,6 +206,7 @@ impl Reglages {
                 etoiles: n.etoiles,
                 contraste: n.contraste,
                 couleur: n.couleur,
+                ombres_ouvertes: n.ombres_ouvertes,
                 definition: n.definition,
                 ..self.effets
             } == n
@@ -250,6 +256,7 @@ impl Reglages {
             etoiles: self.effets.etoiles,
             contraste: self.effets.contraste,
             couleur: self.effets.couleur,
+            ombres_ouvertes: self.effets.ombres_ouvertes,
             definition: self.effets.definition,
             ..niveau(n)
         };
@@ -324,14 +331,14 @@ fn oui(b: bool) -> String {
     if b { "oui" } else { "non" }.into()
 }
 fn neutre(e: &Effets) -> bool {
-    e.contraste == 1.0 && e.couleur == 1.0
+    e.contraste == 1.0 && e.couleur == 1.0 && e.ombres_ouvertes == 0.0
 }
 fn developper(e: &mut Effets, neutre: bool) {
     let d = Effets::default();
-    (e.contraste, e.couleur) = if neutre {
-        (1.0, 1.0)
+    (e.contraste, e.couleur, e.ombres_ouvertes) = if neutre {
+        (1.0, 1.0, 0.0)
     } else {
-        (d.contraste, d.couleur)
+        (d.contraste, d.couleur, d.ombres_ouvertes)
     };
 }
 

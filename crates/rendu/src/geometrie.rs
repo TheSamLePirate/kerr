@@ -116,6 +116,19 @@ pub(crate) struct Reprojection {
     pub reference: (f64, f64),
 }
 
+impl Reprojection {
+    /// Mouvement de l'image depuis une autre vue [points], pour ce qui est à cinq kilomètres ou plus sur la Terre.
+    pub fn bouge(&self, avant: &Self, focale: f64) -> f64 {
+        let tourne = self
+            .lignes
+            .iter()
+            .zip(avant.lignes)
+            .map(|(a, b)| (*a - b).norme())
+            .fold(0.0, f64::max);
+        tourne + (self.o - avant.o).norme() * focale / 8.0e-4
+    }
+}
+
 impl Rayons {
     pub fn reprojection(&self) -> Reprojection {
         // Direction = d0 + x dx + y dy : l'inverse de la matrice de colonnes dx, dy, d0.

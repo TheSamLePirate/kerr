@@ -107,6 +107,10 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-042 · Suites d'images en OpenEXR, pour les outils.** 31 décembre 2026, choix technique. Sans perte, lu par les logiciels d'image courants, une note et une empreinte par fichier. Paquet `exr` 1.74.3, sans code non sûr. Le jeu n'en dépend pas.
 
+**D-043 · La vitesse de la caméra suit la hauteur, et les touches se lisent par leur place.** Demande de Sam, 31 décembre 2026 : « qsdz + fleches + souris + shif (plus vite) ». Déplacement sur ZQSD, E et A pour monter et descendre, regard aux flèches et à la souris, Maj quatre fois plus vite. Conséquence : la date passe sur T et la sauvegarde sur Cmd S. Le reste, réglage de l'allure compris, est mon choix et se change après essai.
+
+**D-044 · Un air clair mais réel, et une image qui s'accommode comme l'œil.** Demande de Sam, 31 décembre 2026 : « Hyper realist lighting, god ray, atmosphere, shadow, AAA+ ». Choix techniques en conséquence : aérosols quinze fois plus épais que dans le modèle de référence, à 0,08 d'épaisseur optique ; exposition locale à 80 % au premier lancement. Les deux changent l'aspect de toute vue près du sol. À confirmer par Sam après essai ; l'exposition locale se règle, la brume est dans la scène.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

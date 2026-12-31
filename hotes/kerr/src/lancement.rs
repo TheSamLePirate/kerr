@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use kerr_jeu::parcours::{self, Parcours};
+use kerr_jeu::vue::Vue;
 use kerr_rendu::cartes::Finesse;
 use kerr_rendu::reglages::Reglages;
 
@@ -19,6 +20,8 @@ pub struct Options {
     /// arrive plus tard qu'avec deux : 37 à 61 ms après le geste contre 20 à 43, mesuré sur M1 Max.
     pub avance: u32,
     pub parcours: Parcours,
+    /// Vue notée à rouvrir, à la place du départ de la scène.
+    pub vue: Option<Vue>,
     pub releve: Option<PathBuf>,
 }
 
@@ -51,10 +54,23 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
         devant: false,
         avance: 2,
         parcours: Parcours::default(),
+        vue: None,
         releve: None,
     };
     for a in args {
         let Some((k, v)) = a.split_once('=') else {
+            if a.ends_with(".txt") {
+                let t = std::fs::read_to_string(a).map_err(|e| format!("{a} : {e}"))?;
+                let v = Vue::lire(&t).map_err(|e| format!("{a} : {e}"))?;
+                o.scene.clone_from(&v.scene);
+                // La même image demande la même fenêtre.
+                o.taille = o.taille.or_else(|| {
+                    let (l, h) = v.note("taille")?.split_once('x')?;
+                    Some((l.parse().ok()?, h.parse().ok()?))
+                });
+                o.vue = Some(v);
+                continue;
+            }
             o.scene = a.clone();
             continue;
         };

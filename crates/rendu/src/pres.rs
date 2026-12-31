@@ -117,6 +117,14 @@ impl Repere {
     }
 }
 
+/// Hauteurs [m] entre lesquelles tiennent les nuages des volumes prêts. `version` change avec le contenu de l'un d'eux.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Etendue {
+    pub bas: f64,
+    pub sommet: f64,
+    pub version: u32,
+}
+
 /// Un volume et son double.
 struct Etage {
     formes: [wgpu::TextureView; 2],
@@ -145,6 +153,8 @@ pub(crate) struct Pres {
     eclairer: wgpu::ComputePipeline,
     /// Moyenne de la matière, où une case reste occupée si l'une des siennes l'est, puis de la lumière.
     reduire: [wgpu::ComputePipeline; 2],
+    /// Volumes achevés depuis le début.
+    version: u32,
 }
 
 /// Une étape à encoder pour un volume.
@@ -397,6 +407,7 @@ impl Pres {
             reduire: [1.0, 0.0]
                 .map(|plein| calcul_regle(p, &r, "reduire", &[Some(&d.reduire)], &[("PLEIN", plein)])),
             d_lire,
+            version: 0,
             etages,
             boites,
             g_lire,
@@ -423,6 +434,18 @@ impl Pres {
         &self.g_lire[choix]
     }
 
+    /// Où sont les nuages des volumes prêts, s'il y en a.
+    pub fn etendue(&self) -> Option<Etendue> {
+        let prets = || self.etages.iter().filter_map(|e| e.suivi.fait);
+        let bas = prets().map(|r| r.bas).reduce(f64::min)?;
+        let sommet = prets().map(|r| r.sommet).fold(bas, f64::max);
+        Some(Etendue {
+            bas,
+            sommet,
+            version: self.version,
+        })
+    }
+
     /// Ce qu'il faut calculer pour cette vue. `coupe` : tout, tout de suite. Sinon un volume à la fois, le fin d'abord.
     pub fn preparer(
         &mut self,
@@ -436,6 +459,7 @@ impl Pres {
         let altitude = vue.map_or(0.0, |(v, rayon, _)| (v.o.norme() - 1.0) * rayon);
         let mut nombres = Vec::with_capacity(20 * ETAGES);
         for (e, suivi) in self.etages.iter_mut().zip(suivis) {
+            self.version += u32::from(e.suivi.fait != suivi.fait);
             e.suivi = suivi;
             nombres.extend(suivi.fait.map_or([0.0; 20], |r| r.nombres(0, r.part(altitude))));
         }
