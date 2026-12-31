@@ -2,6 +2,16 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Cent changements entre deux scènes, séance Windows lancée
+
+**Épreuve d'autonomie réussie sur M1 Max** : `outils/autonomie.sh terre-lune,lune-seule 100 basse`, paquet isolé, code `a3c6364`.
+
+- **Premier essai, 24 changements : échec.** Une texture et une vue de plus, et une mémoire en hausse. L'image dessinée quand la fenêtre est cachée naissait au milieu du compte. La mémoire était comparée depuis le lancement, avant les changements. L'image naît maintenant dès le départ d'un test, et la mémoire se relève pendant les changements seulement.
+- **Objets GPU** : comptes identiques à chaque retour, 39 passages sur `lune-seule`, 41 sur `terre-lune`. Vingt changements coupés pendant un chargement, à six avancements différents. 0 tâche abandonnée, 8 fils rendus.
+- **Mémoire du processus** : pic de 1 947 Mio dans la première moitié, 2 035 dans la seconde, soit 4,5 % pour 5 % admis. Elle oscille entre 895 et 2 035 Mio. Moyennes par tiers : 1 616, 1 420, 1 685. Pente de 3,4 Mio par relevé, que le hasard égale 59 fois sur 100. **Aucune fuite détectée, mais une fuite lente n'est pas exclue** : 43 relevés aussi dispersés ne la verraient pas.
+- **Portée** : 1 961 images ont été dessinées fenêtre cachée. L'épreuve juge la tenue, pas la vitesse.
+- **Windows avec GPU** : séance d'une heure accordée par Sam (D-031), confiée à une session à part. Paquet fabriqué par GitHub. Aucun résultat à cette heure.
+
 ## 2026-12-31 · J03 · Mesure de référence et relecture indépendante
 
 **Mesure, M1 Max, 1 920 × 1 080, écran à 120 Hz, machine calme** (`outils/reference.sh`, deux passages concordants à 2 % près). Avant les corrections de ce lot.

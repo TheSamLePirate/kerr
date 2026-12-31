@@ -67,16 +67,18 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Mêmes images sur Metal et Direct3D 12 | Huit vues de référence, comparées par la CI |
 | Fenêtre, chargement en arrière-plan, reprise après perte du GPU | Fait sur Mac, ouvert sous Windows par la CI seulement |
 | Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
-| Mesure des images et du délai geste-image, parcours rejouables | Fait, relevé calme à prendre |
-| Autonomie : fichiers, requêtes, cent changements de scène, mémoire | Fait sur Mac par `outils/autonomie.sh`. Sous Windows par la CI, sur rendu logiciel |
-| Relevés sur M1 Max, puis revue indépendante | À faire |
+| Mesure des images et du délai geste-image, parcours rejouables | Fait |
+| Autonomie : fichiers, requêtes, cent changements entre deux scènes, coupures, mémoire | Fait sur Mac par `outils/autonomie.sh`, aucune fuite détectée. Sous Windows par la CI, sur rendu logiciel |
+| Relevé de référence sur M1 Max | Fait avant la cadence régulière : 60 images par seconde **non tenues** près de la Terre et de la Lune. À refaire |
+| Revue indépendante | Faite sur `e44676f` : ne pas clore. Dix constats corrigés, contre-revue à faire |
 
 ## Limites connues
 
 - Windows : exécuté sur une machine hébergée, sans écran, avec un rendu logiciel. Aucun GPU ni poste Windows réel n'a été essayé.
 - La relecture part d'une copie de session. L'ajout ou le retrait d'une entité en cours de route n'est pas rejoué : elle le refuse avec un motif.
 - L'exploration exhaustive couvre les suites de cinq gestes parmi neuf, avec une machine d'essai. Elle ne dit rien des suites plus longues.
-- Aucune mesure de performance de référence : les relevés pris jusqu'ici partagent la machine avec d'autres travaux.
+- Vitesse : une seule machine mesurée au calme, le M1 Max, et avant la cadence régulière. Rien sur Mac mini M1.
+- Mémoire pendant les changements de scène : trop dispersée pour exclure une fuite lente.
 - Mémoire au chargement en finesse haute : jusqu'à 2,2 Gio, le temps de comprimer les cartes. La scène posée garde 28 Mio côté processeur et environ 660 Mio côté GPU. macOS conserve en réserve ce qui a été rendu. Le cache de J05 supprimera la compression à l'ouverture.
 - Le corps libre ignore atmosphère, relief et perturbations.
 
