@@ -19,6 +19,7 @@ pub mod moteur;
 pub mod peripherique;
 pub mod photometrie;
 mod pres;
+pub mod programmes;
 mod regard;
 mod regolithe;
 mod tables;

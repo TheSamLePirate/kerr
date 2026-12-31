@@ -22,6 +22,7 @@ use kerr_rendu::cartes::{Finesse, Pret, taches};
 use kerr_rendu::moteur::{Archives, Demande, Effets, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, Peripherique};
 use kerr_rendu::photometrie;
+use kerr_rendu::programmes::a_la_suite;
 use kerr_vue::cliche::Cliche;
 use kerr_vue::point::Point;
 
@@ -74,7 +75,7 @@ fn banc() -> MutexGuard<'static, Banc> {
             .unwrap();
         println!("{}", p.fiche());
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut moteur = Moteur::new(&p, format).unwrap();
+        let mut moteur = Moteur::new(&p, format, &a_la_suite).unwrap();
         moteur.effets = effets_de_mesure();
         let gpu = moteur
             .atelier()
@@ -109,19 +110,21 @@ fn banc() -> MutexGuard<'static, Banc> {
             vignette,
         })
     });
-    // Un essai qui échoue laisse son décor et ses réglages : sans ce retour au départ, tous les suivants échouaient avec lui.
-    BANC.lock().unwrap_or_else(|e| {
+    // Un essai qui échoue laisse son décor : sans ce retour au départ, tous les suivants échouaient avec lui.
+    let mut verrou = BANC.lock().unwrap_or_else(|e| {
         BANC.clear_poison();
         let mut verrou = e.into_inner();
         let b = &mut *verrou;
-        b.moteur.effets = effets_de_mesure();
         b.gpu = b
             .moteur
             .atelier()
             .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &Archives::default())
             .unwrap();
         verrou
-    })
+    });
+    // Et tout essai peut oublier de rendre ses réglages.
+    verrou.moteur.effets = effets_de_mesure();
+    verrou
 }
 
 /// La lumière se mesure sans ce qui n'appartient qu'au goût.

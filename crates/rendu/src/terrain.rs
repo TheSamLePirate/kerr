@@ -17,7 +17,8 @@ use kerr_vue::cliche::CorpsVu;
 use crate::geometrie::Projection;
 use crate::hauteurs::Hauteurs;
 use crate::moteur::{Dessin, Lien, disposition, groupe, image, module, programme};
-use crate::peripherique::Peripherique;
+use crate::peripherique::{ErreurGpu, Peripherique};
+use crate::programmes::{Executer, creer_tous};
 use crate::regard::{Altitudes, Lieu, Regard, SousCamera, direction, sur_l_ellipsoide};
 use crate::tables::octets;
 use crate::tuiles::Fines;
@@ -501,7 +502,12 @@ fn tampon(p: &Peripherique, nombre: usize) -> wgpu::Buffer {
 }
 
 impl Terrain {
-    pub fn new(p: &Peripherique, d_corps: &wgpu::BindGroupLayout, commun: &[&str]) -> Self {
+    pub fn new(
+        p: &Peripherique,
+        d_corps: &wgpu::BindGroupLayout,
+        commun: &[&str],
+        executer: Executer<'_>,
+    ) -> Result<Self, ErreurGpu> {
         let d_vue = disposition(
             p,
             "vue du terrain",
@@ -561,24 +567,28 @@ impl Terrain {
             wgpu::ShaderStages::FRAGMENT,
             &[Lien::Stockage, Lien::Image, Lien::Image],
         );
-        let cuire = |points, lit, format, cibles, masque| {
-            programme(
-                p,
-                &Dessin {
-                    module: &m_horizon,
-                    sommets: "couvrir_tuile",
-                    points,
-                    dispositions: &[lit, d_corps],
-                    format,
-                    melange: None,
-                    bande: false,
-                    cibles,
-                    masque,
-                    constantes: &[],
-                },
-            )
+        let cuire = |points, lit, format, cibles, masque| Dessin {
+            module: &m_horizon,
+            sommets: "couvrir_tuile",
+            points,
+            dispositions: vec![lit, d_corps],
+            format,
+            melange: None,
+            bande: false,
+            cibles,
+            masque,
+            constantes: &[],
         };
         let (tout, rouge) = (wgpu::ColorWrites::ALL, wgpu::ColorWrites::RED);
+        let demandes = [
+            cuire("chercher_loin", &d_cuissons, LOIN, 1, tout),
+            cuire("chercher_loin_tout", &d_cuissons, LOIN, 3, tout),
+            cuire("cuire_ciel", &d_ciel, LOIN, 1, rouge),
+            cuire("cuire", &d_fin, crate::tuiles::HORIZON, 1, rouge),
+            cuire("cuire_tout", &d_fin, crate::tuiles::HORIZON, 1, tout),
+        ];
+        let faits = creer_tous(p, executer, &demandes, |d| programme(p, d))?;
+        let fait = |i: usize| faits[i].clone();
         let cuissons = p.tampon(&[0; 32 * CUISSONS_MAX], wgpu::BufferUsages::STORAGE);
         let etape = |cote| {
             p.device
@@ -624,7 +634,7 @@ impl Terrain {
         let vue = p.tampon(&[0; 64], wgpu::BufferUsages::UNIFORM);
         let liste = tampon(p, 512);
         let hauteurs = Hauteurs::new(p, d_corps, &[&commun, REGOLITHE]);
-        Self {
+        Ok(Self {
             groupe: groupe(
                 p,
                 &d_vue,
@@ -662,12 +672,12 @@ impl Terrain {
             ciel,
             loin,
             cuissons,
-            chercher: cuire("chercher_loin", &d_cuissons, LOIN, 1, tout),
-            chercher_tout: cuire("chercher_loin_tout", &d_cuissons, LOIN, 3, tout),
-            cuire_ciel: cuire("cuire_ciel", &d_ciel, LOIN, 1, rouge),
-            cuire: cuire("cuire", &d_fin, crate::tuiles::HORIZON, 1, rouge),
-            cuire_tout: cuire("cuire_tout", &d_fin, crate::tuiles::HORIZON, 1, tout),
-        }
+            chercher: fait(0),
+            chercher_tout: fait(1),
+            cuire_ciel: fait(2),
+            cuire: fait(3),
+            cuire_tout: fait(4),
+        })
     }
 
     /// Refait l'horizon de ces tuiles, à tous leurs niveaux de réduction.

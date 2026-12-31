@@ -182,7 +182,7 @@ fn executer(args: &[String]) -> Resultat<()> {
     let gpu = Peripherique::ouvrir(adaptateur).map_err(|e| e.to_string())?;
     println!("{}", gpu.fiche());
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let mut moteur = Moteur::new(&gpu, format).map_err(|e| e.to_string())?;
+    let mut moteur = Moteur::new(&gpu, format, &kerr_hote::equipe::ensemble).map_err(|e| e.to_string())?;
     moteur.effets = effets;
     let (tables, fautes) = kerr_hote::contenus::tables(&racine, &scene);
     for f in fautes {

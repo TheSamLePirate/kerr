@@ -27,6 +27,7 @@ use crate::lueur::Lueur;
 use crate::peripherique::{ErreurGpu, Peripherique};
 use crate::photometrie::{self, ALBEDO_TERRE};
 use crate::pres::Pres;
+use crate::programmes::{Executer, creer_tous};
 use crate::regard::{Altitudes, Lieu, SousCamera};
 use crate::regolithe::Regolithe;
 use crate::tables::{AIR, Tables, lisse, octets};
@@ -244,7 +245,7 @@ pub(crate) struct Dessin<'a> {
     pub module: &'a wgpu::ShaderModule,
     pub sommets: &'a str,
     pub points: &'a str,
-    pub dispositions: &'a [&'a wgpu::BindGroupLayout],
+    pub dispositions: Vec<&'a wgpu::BindGroupLayout>,
     pub format: wgpu::TextureFormat,
     pub melange: Option<wgpu::BlendState>,
     pub bande: bool,
@@ -950,11 +951,20 @@ const AUTOUR: f64 = 0.01;
 const MAILLE_ICI: u64 = RELATIF_CORPS as u64 - 4;
 
 impl Moteur {
-    pub fn new(p: &Peripherique, format: wgpu::TextureFormat) -> Result<Self, ErreurGpu> {
-        p.surveiller(|| Self::creer(p, format))
+    /// `executer` mène la création des programmes : longue la toute première fois, instantanée ensuite.
+    pub fn new(
+        p: &Peripherique,
+        format: wgpu::TextureFormat,
+        executer: Executer<'_>,
+    ) -> Result<Self, ErreurGpu> {
+        p.surveiller(|| Self::creer(p, format, executer))?
     }
 
-    fn creer(p: &Peripherique, format: wgpu::TextureFormat) -> Self {
+    fn creer(
+        p: &Peripherique,
+        format: wgpu::TextureFormat,
+        executer: Executer<'_>,
+    ) -> Result<Self, ErreurGpu> {
         use Lien::{Cube, Filtre, Image, Pile, Prises, Stockage, Uniforme, Volume};
         use wgpu::BlendFactor as F;
         let constantes = include_str!("shaders/constantes.wgsl");
@@ -974,7 +984,12 @@ impl Moteur {
             ],
         );
         let d_terrain = terrain::disposition_corps(p);
-        let terrain = Terrain::new(p, &d_terrain, &[constantes, corps, cartes, tuiles, relief]);
+        let terrain = Terrain::new(
+            p,
+            &d_terrain,
+            &[constantes, corps, cartes, tuiles, relief],
+            executer,
+        )?;
         let d_etoile = disposition(p, "étoile", points, &[Uniforme]);
         let d_roche = disposition(
             p,
@@ -1083,7 +1098,7 @@ impl Moteur {
                 include_str!("shaders/agrandir.wgsl"),
             ],
         );
-        let d_agrandir = disposition(p, "agrandir", points, &[Image, Uniforme]);
+        let d_agrandir = disposition(p, "agrandir", points, &[Image, Uniforme, Filtre]);
 
         // Le canal alpha garde la part de ciel encore visible.
         let couvrir = melange((F::One, F::OneMinusSrcAlpha), (F::Zero, F::OneMinusSrcAlpha));
@@ -1091,35 +1106,34 @@ impl Moteur {
         let ajouter = melange((F::One, F::One), (F::Zero, F::One));
         let derriere = melange((F::DstAlpha, F::One), (F::Zero, F::One));
         let agrandir = melange((F::Constant, F::OneMinusConstant), (F::Zero, F::One));
-        let dessin =
-            |module, sommets, points, dispositions: &[&wgpu::BindGroupLayout], melange, format, bande| {
-                programme(
-                    p,
-                    &Dessin {
-                        module,
-                        sommets,
-                        points,
-                        dispositions,
-                        format,
-                        melange,
-                        bande,
-                        cibles: 1,
-                        masque: wgpu::ColorWrites::ALL,
-                        constantes: &[],
-                    },
-                )
-            };
-        let corps = |module, points, d, m| {
-            dessin(
-                module,
-                "plein_ecran",
-                points,
-                &[&d_image, d],
-                Some(m),
-                LUMIERE,
-                false,
-            )
+        // Ce que chaque programme demande, puis tous à la fois.
+        let mut demandes: Vec<Dessin<'_>> = Vec::new();
+        let mut prevoir = |d| {
+            demandes.push(d);
+            demandes.len() - 1
         };
+        fn dessin<'a>(
+            module: &'a wgpu::ShaderModule,
+            (sommets, points): (&'a str, &'a str),
+            dispositions: &[&'a wgpu::BindGroupLayout],
+            melange: Option<wgpu::BlendState>,
+            format: wgpu::TextureFormat,
+        ) -> Dessin<'a> {
+            Dessin {
+                module,
+                sommets,
+                points,
+                dispositions: dispositions.to_vec(),
+                format,
+                melange,
+                bande: false,
+                cibles: 1,
+                masque: wgpu::ColorWrites::ALL,
+                constantes: &[],
+            }
+        }
+        let corps =
+            |module, points, d, m| dessin(module, ("plein_ecran", points), &[&d_image, d], Some(m), LUMIERE);
         let calcul = |entree: &str| {
             p.device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -1138,96 +1152,120 @@ impl Moteur {
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         );
         let bruit = crate::bruit::niveaux();
-        let terre = |sommets, constantes| {
-            programme(
-                p,
-                &Dessin {
-                    module: &m_terre,
-                    sommets,
-                    points: "ajouter",
-                    dispositions: &[&d_image, &d_terre, &d_volume, &pres.d_lire],
-                    format: LUMIERE,
-                    melange: Some(ajouter),
-                    bande: false,
-                    cibles: 1,
-                    masque: wgpu::ColorWrites::ALL,
-                    constantes,
-                },
-            )
-        };
         let lissage = Lissage::new(p);
-        Self {
-            etoile: corps(&m_etoile, "dessiner", &d_etoile, couvrir),
-            roche: corps(&m_roche, "dessiner", &d_roche, couvrir),
-            roche_lisser: dessin(
-                &m_roche,
-                "plein_ecran",
-                "lisser",
-                &[&d_image, &d_roche, &lissage.d],
-                None,
-                LUMIERE,
-                false,
-            ),
-            roche_poser: dessin(
-                &m_roche,
-                "plein_ecran",
-                "poser_lisse",
-                &[&d_image, &d_roche, &lissage.d],
-                Some(couvrir),
-                LUMIERE,
-                false,
-            ),
-            lissage,
-            terre_eteindre: dessin(
-                &m_terre,
-                "plein_ecran",
-                "eteindre",
-                &[&d_image, &d_terre, &d_volume, &pres.d_lire],
-                Some(eteindre),
-                LUMIERE,
-                false,
-            ),
-            terre_ajouter: Allure::CONSTANTES.map(|c| terre("plein_ecran", c)),
-            terre_couverte: Allure::COUVERTES.map(|c| terre("plein_ecran", c)),
-            tri: Tri::new(p),
-            terre_seconde: [
-                terre("couvrir_les_cretes", &[("SECONDE", 1.0)]),
-                terre(
-                    "couvrir_les_cretes",
-                    &[
-                        ("SECONDE", 1.0),
-                        ("TRAJETS", 0.0),
-                        ("ECLIPSES", 0.0),
-                        ("SANS_TUILE", 0.0),
-                    ],
-                ),
+        let l_terre = [&d_image, &d_terre, &d_volume, &pres.d_lire];
+        let terre = |sommets, constantes| Dessin {
+            constantes,
+            ..dessin(&m_terre, (sommets, "ajouter"), &l_terre, Some(ajouter), LUMIERE)
+        };
+        let etoile = prevoir(corps(&m_etoile, "dessiner", &d_etoile, couvrir));
+        let roche = prevoir(corps(&m_roche, "dessiner", &d_roche, couvrir));
+        let l_roche = [&d_image, &d_roche, &lissage.d];
+        let roche_lisser = prevoir(dessin(
+            &m_roche,
+            ("plein_ecran", "lisser"),
+            &l_roche,
+            None,
+            LUMIERE,
+        ));
+        let roche_poser = prevoir(dessin(
+            &m_roche,
+            ("plein_ecran", "poser_lisse"),
+            &l_roche,
+            Some(couvrir),
+            LUMIERE,
+        ));
+        let terre_eteindre = prevoir(dessin(
+            &m_terre,
+            ("plein_ecran", "eteindre"),
+            &l_terre,
+            Some(eteindre),
+            LUMIERE,
+        ));
+        let terre_ajouter = Allure::CONSTANTES.map(|c| prevoir(terre("plein_ecran", c)));
+        let terre_couverte = Allure::COUVERTES.map(|c| prevoir(terre("plein_ecran", c)));
+        let terre_seconde = [
+            &[("SECONDE", 1.0)][..],
+            &[
+                ("SECONDE", 1.0),
+                ("TRAJETS", 0.0),
+                ("ECLIPSES", 0.0),
+                ("SANS_TUILE", 0.0),
             ],
-            nuager: Allure::CONSTANTES.map(|constantes| {
-                programme(
-                    p,
-                    &Dessin {
-                        module: &m_terre,
-                        sommets: "plein_ecran",
-                        points: "nuager",
-                        dispositions: &[&d_image, &d_terre, &lueur.d_lire, &pres.d_lire],
-                        format: LUMIERE,
-                        melange: None,
-                        bande: false,
-                        cibles: 3,
-                        masque: wgpu::ColorWrites::ALL,
-                        constantes,
-                    },
-                )
-            }),
-            cumuler: dessin(
-                &m_cumul,
-                "plein_ecran",
-                "cumuler",
-                &[&d_image, &d_terre, &d_cumul],
-                None,
+        ]
+        .map(|c| prevoir(terre("couvrir_les_cretes", c)));
+        let l_nuages = [&d_image, &d_terre, &lueur.d_lire, &pres.d_lire];
+        let nuager = Allure::CONSTANTES.map(|constantes| {
+            prevoir(Dessin {
+                cibles: 3,
+                constantes,
+                ..dessin(&m_terre, ("plein_ecran", "nuager"), &l_nuages, None, LUMIERE)
+            })
+        });
+        let l_cumul = [&d_image, &d_terre, &d_cumul];
+        let cumuler = prevoir(dessin(
+            &m_cumul,
+            ("plein_ecran", "cumuler"),
+            &l_cumul,
+            None,
+            LUMIERE,
+        ));
+        let voie = prevoir(corps(&m_ciel, "voie_lactee", &d_ciel, derriere));
+        let etoiles = prevoir(Dessin {
+            bande: true,
+            ..dessin(
+                &m_ciel,
+                ("poser", "briller"),
+                &[&d_image, &d_ciel],
+                Some(derriere),
                 LUMIERE,
-                false,
-            ),
+            )
+        });
+        let halo_reduire = prevoir(dessin(&m_halo, ("ecran", "reduire"), &[&d_halo], None, LUMIERE));
+        let halo_agrandir = prevoir(dessin(
+            &m_halo,
+            ("ecran", "agrandir"),
+            &[&d_halo],
+            Some(agrandir),
+            LUMIERE,
+        ));
+        let sortie = prevoir(dessin(
+            &m_sortie,
+            ("ecran", "afficher"),
+            &[&d_sortie],
+            None,
+            format,
+        ));
+        let developper = prevoir(dessin(
+            &m_sortie,
+            ("ecran", "ranger"),
+            &[&d_sortie],
+            None,
+            DEVELOPPEE,
+        ));
+        let grandir = prevoir(dessin(
+            &m_agrandir,
+            ("ecran", "agrandir"),
+            &[&d_agrandir],
+            None,
+            format,
+        ));
+        let faits = creer_tous(p, executer, &demandes, |d| programme(p, d))?;
+        drop(demandes);
+        let fait = |i: usize| faits[i].clone();
+        Ok(Self {
+            etoile: fait(etoile),
+            roche: fait(roche),
+            roche_lisser: fait(roche_lisser),
+            roche_poser: fait(roche_poser),
+            lissage,
+            terre_eteindre: fait(terre_eteindre),
+            terre_ajouter: terre_ajouter.map(fait),
+            terre_couverte: terre_couverte.map(fait),
+            tri: Tri::new(p),
+            terre_seconde: terre_seconde.map(fait),
+            nuager: nuager.map(fait),
+            cumuler: fait(cumuler),
             d_cumul,
             reprise: vide(80, wgpu::BufferUsages::UNIFORM),
             precedente: None,
@@ -1237,46 +1275,14 @@ impl Moteur {
             lueur,
             pres,
             aerien,
-            voie: corps(&m_ciel, "voie_lactee", &d_ciel, derriere),
-            etoiles: dessin(
-                &m_ciel,
-                "poser",
-                "briller",
-                &[&d_image, &d_ciel],
-                Some(derriere),
-                LUMIERE,
-                true,
-            ),
+            voie: fait(voie),
+            etoiles: fait(etoiles),
             effets: Effets::default(),
-            halo_reduire: dessin(&m_halo, "ecran", "reduire", &[&d_halo], None, LUMIERE, false),
-            halo_agrandir: dessin(
-                &m_halo,
-                "ecran",
-                "agrandir",
-                &[&d_halo],
-                Some(agrandir),
-                LUMIERE,
-                false,
-            ),
-            sortie: dessin(&m_sortie, "ecran", "afficher", &[&d_sortie], None, format, false),
-            developper: dessin(
-                &m_sortie,
-                "ecran",
-                "ranger",
-                &[&d_sortie],
-                None,
-                DEVELOPPEE,
-                false,
-            ),
-            agrandir: dessin(
-                &m_agrandir,
-                "ecran",
-                "agrandir",
-                &[&d_agrandir],
-                None,
-                format,
-                false,
-            ),
+            halo_reduire: fait(halo_reduire),
+            halo_agrandir: fait(halo_agrandir),
+            sortie: fait(sortie),
+            developper: fait(developper),
+            agrandir: fait(grandir),
             d_agrandir,
             r_agrandir: vide(16, wgpu::BufferUsages::UNIFORM),
             compter: calcul("compter"),
@@ -1344,7 +1350,7 @@ impl Moteur {
             d_sortie,
             cible: None,
             chrono: Chrono::new(p),
-        }
+        })
     }
 
     pub fn atelier(&self) -> &Arc<Atelier> {
@@ -1390,7 +1396,11 @@ impl Moteur {
             let g = groupe(
                 p,
                 &self.d_agrandir,
-                &[image(&v), self.r_agrandir.as_entire_binding()],
+                &[
+                    image(&v),
+                    self.r_agrandir.as_entire_binding(),
+                    wgpu::BindingResource::Sampler(&self.atelier.lisse),
+                ],
             );
             (v, g)
         });

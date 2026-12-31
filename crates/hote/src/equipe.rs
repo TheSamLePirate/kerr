@@ -5,7 +5,7 @@
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -29,6 +29,23 @@ impl Jeton {
 }
 
 type Tache<R> = Box<dyn FnOnce(&Jeton) -> R + Send>;
+
+/// Exécute ces travaux sur autant de fils que la machine a de cœurs, et attend le dernier. Une panique de l'un passe à l'appelant.
+pub fn ensemble(travaux: &[&(dyn Fn() + Sync)]) {
+    let fils = std::thread::available_parallelism().map_or(1, usize::from);
+    let suivant = AtomicUsize::new(0);
+    let servir = || {
+        while let Some(t) = travaux.get(suivant.fetch_add(1, Ordering::Relaxed)) {
+            t();
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 1..fils.min(travaux.len()) {
+            s.spawn(servir);
+        }
+        servir();
+    });
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resultat<R> {

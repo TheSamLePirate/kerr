@@ -308,7 +308,8 @@ impl Application {
             t.height
         );
         let p = Arc::new(p);
-        let mut moteur = Moteur::new(&p, surface.format()).map_err(|e| e.to_string())?;
+        let mut moteur =
+            Moteur::new(&p, surface.format(), &kerr_hote::equipe::ensemble).map_err(|e| e.to_string())?;
         moteur.effets = self.reglages.effets;
         let police = |n: &str| {
             let f = self.options.contenu.join("polices").join(n);

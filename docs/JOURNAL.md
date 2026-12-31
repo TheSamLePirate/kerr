@@ -2,6 +2,16 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Premier lancement quatre fois plus court
+
+- **Constat de la session Terre.** La toute première fois, macOS traduit chaque programme graphique, l'un après l'autre : 11 à 15 s de fenêtre vide. Ensuite il les garde.
+- **Tous à la fois** (`programmes.rs`). Le moteur prépare la liste, l'hôte la mène sur ses cœurs (`equipe::ensemble`). Le moteur ne crée toujours aucun fil ; les essais font les mêmes travaux à la suite. Chaque travail surveille ses propres erreurs, wgpu les rendant au fil qui les fait.
+- **Mesures, M1 Max, deux fois chacune**, une constante changée à chaque fois pour que macOS ne reconnaisse rien. À la suite : 17,6 et 15,1 s. Ensemble : 3,8 et 3,8 s. Lancements suivants : 0,30 → 0,24 s.
+- **L'agrandissement, cinq fois moins cher.** Mesuré dans l'application, il prenait 4,2 ms à lui seul. Ses douze lectures passaient par des tableaux parcourus en boucle : elles se font maintenant quatre à la fois, et une zone unie s'arrête aux quatre voisins. 0,75 ms, même image à un dix-millième près.
+- **Image entière en 3 024 × 1 890, M1 Max, au plus court**, à 100, 75, 66 et 50 % (remplace les chiffres de l'entrée suivante). Chamonix, à hauteur d'homme : 29,3 ms, 18,9, 14,8, 10,6. Tycho debout : 15,1, 9,4, 7,6, 5,3.
+- **La descente dans l'application, à cette taille**, images par seconde de l'orbite au sol et retour, tête réunie avec la session Terre. À 100 % : Lune 64, 56, 40, 43, 48 ; Chamonix 36, 45, 45, 31, 35. À 66 % : Lune 119, 120, 94, 102, 112 ; Chamonix 64, 62, 91, 48, 66.
+- **Limites.** Direct3D 12 et Mac mini à mesurer. Le calcul du volume d'air reste à part, 0,4 s.
+
 ## 2026-12-31 · J03 · Crêtes sans marches, définition au choix
 
 - **Marches d'escalier sur les crêtes.** Le maillage donne quatre prises par point, mais deux endroits n'en gardaient qu'une. Sur la Lune, un point à cheval sur une crête et le sol derrière prenait la seule couleur du plus proche. Sur Terre, il collait à tout le point les nuages d'un seul côté : une montagne sombre se découpait sur le ciel, avec des points bleus. Chaque côté prend maintenant ce qui lui revient, lu chez le voisin qui le montre (principe de SRAA, NVIDIA 2011). Rien n'est redessiné.
