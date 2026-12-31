@@ -104,11 +104,17 @@ def source(couche, z, x, y):
         return None
     c = np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
     if couche == IGN and (im.min(-1) > 250).any():
-        c[sans_photo(im.min(-1) > 250, z, x, y)] = np.nan
+        sans = sans_photo(im.min(-1) > 250, z, x, y)
         # Et un aplat de blanc pur, même loin de tout vide : une photo de neige y a perdu tout son détail. La photo large, dessous, en reste là.
         pur = im.min(-1) > 254
-        if z >= SOURCE_FINE and (coeur := moyenne(pur.astype(np.float32), 8) > .999).any():
-            c[etendre(etendre(coeur, 24) & pur, 4)] = np.nan
+        coeur = moyenne(pur.astype(np.float32), 8) > .999
+        if z >= SOURCE_FINE and coeur.any():
+            sans |= etendre(etendre(coeur, 24) & pur, 4)
+        if sans.any():
+            # La compression salit le bord du blanc sur une dizaine de points.
+            for _ in range(12):
+                sans |= etendre(sans) & (im.min(-1) > 225)
+            c[etendre(sans, 2)] = np.nan
     return c
 
 
