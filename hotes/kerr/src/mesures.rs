@@ -131,6 +131,11 @@ impl Mesures {
         );
         let _ = writeln!(t, "processeur, médiane : {:.2} ms", ms(r.processeur));
         if let Some(g) = r.gpu {
+            let _ = writeln!(
+                t,
+                "GPU, somme des médianes : {:.2} ms",
+                g.iter().sum::<Duration>().as_secs_f64() * 1000.0
+            );
             for (n, d) in ETAPES.iter().zip(g) {
                 let _ = writeln!(t, "GPU {n}, médiane : {:.2} ms", d.as_secs_f64() * 1000.0);
             }

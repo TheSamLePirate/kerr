@@ -28,7 +28,7 @@ use winit::window::{Fullscreen, Window, WindowId};
 
 use crate::chargement::{Avancement, Chargeur};
 use crate::endurance::Endurance;
-use crate::interface::{self, Contexte};
+use crate::interface::{self, Bandeau, Contexte, chrono};
 use crate::lancement::Options;
 use crate::mesures::{Image, Mesures};
 use crate::parcours::Etape;
@@ -48,6 +48,35 @@ struct Gpu {
     moteur: Moteur,
     plume: Plume,
     scene: Option<SceneGpu>,
+    /// Image dessinée sans être montrée, quand un parcours tourne derrière une autre fenêtre.
+    coulisses: Option<wgpu::Texture>,
+}
+
+impl Gpu {
+    fn en_coulisses(&mut self) -> wgpu::TextureView {
+        let (width, height) = self.surface.taille();
+        let t = match self.coulisses.take() {
+            Some(t) if (t.width(), t.height()) == (width, height) => t,
+            _ => self.p.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("coulisses"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.surface.format(),
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }),
+        };
+        let vue = t.create_view(&wgpu::TextureViewDescriptor::default());
+        self.coulisses = Some(t);
+        vue
+    }
 }
 
 struct Pointeur {
@@ -65,6 +94,10 @@ struct Application {
     gpu: Option<Gpu>,
     mesures: Option<Mesures>,
     cliche: Option<Cliche>,
+    /// Derrière une autre fenêtre : le système ne demande plus d'image.
+    cachee: bool,
+    /// Images dessinées sans être montrées. Elles n'entrent dans aucune mesure.
+    non_montrees: u64,
     /// Prochaine image sans rapport avec la précédente.
     coupe: bool,
     image: u64,
@@ -78,6 +111,8 @@ struct Application {
     depart: Option<Instant<Monotone>>,
     etape: usize,
     endurance: Option<Endurance>,
+    /// Ce que le test fait, et ce qu'on doit voir.
+    explication: (String, String),
     /// Fichier à écrire, avec ou sans les textes.
     photo: Option<(String, bool)>,
     erreur: Option<String>,
@@ -98,6 +133,8 @@ pub fn executer(options: Options) -> Result<(), String> {
         gpu: None,
         mesures: None,
         cliche: None,
+        cachee: false,
+        non_montrees: 0,
         coupe: true,
         image: 0,
         avant: zero,
@@ -113,6 +150,7 @@ pub fn executer(options: Options) -> Result<(), String> {
         depart: None,
         etape: 0,
         endurance: None,
+        explication: (String::new(), String::new()),
         photo: None,
         erreur: None,
         options,
@@ -198,6 +236,7 @@ impl Application {
             moteur,
             plume,
             scene: None,
+            coulisses: None,
         });
         self.charger();
         Ok(())
@@ -395,6 +434,7 @@ impl Application {
                 "o" => self.rouvrir(),
                 "g" => self.scene_suivante(),
                 "n" => self.commander(Commande::Depart),
+                "b" => self.signaler(),
                 "p" => self.photo = Some((self.nom_de_photo(), false)),
                 "i" => self.contexte.masquee = !self.contexte.masquee,
                 "m" => self.basculer_mesures(),
@@ -530,7 +570,7 @@ impl Application {
         }
         let Some(depart) = self.depart else { return };
         let ecoule = (self.horloge.maintenant() - depart).en_secondes();
-        while let Some((t, etape)) = self.options.parcours.get(self.etape).cloned() {
+        while let Some((t, etape)) = self.options.parcours.etapes.get(self.etape).cloned() {
             // Une étape attend la scène demandée par la précédente.
             if t > ecoule || self.contexte.chargement.is_some() {
                 return;
@@ -549,6 +589,10 @@ impl Application {
                 Etape::Endurance(n) => {
                     self.endurance = Some(Endurance::new(self.scenes(), n));
                     return;
+                }
+                Etape::Expliquer { fait, voir } => {
+                    println!("{} étape : {fait}", chrono(ecoule));
+                    self.explication = (fait, voir);
                 }
                 Etape::Note(n) => println!("{n}"),
                 Etape::Bilan(n) => {
@@ -570,6 +614,56 @@ impl Application {
         }
     }
 
+    /// Temps écoulé du test [s] : celui que montre le bandeau.
+    fn instant_du_test(&self) -> f64 {
+        self.depart
+            .map_or(0.0, |d| (self.horloge.maintenant() - d).en_secondes())
+    }
+
+    fn bandeau(&self) -> Option<Bandeau> {
+        let p = &self.options.parcours;
+        if p.est_vide() {
+            return None;
+        }
+        // Avant la première image, la première explication est déjà là.
+        let (fait, voir) = match (&self.explication, p.etapes.first()) {
+            ((f, _), Some((_, Etape::Expliquer { fait, voir }))) if f.is_empty() => {
+                (fait.clone(), voir.clone())
+            }
+            (e, _) => (*e).clone(),
+        };
+        let (rang, total) = p.avancee(self.etape);
+        Some(Bandeau {
+            titre: p.titre.clone(),
+            rang: (rang.max(1), total),
+            fait,
+            voir,
+            ecoule: self.instant_du_test(),
+            duree: p.duree,
+            detail: self.endurance.as_ref().map(|e| {
+                let (n, sur) = e.avancee();
+                format!("changement {n} sur {sur}")
+            }),
+        })
+    }
+
+    /// La personne qui regarde a vu quelque chose d'anormal : l'instant, l'étape et l'écran sont gardés.
+    fn signaler(&mut self) {
+        let Some(b) = self.bandeau() else {
+            self.dire("Rien à signaler hors d'un test : P enregistre l'image");
+            return;
+        };
+        let t = chrono(b.ecoule);
+        println!("SIGNALÉ à {t}, étape {} : {}", b.rang.0, b.fait);
+        let f = self
+            .options
+            .sauvegardes
+            .join(format!("signalement-{}.png", t.replace([':', ','], "-")));
+        let _ = std::fs::create_dir_all(&self.options.sauvegardes);
+        self.photo = Some((f.display().to_string(), true));
+        self.dire(format!("Problème noté à {t}"));
+    }
+
     fn endurer(&mut self) {
         let (Some(e), Some(g)) = (&mut self.endurance, &self.gpu) else {
             return;
@@ -581,7 +675,7 @@ impl Application {
                 let (texte, sain) = e.bilan();
                 print!("{texte}");
                 if !sain {
-                    self.erreur = Some("des objets graphiques survivent à leur scène".into());
+                    self.erreur = Some("endurance non conforme, voir le détail".into());
                 }
                 self.endurance = None;
             }
@@ -593,6 +687,13 @@ impl Application {
     }
 
     // --- Images
+
+    fn tour(&mut self, boucle: &ActiveEventLoop) {
+        self.suivre_parcours(boucle);
+        if let Err(e) = self.image() {
+            self.soigner(boucle, e);
+        }
+    }
 
     fn image(&mut self) -> Result<(), ErreurGpu> {
         self.patienter();
@@ -616,6 +717,7 @@ impl Application {
             self.contexte.message = None;
         }
         self.contexte.rappel = debut < self.rappel_jusqu_a;
+        self.contexte.test = self.bandeau();
         self.contexte.mesures = self.mesures.as_ref().map(Mesures::lignes);
         let Some(g) = &mut self.gpu else { return Ok(()) };
         self.image += 1;
@@ -623,20 +725,28 @@ impl Application {
             m.engager(self.image, debut);
         }
         let attente = self.horloge.maintenant();
-        let prise = match g.surface.prendre(&g.p)? {
-            Prise::Refaire => g.surface.prendre(&g.p)?,
-            p => p,
+        let montree = if self.cachee {
+            None
+        } else {
+            let prise = match g.surface.prendre(&g.p)? {
+                Prise::Refaire => g.surface.prendre(&g.p)?,
+                p => p,
+            };
+            let Prise::Image(i) = prise else {
+                std::thread::sleep(Duration::from_millis(50));
+                return Ok(());
+            };
+            Some(i)
         };
-        let Prise::Image(i) = prise else {
-            // Fenêtre cachée : ni image ni boucle à vide.
-            std::thread::sleep(Duration::from_millis(50));
-            return Ok(());
+        let vue = match &montree {
+            Some(i) => i.vue.clone(),
+            None => g.en_coulisses(),
         };
         let pris = self.horloge.maintenant();
         let taille = g.surface.taille();
         let e = g.fenetre.scale_factor() as f32;
         let mut page = Page::default();
-        if self.contexte.chargement.is_none() || !self.contexte.masquee {
+        if self.contexte.chargement.is_none() || !self.contexte.masquee || self.contexte.test.is_some() {
             let t = self.partie.tableau(&cliche);
             let noms: Vec<String> = self
                 .partie
@@ -657,7 +767,7 @@ impl Application {
         }
         let demande = Demande {
             cliche: &cliche,
-            vers: &i.vue,
+            vers: &vue,
             taille,
             dt: Duration::from_secs_f64(dt.en_secondes().max(0.0)),
             coupe: self.coupe,
@@ -678,7 +788,7 @@ impl Application {
                 g.moteur.dessiner(&g.p, s, &demande)?;
                 self.coupe = false;
             }
-            None => g.moteur.vider(&g.p, &i.vue)?,
+            None => g.moteur.vider(&g.p, &vue)?,
         }
         if let (Some((f, textes)), Some(s)) = (self.photo.take(), &mut g.scene) {
             let textes = textes.then_some((&mut g.plume, &page));
@@ -689,13 +799,17 @@ impl Application {
             ));
             self.message_jusqu_a = debut + Duree::secondes(4);
         }
-        g.plume.poser(&g.p, &page, &i.vue, taille)?;
+        g.plume.poser(&g.p, &page, &vue, taille)?;
         let index = g.p.queue.submit([]);
-        g.fenetre.pre_present_notify();
-        i.presenter(&g.p);
+        if let Some(i) = montree {
+            g.fenetre.pre_present_notify();
+            i.presenter(&g.p);
+        } else {
+            self.non_montrees += 1;
+        }
         let _ = g.p.device.poll(wgpu::PollType::Poll);
         let fin = self.horloge.maintenant();
-        if let (Some(m), None) = (&mut self.mesures, self.contexte.chargement) {
+        if let (Some(m), None, false) = (&mut self.mesures, self.contexte.chargement, self.cachee) {
             m.presentee(
                 self.image,
                 index,
@@ -743,6 +857,12 @@ impl Application {
     }
 
     fn fermer(&mut self) {
+        if self.non_montrees > 0 {
+            println!(
+                "{} images dessinées fenêtre cachée, hors mesures",
+                self.non_montrees
+            );
+        }
         if let Some(m) = self.mesures.take() {
             print!("{}", m.rapport());
             if let Some(f) = &self.options.releve
@@ -880,11 +1000,9 @@ impl ApplicationHandler for Application {
                     ..Geste::default()
                 }));
             }
-            WindowEvent::RedrawRequested => {
-                self.suivre_parcours(boucle);
-                if let Err(e) = self.image() {
-                    self.soigner(boucle, e);
-                }
+            WindowEvent::Occluded(cachee) => self.cachee = cachee,
+            WindowEvent::RedrawRequested if !self.cachee => {
+                self.tour(boucle);
                 if let Some(g) = &self.gpu {
                     g.fenetre.request_redraw();
                 }
@@ -893,9 +1011,18 @@ impl ApplicationHandler for Application {
         }
     }
 
-    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
-        if let Some(g) = &self.gpu {
-            g.fenetre.request_redraw();
+    fn about_to_wait(&mut self, boucle: &ActiveEventLoop) {
+        if !self.cachee {
+            boucle.set_control_flow(ControlFlow::Poll);
+            if let Some(g) = &self.gpu {
+                g.fenetre.request_redraw();
+            }
+        } else if self.options.parcours.est_vide() {
+            // Rien à montrer : la scène finit d'arriver, le reste dort.
+            self.recevoir_chargement();
+            boucle.set_control_flow(ControlFlow::wait_duration(Duration::from_millis(100)));
+        } else {
+            self.tour(boucle);
         }
     }
 }

@@ -98,6 +98,42 @@ fn hauteur(n: vec3f, niveau: f32) -> f32 {
     return textureSampleLevel(relief, carte, place_equirect(n), niveau).r;
 }
 
+// Lecture d'une carte en cube sous une empreinte allongée : plusieurs prises rondes le long du grand axe.
+// Le filtrage anisotrope d'un cube laisse trop de liberté aux machines : Metal et Direct3D ne rendaient pas la même Terre.
+struct Prises {
+    // Grand axe de l'empreinte, d'un bout à l'autre, en direction.
+    axe: vec3f,
+    nombre: i32,
+    // Largeur d'une prise, en part de face.
+    largeur: f32,
+};
+fn prises(n: vec3f, e: Empreinte) -> Prises {
+    let f = face_de(n);
+    let ma = dot(n, f.m);
+    let place = vec2f(dot(n, f.s), dot(n, f.t)) / ma;
+    let x = (vec2f(dot(e.x, f.s), dot(e.x, f.t)) - place * dot(e.x, f.m)) * (0.5 / ma);
+    let y = (vec2f(dot(e.y, f.s), dot(e.y, f.t)) - place * dot(e.y, f.m)) * (0.5 / ma);
+    // Axes de l'ellipse : valeurs propres de JᵀJ.
+    let a = dot(x, x);
+    let b = dot(x, y);
+    let c = dot(y, y);
+    let ecart = length(vec2f(0.5 * (a - c), b));
+    let long = sqrt(0.5 * (a + c) + ecart);
+    let court = sqrt(max(0.5 * (a + c) - ecart, 0.0));
+    let nombre = clamp(ceil(long / max(court, long * 0.01) - 0.3), 1.0, 8.0);
+    let angle = select(0.0, 0.5 * atan2(2.0 * b, a - c), ecart > 1e-6 * (a + c));
+    return Prises(e.x * cos(angle) + e.y * sin(angle), i32(nombre), max(court, long / nombre));
+}
+fn lire_cube(t: texture_cube<f32>, n: vec3f, p: Prises) -> vec3f {
+    let niveau = max(log2(p.largeur * f32(textureDimensions(t).x)), 0.0);
+    var somme = vec3f(0.0);
+    for (var i = 0; i < p.nombre; i++) {
+        let k = (f32(i) + 0.5) / f32(p.nombre) - 0.5;
+        somme += textureSampleLevel(t, carte, n + p.axe * k, niveau).rgb;
+    }
+    return somme / f32(p.nombre);
+}
+
 // Normale du relief, mesurée sur la largeur que l'image peut montrer.
 fn normale_relief(n: vec3f, largeur: f32) -> vec3f {
     let maille = 2.0 * PI / f32(textureDimensions(relief).x);
@@ -122,10 +158,11 @@ fn voile(c: f32) -> Voile {
 
 fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
     let e = empreinte(r, s, n);
+    let q = prises(n, e);
     let fine = lire_fine(grille_jour, pile_jour, carte, n, e.x, e.y, corps.fines[0]);
-    let couleur = mix(textureSampleGrad(jour, carte, n, e.x, e.y).rgb, fine.rgb, fine.a);
+    let couleur = mix(lire_cube(jour, n, q).rgb, fine.rgb, fine.a);
     let rivage = lire_fine(grille_eau, pile_eau, carte, n, e.x, e.y, corps.fines[1]);
-    let mer = mix(textureSampleGrad(eau, carte, n, e.x, e.y).r, rivage.r, rivage.a);
+    let mer = mix(lire_cube(eau, n, q).r, rivage.r, rivage.a);
     let largeur = sqrt(length(e.x) * length(e.y));
     let bosse = mix(normale_relief(n, largeur), n, mer);
     let vue = -r.d;
@@ -142,7 +179,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
         }
         // Ombre du nuage qui se trouve entre ce lieu et la source.
         let decale = normalize(n + (u - n * mu) * (corps.a.y / max(mu, 0.15)));
-        let ombre = 1.0 - 0.85 * voile(textureSampleGrad(nuages, carte, decale, e.x, e.y).r).opacite;
+        let ombre = 1.0 - 0.85 * voile(lire_cube(nuages, decale, q).r).opacite;
         let cache = select(1.0, eclipse(p), j == 0);
         let direct = l.eclairement.rgb * vers_source(1.0, mu, l.direction.w) * (ombre * cache);
         let diffus = l.eclairement.rgb * eclairement_ciel(1.0, mu) * (mix(0.45, 1.0, ombre) * cache);
@@ -162,7 +199,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
         }
     }
     // Sodium en périphérie, diodes plus blanches dans les centres denses. Éteintes le jour.
-    let code = textureSampleGrad(nuit, carte, n, e.x, e.y).r;
+    let code = lire_cube(nuit, n, q).r;
     let villes = select(pow((code + 0.055) / 1.055, 2.4), code / 12.92, code <= 0.04045);
     let soir = 1.0 - smoothstep(-0.10, 0.05, dot(n, corps.lumieres[0].direction.xyz));
     total += mix(vec3f(1.55, 0.88, 0.32), vec3f(1.2, 0.97, 0.72), sqrt(villes)) * (villes * soir * corps.a.z);
@@ -170,7 +207,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
 }
 
 // Lumière d'un nuage, vu d'en haut.
-fn nuage(n: vec3f, r: Rayon, c: f32, v: Voile, e: Empreinte) -> vec3f {
+fn nuage(n: vec3f, r: Rayon, c: f32, v: Voile, q: Prises) -> vec3f {
     var total = vec3f(0.0);
     let haut = 1.0 + corps.a.y;
     for (var j = 0; j < 2; j++) {
@@ -182,7 +219,7 @@ fn nuage(n: vec3f, r: Rayon, c: f32, v: Voile, e: Empreinte) -> vec3f {
         let mu = dot(n, u);
         // Le sommet du nuage suit son épaisseur : un voisin plus épais du côté de la source lui fait de l'ombre.
         let cote = (u - n * mu) * (corps.a.y * 1.5);
-        let voisin = textureSampleGrad(nuages, carte, normalize(n + cote), e.x, e.y).r;
+        let voisin = lire_cube(nuages, normalize(n + cote), q).r;
         let creux = clamp(1.0 - 1.6 * (voisin - c) * (1.0 - 0.7 * max(mu, 0.0)), 0.35, 1.35);
         let cache = select(1.0, eclipse(n * haut), j == 0);
         let direct = vers_source(haut, mu, l.direction.w) * (max(mu, 0.0) + 0.04 * smoothstep(-0.05, 0.1, mu)) * creux;
@@ -245,8 +282,8 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let s_nuage = max(-sqrt(max(haut * haut - r.b2, 0.0)), entree);
         let p_nuage = normalize(r.q + r.d * s_nuage);
         let n_nuage = normale(p_nuage);
-        let e = empreinte(r, s_nuage, n_nuage);
-        let brut = textureSampleGrad(nuages, carte, n_nuage, e.x, e.y).r;
+        let q = prises(n_nuage, empreinte(r, s_nuage, n_nuage));
+        let brut = lire_cube(nuages, n_nuage, q).r;
         let v = voile(brut);
         let dessus = traverser(r, entree, s_nuage, 14, s_nuage);
         var fond = vec3f(0.0);
@@ -255,7 +292,7 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
             let p = r.q + r.d * c.fin;
             fond = dessous.lumiere + dessous.passe * sol(p, normale(p), r, c.fin);
         }
-        let voilee = nuage(n_nuage, r, brut, v, e);
+        let voilee = nuage(n_nuage, r, brut, v, q);
         lumiere += c.sol * (dessus.lumiere + dessus.passe * mix(fond, voilee, v.opacite));
     }
     return vec4f(exposer(lumiere), 0.0);

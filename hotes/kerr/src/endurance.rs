@@ -33,6 +33,11 @@ impl Endurance {
         }
     }
 
+    /// Changements faits et demandés.
+    pub fn avancee(&self) -> (u32, u32) {
+        (self.faits, self.total)
+    }
+
     /// Tous les changements faits, et la dernière scène posée.
     pub fn finie(&self) -> bool {
         self.faits >= self.total && self.images >= 3 * POSE
@@ -90,7 +95,11 @@ impl Endurance {
                 ("programmes", |v| v.programmes),
             ];
             t += &format!("  {nom}, {} passages :", v.len());
-            sain &= v.len() >= 4;
+            if v.len() < 4 {
+                t += " trop peu pour conclure\n";
+                sain = false;
+                continue;
+            }
             let moitie = v.len() / 2;
             for (quoi, lire) in comptes {
                 let plafond = |v: &[Vivants]| v.iter().map(lire).max().unwrap_or(0);

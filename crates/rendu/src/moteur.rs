@@ -248,6 +248,18 @@ const EN_ROUTE: u8 = 1;
 const ARRIVE: u8 = 2;
 const MARQUES: u32 = 2 * ETAPES.len() as u32;
 
+/// Durée de chaque étape, de la fin de la précédente à la sienne. Un GPU qui travaille par tuiles commence une passe
+/// avant la fin de celle d'avant : début et fin d'une même passe compteraient deux fois le temps partagé.
+fn durees(marques: &[u64], periode: f64) -> Durees {
+    let mut avant = marques.first().copied().unwrap_or(0);
+    std::array::from_fn(|k| {
+        let fin = marques.get(2 * k + 1).copied().unwrap_or(0).max(avant);
+        let d = Duration::from_nanos(((fin - avant) as f64 * periode) as u64);
+        avant = fin;
+        d
+    })
+}
+
 impl Chrono {
     fn new(p: &Peripherique) -> Option<Self> {
         if !p.fiche().horodatages {
@@ -301,17 +313,13 @@ impl Chrono {
                 continue;
             }
             if let Ok(v) = t.get_mapped_range(..) {
-                let mut m = v
+                let m: Vec<u64> = v
                     .as_chunks::<8>()
                     .0
                     .iter()
                     .map(|c| u64::from_le_bytes(*c))
-                    .collect::<Vec<_>>()
-                    .into_iter();
-                self.dernieres = Some(std::array::from_fn(|_| {
-                    let (a, b) = (m.next().unwrap_or(0), m.next().unwrap_or(0));
-                    Duration::from_nanos((b.saturating_sub(a) as f64 * self.periode) as u64)
-                }));
+                    .collect();
+                self.dernieres = Some(durees(&m, self.periode));
             }
             t.unmap();
             etat.store(LIBRE, Ordering::Release);
@@ -1390,5 +1398,18 @@ impl SceneGpu {
         }
         debug_assert_eq!(n.len() * 4, RELATIF_CORPS);
         p.queue.write_buffer(&self.corps[i].reglages, 0, &octets(&n));
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn etapes_entrelacees_comptees_une_fois() {
+        // La deuxième commence pendant la première, la troisième n'a rien à faire, la dernière est normale.
+        let d = durees(&[100, 200, 120, 260, 130, 250, 270, 300], 2.0);
+        assert_eq!(d.map(|d| d.as_nanos()), [200, 120, 0, 80]);
+        assert_eq!(d.iter().sum::<Duration>(), Duration::from_nanos(400));
     }
 }

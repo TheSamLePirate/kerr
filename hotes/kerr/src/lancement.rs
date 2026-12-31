@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use kerr_rendu::cartes::Finesse;
 
-use crate::parcours::Etape;
+use crate::parcours::Parcours;
 
 pub struct Options {
     pub scene: String,
@@ -13,7 +13,7 @@ pub struct Options {
     pub sauvegardes: PathBuf,
     pub finesse: Finesse,
     pub taille: Option<(u32, u32)>,
-    pub parcours: Vec<(f64, Etape)>,
+    pub parcours: Parcours,
     pub releve: Option<PathBuf>,
 }
 
@@ -43,7 +43,7 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
         sauvegardes: sauvegardes_par_defaut(),
         finesse: Finesse::Haute,
         taille: None,
-        parcours: Vec::new(),
+        parcours: Parcours::default(),
         releve: None,
     };
     for a in args {

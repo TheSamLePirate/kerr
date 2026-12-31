@@ -2,6 +2,14 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Tests expliqués à l'écran, même Terre partout
+
+- **Bandeau de test.** Demande de Sam. Tout parcours dit à l'écran ce que fait l'étape, ce qu'on doit voir, le temps écoulé et la durée estimée. B garde l'instant et l'écran. Un parcours muet est refusé, avec son essai.
+- **Terre différente selon la plateforme.** Les images communes l'ont vu dès le premier envoi : jusqu'à 5,6 % des points à plus de huit niveaux entre Metal et Direct3D 12, la Lune et le Soleil identiques. Cause : le filtrage anisotrope d'une carte en cube, laissé libre aux machines. Le moteur fait désormais ses prises lui-même.
+- **Durées du GPU comptées deux fois.** Les passes se chevauchent sur Apple. Chaque étape va maintenant de la fin de la précédente à la sienne. Les chiffres GPU par étape publiés avant cette entrée sont faux par excès, la cadence reste juste.
+- **Fenêtre cachée.** L'application n'avançait plus du tout derrière une autre. Le chargement continue, un parcours aussi, et ses images cachées sortent des mesures.
+- **Terre à 611 m par point**, quatrième archive publiée.
+
 ## 2026-12-31 · J03 · Tuiles fines et autonomie
 
 - **Tuiles.** Chaque face du cube se découpe en tuiles de 512 points avec marge. Le moteur demande celles que l'image réclame, garde 256 couches par carte, remplace la moins utile et fond la nouvelle dans l'ancienne en 0,35 s. Lecture et décodage hors de la fenêtre, quatre copies par image au plus.

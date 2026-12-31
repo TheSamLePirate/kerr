@@ -33,6 +33,8 @@ jobs:
         run: |
           mkdir -p essai/parties
           cat > essai/parcours.txt <<FIN
+          titre Autonomie sous Windows
+          0 etape Trajet de J03 | Terre, Lune, retour, puis changements de scène
           0.5 date 2026-08-12T17:46:00Z
           1 aller kerr:lune
           6 viser kerr:terre

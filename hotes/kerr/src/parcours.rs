@@ -1,4 +1,7 @@
 //! Suite de gestes datés, pour rejouer un trajet et le mesurer sur la vraie application.
+//!
+//! Un parcours se regarde : il dit ce qu'il essaie, ce qu'on doit voir et combien de temps il prend. Sans cela, il est
+//! refusé (demande de Sam, 31 décembre 2026).
 
 use kerr_jeu::commande::Commande;
 
@@ -17,14 +20,47 @@ pub enum Etape {
     /// Oublie les mesures faites jusque-là.
     Mesurer,
     Note(String),
+    /// Ce que le test fait à partir de maintenant, et ce qu'on doit voir.
+    Expliquer {
+        fait: String,
+        voir: String,
+    },
     /// Change de scène autant de fois, puis compare les objets graphiques vivants.
     Endurance(u32),
     Quitter,
 }
 
-/// Lignes « seconde geste ». Les secondes comptent depuis la première image de la scène. `#` commence un commentaire.
-pub fn lire(texte: &str) -> Result<Vec<(f64, Etape)>, String> {
-    let mut etapes = Vec::new();
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Parcours {
+    pub titre: String,
+    /// Durée prévue [s].
+    pub duree: f64,
+    pub etapes: Vec<(f64, Etape)>,
+}
+
+impl Parcours {
+    pub fn est_vide(&self) -> bool {
+        self.etapes.is_empty()
+    }
+    /// Nombre d'explications, et rang de celle en cours quand `faites` étapes sont passées.
+    pub fn avancee(&self, faites: usize) -> (usize, usize) {
+        let compter = |e: &[(f64, Etape)]| {
+            e.iter()
+                .filter(|e| matches!(e.1, Etape::Expliquer { .. }))
+                .count()
+        };
+        (
+            compter(&self.etapes[..faites.min(self.etapes.len())]),
+            compter(&self.etapes),
+        )
+    }
+}
+
+/// Lignes « seconde geste », après une ligne « titre … » et, si la fin dépend de la machine, une ligne « duree … » en
+/// secondes. Les secondes comptent depuis la première image de la scène. « etape fait | à voir » explique la suite à
+/// l'écran et précède tout geste. `#` commence un commentaire.
+pub fn lire(texte: &str) -> Result<Parcours, String> {
+    let mut p = Parcours::default();
     let mut avant = 0.0;
     for (i, l) in texte.lines().enumerate() {
         let l = l.split('#').next().unwrap_or("").trim();
@@ -32,6 +68,19 @@ pub fn lire(texte: &str) -> Result<Vec<(f64, Etape)>, String> {
             continue;
         }
         let faute = || format!("ligne {} : « {l} » illisible", i + 1);
+        if let Some(t) = l.strip_prefix("titre ") {
+            p.titre = t.trim().into();
+            continue;
+        }
+        if let Some(d) = l.strip_prefix("duree ") {
+            p.duree = d
+                .trim()
+                .parse()
+                .ok()
+                .filter(|d: &f64| d.is_finite() && *d > 0.0)
+                .ok_or_else(faute)?;
+            continue;
+        }
         let (t, geste) = l.split_once(char::is_whitespace).ok_or_else(faute)?;
         let t: f64 = t.parse().map_err(|_| faute())?;
         if !t.is_finite() || t < avant {
@@ -46,6 +95,18 @@ pub fn lire(texte: &str) -> Result<Vec<(f64, Etape)>, String> {
             ("scene", s) if !s.is_empty() => Etape::Scene(s.into()),
             ("endurance", n) => Etape::Endurance(n.parse().map_err(|_| faute())?),
             ("bilan", n) if !n.is_empty() => Etape::Bilan(n.into()),
+            ("etape", e) => match e.split_once('|').map(|(a, b)| (a.trim(), b.trim())) {
+                Some((fait, voir)) if !fait.is_empty() && !voir.is_empty() => Etape::Expliquer {
+                    fait: fait.into(),
+                    voir: voir.into(),
+                },
+                _ => {
+                    return Err(format!(
+                        "ligne {} : « etape ce qui se passe | ce qu'on doit voir »",
+                        i + 1
+                    ));
+                }
+            },
             ("note", n) => Etape::Note(n.into()),
             ("sauver", "") => Etape::Sauver,
             ("ouvrir", "") => Etape::Ouvrir,
@@ -53,9 +114,16 @@ pub fn lire(texte: &str) -> Result<Vec<(f64, Etape)>, String> {
             ("quitter", "") => Etape::Quitter,
             _ => Etape::Jeu(Commande::lire(geste).ok_or_else(faute)?),
         };
-        etapes.push((t, etape));
+        p.etapes.push((t, etape));
     }
-    Ok(etapes)
+    if p.titre.is_empty() {
+        return Err("un parcours commence par « titre … »".into());
+    }
+    if !matches!(p.etapes.first(), Some((_, Etape::Expliquer { .. }))) {
+        return Err("un parcours explique ce qu'il fait avant le premier geste : « 0 etape … | … »".into());
+    }
+    p.duree = p.duree.max(avant);
+    Ok(p)
 }
 
 #[cfg(test)]
@@ -64,11 +132,28 @@ mod essais {
 
     #[test]
     fn parcours_lisibles_et_fautifs() {
-        let p = lire("# essai\n0 pause oui\n\n1.5 photo a b.png # vue\n2 scene eclipse-2026\n2 quitter\n")
-            .unwrap();
-        assert_eq!(p.len(), 4);
-        assert_eq!(p[1], (1.5, Etape::Photo("a b.png".into())));
-        assert_eq!(p[0], (0.0, Etape::Jeu(Commande::Pause(true))));
+        const TETE: &str = "titre Essai\n0 etape Pause | Rien ne bouge\n";
+        let p = lire(&format!(
+            "# essai\n{TETE}0 pause oui\n\n1.5 photo a b.png # vue\n2 etape Autre | Soleil\n2 quitter\n"
+        ))
+        .unwrap();
+        assert_eq!((p.titre.as_str(), p.duree, p.etapes.len()), ("Essai", 2.0, 5));
+        assert_eq!(p.etapes[2], (1.5, Etape::Photo("a b.png".into())));
+        assert_eq!(p.etapes[1], (0.0, Etape::Jeu(Commande::Pause(true))));
+        assert_eq!(
+            [0, 1, 3, 4, 9].map(|n| p.avancee(n)),
+            [(0, 2), (1, 2), (1, 2), (2, 2), (2, 2)]
+        );
+        assert_eq!(lire(&format!("duree 90\n{TETE}")).unwrap().duree, 90.0);
+        // Un test qui n'explique pas ce qu'il montre ne se lance pas.
+        for muet in [
+            "",
+            "titre Essai\n0 quitter",
+            "titre Essai\n0 pause oui\n0 etape a | b",
+            "0 etape a | b",
+        ] {
+            assert!(lire(muet).is_err(), "{muet}");
+        }
         for faux in [
             "pause oui",
             "0",
@@ -78,8 +163,11 @@ mod essais {
             "0 photo",
             "nan quitter",
             "0 sauver ici",
+            "0 etape sans rien à voir",
+            "0 etape | rien",
+            "duree demain",
         ] {
-            assert!(lire(faux).is_err(), "{faux}");
+            assert!(lire(&format!("{TETE}{faux}")).is_err(), "{faux}");
         }
     }
 }

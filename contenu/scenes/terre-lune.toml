@@ -23,6 +23,7 @@ nuit = "terre/nuit"
 nuages = "terre/nuages"
 eau = "terre/eau"
 relief = "terre/relief.elv"
+jour-fin = "fin/terre-jour.ktui"
 eau-fine = "fin/terre-eau.ktui"
 luminance-nuit = 0.6
 altitude-nuages = 6000.0

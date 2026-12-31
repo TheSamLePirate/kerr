@@ -12,6 +12,8 @@ Répondre et documenter en français. Le plan fait foi : [`../analyse-refonte-ke
 - Tout défaut corrigé laisse un témoin sain et un témoin fautif, reliés dans `registre/preuves.tsv`.
 - Ne jamais marquer « approuve » dans `registre/decisions.tsv` sans décision explicite de Sam.
 
+- **Tout test qui ouvre l'application s'explique à l'écran** (demande de Sam, 31 décembre 2026) : ce que fait l'étape, ce qu'on doit voir, le temps écoulé et la durée estimée. Un parcours sans `titre` ni `etape` est refusé par le programme. Sam cite l'instant affiché, ou appuie sur B pour garder l'instant et l'écran : lire les lignes « SIGNALÉ » après chaque test.
+
 ## Façon de travailler (décision de Sam, 30 décembre 2026)
 
 - **Un commit par phase ou par sous-unité**, poussé sur `main`. Chaque commit passe ses essais seul. Le message dit ce qui change et ce qui le prouve.

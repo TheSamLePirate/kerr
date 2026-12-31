@@ -32,17 +32,25 @@ cat >"$t/bac.sb" <<FIN
 (deny file-read* file-write* (subpath "$depot"))
 FIN
 cat >"$t/parcours.txt" <<FIN
+titre Autonomie de la scène, sans réseau ni dépôt
+duree $((25 + tours * 4))
+0 etape Changement de date, 12 août 2026 | Une tache sombre sur la Terre : l'ombre de l'éclipse.
 0.5 date 2026-08-12T17:46:00Z
-1 aller kerr:lune
-4 viser kerr:terre
-6 sauver
-6.5 aller kerr:terre
-9 aller kerr:soleil
-12 ouvrir
-14 photo $t/retour.png
-15 endurance $tours
-16 note fin
-17 quitter
+4 etape Voyage vers la Lune | La Lune approche sans écran noir.
+4 aller kerr:lune
+8 etape Regard vers la Terre, depuis la Lune | La caméra se tourne vers la Terre.
+8 viser kerr:terre
+11 sauver
+11.5 etape Retour vers la Terre, puis voyage vers le Soleil | Le Soleil finit en disque net, pas en écran blanc.
+11.5 aller kerr:terre
+14 aller kerr:soleil
+18 etape Réouverture de la sauvegarde | On revient d'un coup à la Terre vue de la Lune.
+18 ouvrir
+21 photo $t/retour.png
+22 etape Changements de scène répétés | La scène se recharge sans arrêt. Un changement sur quatre coupe le chargement. C'est normal que l'image saute.
+22 endurance $tours
+23 note fin
+24 quitter
 FIN
 mkdir "$t/parties"
 (

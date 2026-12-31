@@ -55,6 +55,7 @@ pub struct Contexte {
     /// Part faite d'un chargement.
     pub chargement: Option<f32>,
     pub message: Option<String>,
+    pub test: Option<Bandeau>,
     /// Date en cours de saisie.
     pub saisie: Option<String>,
     pub aide: bool,
@@ -62,6 +63,91 @@ pub struct Contexte {
     pub mesures: Option<Vec<String>>,
     /// Rappel de la touche d'aide, au début.
     pub rappel: bool,
+}
+
+/// Test en cours, expliqué à qui regarde l'écran.
+#[derive(Clone, Debug, Default)]
+pub struct Bandeau {
+    pub titre: String,
+    /// Rang de l'étape et leur nombre.
+    pub rang: (usize, usize),
+    pub fait: String,
+    pub voir: String,
+    /// Temps écoulé et durée estimée [s].
+    pub ecoule: f64,
+    pub duree: f64,
+    /// Avancée d'une étape répétitive.
+    pub detail: Option<String>,
+}
+
+/// Instant d'un test, tel qu'on le cite : « 1:07,3 ».
+pub fn chrono(s: f64) -> String {
+    let dixiemes = (s.max(0.0) * 10.0) as u64;
+    format!("{}:{:02},{}", dixiemes / 600, dixiemes / 10 % 60, dixiemes % 10)
+}
+
+/// Coupe un texte en lignes de cette largeur au plus.
+fn lignes(plume: &Plume, corps: f32, texte: &str, largeur: f32) -> Vec<String> {
+    let mut l: Vec<String> = Vec::new();
+    for mot in texte.split_whitespace() {
+        match l.last_mut() {
+            Some(d) if plume.largeur(Police::Texte, corps, &format!("{d} {mot}")) <= largeur => {
+                d.push(' ');
+                d.push_str(mot);
+            }
+            _ => l.push(mot.into()),
+        }
+    }
+    l
+}
+
+/// Bande en haut de l'image. Rend sa hauteur.
+fn bandeau(p: &mut Page, plume: &Plume, b: &Bandeau, taille: (f32, f32), e: f32) -> f32 {
+    let marge = 28.0 * e;
+    let temps = format!("{} / {}", chrono(b.ecoule), chrono(b.duree.max(b.ecoule)));
+    let w = plume.largeur(Police::Chasse, 22.0 * e, &temps);
+    let largeur = (taille.0 - 3.0 * marge - w).max(120.0 * e);
+    let mut textes = Vec::new();
+    let detail = b.detail.as_ref().map_or(String::new(), |d| format!(" ({d})"));
+    for (corps, texte, couleur) in [
+        (
+            12.0,
+            format!("TEST · {} · étape {} sur {}", b.titre, b.rang.0, b.rang.1),
+            DOUX,
+        ),
+        (17.0, format!("{}{detail}", b.fait), CLAIR),
+        (15.0, format!("À voir : {}", b.voir), ALERTE),
+    ] {
+        for l in lignes(plume, corps * e, &texte, largeur) {
+            textes.push((corps, l, couleur));
+        }
+    }
+    let hauteur = 22.0 * e + textes.iter().map(|t| t.0 * 1.4 * e).sum::<f32>();
+    p.remplir([0.0, 0.0, taille.0, hauteur], [0.02, 0.03, 0.05, 0.86]);
+    let mut y = 8.0 * e;
+    for (corps, texte, couleur) in textes {
+        y += corps * 1.4 * e;
+        p.ecrire(
+            Police::Texte,
+            corps * e,
+            (marge, y - corps * 0.3 * e),
+            texte,
+            couleur,
+        );
+    }
+    let droite = taille.0 - marge - w;
+    p.ecrire(Police::Chasse, 22.0 * e, (droite, 32.0 * e), temps, CLAIR);
+    p.ecrire(
+        Police::Texte,
+        12.0 * e,
+        (droite, 52.0 * e),
+        "B  signaler un problème",
+        DOUX,
+    );
+    let part = (b.ecoule / b.duree.max(b.ecoule).max(1e-3)) as f32;
+    p.remplir([0.0, hauteur, taille.0, 3.0 * e], [1.0, 1.0, 1.0, 0.15]);
+    p.remplir([0.0, hauteur, taille.0 * part, 3.0 * e], ALERTE);
+    hauteur + 3.0 * e
 }
 
 /// Nombre à la française : milliers séparés, `d` décimales, virgule.
@@ -176,16 +262,20 @@ pub fn composer(
 ) -> Page {
     let mut p = Page::default();
     let marge = 28.0 * e;
+    let haut = x
+        .test
+        .as_ref()
+        .map_or(0.0, |b| bandeau(&mut p, plume, b, taille, e));
     if let Some(l) = &x.mesures {
         for (i, ligne) in l.iter().enumerate() {
             let w = plume.largeur(Police::Chasse, 11.0 * e, ligne);
-            let y = marge + (i as f32 + 0.8) * 16.0 * e;
+            let y = haut + marge + (i as f32 + 0.8) * 16.0 * e;
             p.ecrire(Police::Chasse, 11.0 * e, (taille.0 - marge - w, y), ligne, DOUX);
         }
     }
     if !x.masquee {
         etiquettes(&mut p, c, noms, taille, e);
-        tableau(&mut p, plume, t, (marge, taille.1), e);
+        tableau(&mut p, plume, t, (marge, haut, taille.1), e);
     }
     if let Some(part) = x.chargement {
         let (l, y) = (220.0 * e, taille.1 * 0.5);
@@ -236,9 +326,9 @@ pub fn composer(
     p
 }
 
-fn tableau(p: &mut Page, plume: &Plume, t: &Tableau, (marge, hauteur): (f32, f32), e: f32) {
+fn tableau(p: &mut Page, plume: &Plume, t: &Tableau, (marge, haut, hauteur): (f32, f32, f32), e: f32) {
     let (jour, heure) = date(t);
-    let mut y = marge + 10.0 * e;
+    let mut y = haut + marge + 10.0 * e;
     p.ecrire(Police::Texte, 12.0 * e, (marge, y), &t.titre, DISCRET);
     y += 30.0 * e;
     p.ecrire(Police::Texte, 24.0 * e, (marge, y), &jour, CLAIR);
@@ -370,6 +460,19 @@ mod essais {
         }
         assert_eq!(longueur(3.844e8), "384 400 km");
         assert_eq!(longueur(1.496e11), "149,60 millions de km");
+    }
+
+    #[test]
+    fn instants_d_un_test() {
+        for (s, t) in [
+            (0.0, "0:00,0"),
+            (7.36, "0:07,3"),
+            (67.0, "1:07,0"),
+            (3600.0, "60:00,0"),
+            (-1.0, "0:00,0"),
+        ] {
+            assert_eq!(chrono(s), t);
+        }
     }
 
     #[test]
