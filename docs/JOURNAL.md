@@ -2,6 +2,18 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Mont-Blanc : descendre ne change plus de photo
+
+- **KR-19, corrigé dans la fabrique.** Tant que la nouvelle archive n'est pas publiée, `FINES.tsv` garde l'ancienne et l'onde avec. Les niveaux larges de la couleur se réduisent maintenant des tuiles plus fines (`reduire`, `fabrique/lieu.py`), du niveau 13 au niveau 7, au lieu de prendre la photo large de l'IGN, d'une autre année et d'une autre heure.
+- **Preuve en images.** Suite du passage, de 24,5 à 25,8 s, 960 × 540, sans nuages, `kerr-examen` : pire saut de lumière 131,6 % avant, 5,6 % après.
+- **Preuve sur l'archive.** `sauts` compare chaque tuile à la part de sa mère qu'elle remplace, et la fabrique le dit à chaque construction. Couleur publiée du Mont-Blanc, passage au niveau 10 : 67 % en médiane. Nouvelle : 0,3 % en médiane sur tous les niveaux, 2,7 % au 99e centile. Vingt-deux tuiles restent au-dessus de 10 %, la pire à 77 % ; les quatre pires sont dans l'anneau, au bord des photos reçues.
+- **Un anneau autour du massif**, comme à Toulon : le bord droit au nord disparaît, la vallée d'Aoste et le Valais sont nets.
+- **Trouvé en route, corrigé.** Chaque source a sa teinte, au lieu d'une pour toutes. La source qui couvre le mieux le lieu passe devant. Le vide de la photo fine n'efface plus la neige de la photo large : taches grises à la frontière italienne. Un aplat de blanc pur n'est plus une photo. Au bord d'un niveau, le précédent prend la suite. Une photo qui manque se déduit des plus fines. Un lac garde sa photo.
+- **Coût au sol, Mac mini M1**, 1 920 × 1 080 à 66 %, ancienne et nouvelle couleur en A B B A : 16,0 ms immobile dans les deux cas, 20,2 puis 20,4 en tournant vite. L'écart entre deux essais de la même couleur est de 0,1 ms. Mesuré juste avant la retouche du lac.
+- **Vérifié** : six vues avant et après, de 630 km jusqu'au sol. Le relief ne bouge pas : 27 tuiles faites par l'ancienne recette et la nouvelle sont identiques à l'octet. Pas rejoué : la descente dans l'application, les épreuves du moteur, que ce lot ne touche pas.
+- **Toulon a le même défaut**, trouvé par `sauts` : 41 % en médiane au passage au niveau 11. Sa couleur est à refaire avant toute publication.
+- **Limites.** Il manque des photos de l'IGN autour du lieu, par exemple 163 sur 462 au niveau 13, dont une part se trouve en Suisse et en Italie : zones floues au bord du Léman, trois ou quatre carrés d'une autre teinte près de la frontière suisse, une coupure droite dans l'eau du lac entre deux photos.
+
 ## 2026-12-31 · J04 · Ce que la préparation de l'essai a montré
 
 - **KR-20, ouvert.** Nuages proches et lointains ne disent pas la même épaisseur. Au-dessus de Toulon, à 17,7, 14,5 et 12,5 km d'altitude, le calcul lointain montre un voile mince où la ville se devine, le proche une nappe opaque à liserés clairs. L'ancien passage, à cinquante kilomètres, le cachait dans un saut ; le nouveau l'étale sur huit kilomètres de descente. Images fixes du même lieu, trois versions comparées : le rendu proche n'a pas changé. Une image de contrôle à deux cents pas donne la même chose dans chaque version : le nombre de pas n'y est pour rien. Le lointain ajoute au sol la lumière qui traverse la nappe en désordre (`trouble`, `nuages.wgsl`), sans la flouter. De l'orbite, où un point est plus large que ce flou, c'est juste. À 15 km, non : les quais du port se lisent à travers une nappe épaisse. À reprendre : cette lumière doit perdre son détail à mesure que le point devient plus petit que le flou.
