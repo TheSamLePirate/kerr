@@ -113,9 +113,22 @@ fn api_du_systeme() -> wgpu::Backends {
     wgpu::Backends::METAL | wgpu::Backends::DX12
 }
 
+/// Offertes par tous les GPU visés, Apple Silicon et Direct3D 12.
+const REQUISES: wgpu::Features =
+    wgpu::Features::TEXTURE_COMPRESSION_BC.union(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
+
+/// Le socle de WebGPU, et plus d'images lues à la fois : la Terre en demande dix-huit. Metal et Direct3D 12 en offrent
+/// au moins cent vingt-huit.
+fn socle() -> wgpu::Limits {
+    wgpu::Limits {
+        max_sampled_textures_per_shader_stage: 24,
+        ..wgpu::Limits::default()
+    }
+}
+
 /// Ce que le jeu exige, comparé à ce que l'adaptateur offre. Aucun lancer de rayons matériel n'y figure.
 fn manques(l: &wgpu::Limits, adapter: &wgpu::Adapter) -> Vec<String> {
-    let requis = wgpu::Limits::default();
+    let requis = socle();
     let mut m = Vec::new();
     let mut exiger = |nom: &str, a: u64, r: u64| {
         if a < r {
@@ -139,6 +152,11 @@ fn manques(l: &wgpu::Limits, adapter: &wgpu::Adapter) -> Vec<String> {
         r.max_storage_buffers_per_shader_stage.into(),
     );
     exiger(
+        "images lues par étape",
+        a.max_sampled_textures_per_shader_stage.into(),
+        r.max_sampled_textures_per_shader_stage.into(),
+    );
+    exiger(
         "invocations par groupe",
         a.max_compute_invocations_per_workgroup.into(),
         r.max_compute_invocations_per_workgroup.into(),
@@ -152,11 +170,16 @@ fn manques(l: &wgpu::Limits, adapter: &wgpu::Adapter) -> Vec<String> {
             m.push(nom.into());
         }
     }
-    if !adapter
-        .features()
-        .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
-    {
-        m.push("textures en blocs BC".into());
+    for (nom, f) in [
+        ("textures en blocs BC", wgpu::Features::TEXTURE_COMPRESSION_BC),
+        (
+            "textures en seize bits",
+            wgpu::Features::TEXTURE_FORMAT_16BIT_NORM,
+        ),
+    ] {
+        if !adapter.features().contains(f) {
+            m.push(nom.into());
+        }
     }
     let usages = adapter
         .get_texture_format_features(wgpu::TextureFormat::Rgba16Float)
@@ -206,7 +229,8 @@ impl Peripherique {
         let horodatages = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("kerr"),
-            required_features: wgpu::Features::TEXTURE_COMPRESSION_BC
+            required_limits: socle(),
+            required_features: REQUISES
                 | if horodatages {
                     wgpu::Features::TIMESTAMP_QUERY
                 } else {

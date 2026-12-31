@@ -283,8 +283,17 @@ fn photographies() {
         (8192, 4096, 8192 * 4096 * 4)
     );
     assert!(i.octets.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
-    let g = jpeg("nuages", &racine("terre/nuages/zp.jpg").unwrap(), Canaux::Gris).unwrap();
-    assert_eq!(g.octets.len(), 4096 * 4096);
+    // Deux grandeurs l'une sous l'autre dans le fichier, côte à côte une fois lues.
+    let f = racine("terre/nuages/forme/zp.jpg").unwrap();
+    let (gris, deux) = (
+        jpeg("nuages", &f, Canaux::Gris).unwrap(),
+        jpeg("nuages", &f, Canaux::Deux).unwrap(),
+    );
+    assert_eq!((gris.largeur, gris.hauteur), (4096, 8192));
+    assert_eq!((deux.largeur, deux.hauteur), (4096, 4096));
+    let place = 1234 * 4096 + 567;
+    assert_eq!(deux.octets[2 * place], gris.octets[place]);
+    assert_eq!(deux.octets[2 * place + 1], gris.octets[4096 * 4096 + place]);
     assert!(jpeg("x", &o[..o.len() / 2], Canaux::Rgba).is_err());
     assert!(jpeg("x", b"pas une image", Canaux::Gris).is_err());
 }

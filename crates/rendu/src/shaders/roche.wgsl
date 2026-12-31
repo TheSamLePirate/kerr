@@ -18,14 +18,6 @@
 @group(1) @binding(10) var bruit: texture_3d<f32>;
 @group(1) @binding(11) var repete: sampler;
 
-fn maille() -> f32 {
-    return 2.0 * PI / f32(textureDimensions(relief).x);
-}
-
-fn hauteur_de_base(n: vec3f, largeur: f32) -> f32 {
-    return textureSampleLevel(relief, carte, place_equirect(n), max(log2(largeur / maille()), 0.0)).r * corps.a.x;
-}
-
 // Petits cratères sous la finesse des données. Ils sont inventés, mais accrochés au lieu : le même sol revient au retour.
 //
 // Chaque maille d'une grille en trois dimensions porte au plus un cratère, tout entier dans la maille : une seule lecture
@@ -51,10 +43,10 @@ fn semer(p: vec3i) -> vec4f {
 const CRATERE_HAUT = 60.0;
 // Finesse des données les plus fines [rad].
 fn maille_fine() -> f32 {
-    return 0.5 * PI / TUILE / exp2(corps.fines[1].y);
+    return 0.5 * PI / TUILE / exp2(corps.fines[2].y);
 }
 fn cratere_utile(largeur: f32) -> bool {
-    return effet(DETAIL_LUNE) && corps.fines[1].z > 0.0 && largeur < 0.5 * maille_fine();
+    return effet(DETAIL_LUNE) && corps.fines[2].z > 0.0 && largeur < 0.5 * maille_fine();
 }
 // Une période du bruit vaut 16 mailles des données. Pente typique : quelques degrés, comme le régolithe.
 fn ondulations(n: vec3f, largeur: f32) -> vec4f {
@@ -123,42 +115,6 @@ fn crateres(n: vec3f, largeur: f32) -> vec4f {
     return somme;
 }
 
-// Hauteur [rayons] vue avec cette finesse [rad]. La carte de base n'est lue que si une tuile ne la remplace pas toute.
-fn hauteur(n: vec3f, largeur: f32) -> f32 {
-    let part = corps.fines[1].z * (1.0 - smoothstep(0.6, 1.0, largeur / maille()));
-    if part <= 0.0 {
-        return hauteur_de_base(n, largeur);
-    }
-    let p = placer(grille_relief, n, corps.fines[1]);
-    if !p.presente {
-        return hauteur_de_base(n, largeur);
-    }
-    let m = 0.5 * PI / TUILE_GRANDE / p.echelle;
-    let f = textureSampleLevel(pile_relief, carte, p.a, p.couche.x, max(log2(largeur / m.x), 0.0)).r * corps.a.x;
-    if part >= 1.0 && p.part >= 1.0 {
-        return f;
-    }
-    let base = hauteur_de_base(n, largeur);
-    var avant = base;
-    if p.part < 1.0 && p.couche.y >= 0 {
-        avant = textureSampleLevel(pile_relief, carte, p.b, p.couche.y, max(log2(largeur / m.y), 0.0)).r * corps.a.x;
-    }
-    return mix(base, mix(avant, f, p.part), part);
-}
-
-// Plus petit écart qui ait un sens entre deux hauteurs, à cet endroit.
-fn maille_ici(n: vec3f, largeur: f32) -> f32 {
-    if corps.fines[1].z <= 0.0 || largeur >= maille() {
-        return maille();
-    }
-    let p = placer(grille_relief, n, corps.fines[1]);
-    if !p.presente {
-        return maille();
-    }
-    let fine = 0.5 * PI / TUILE_GRANDE / p.echelle.x;
-    return mix(maille(), fine, p.part * (1.0 - smoothstep(0.6, 1.0, largeur / maille())));
-}
-
 struct Contact {
     // Part du point d'image couverte.
     part: f32,
@@ -207,29 +163,6 @@ fn parcourir(r: Rayon) -> Contact {
     }
     // Raté de moins d'un point : bord adouci.
     return Contact(clamp(1.0 - libre, 0.0, 1.0), 0.0);
-}
-
-// Part de la source laissée libre par le relief, d'après l'angle le plus serré au-dessus du sol.
-fn ombre(p: vec3f, u: vec3f, taille: f32, largeur: f32, maille_locale: f32) -> f32 {
-    let depart = max(largeur, maille_locale * 0.5);
-    var s = depart;
-    var angle = 1.0;
-    for (var i = 0; i < 48; i++) {
-        let q = p + u * s;
-        let l = length(q);
-        let au_dessus = l - 1.0;
-        if au_dessus > corps.a.z {
-            break;
-        }
-        let h = hauteur(q / l, largeur + 0.1 * s);
-        let libre = au_dessus - h;
-        angle = min(angle, libre / s);
-        if angle < -taille {
-            return 0.0;
-        }
-        s += max(libre * 0.8, max(depart, s * 0.06));
-    }
-    return smoothstep(-taille, taille, angle);
 }
 
 // Ombre portée par les petits cratères, sur quelques centaines de mètres : l'autre s'occupe du relief mesuré.
@@ -301,9 +234,7 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let fine = maille_ici(n, largeur);
     let pas = max(largeur, fine);
     let b = base_locale(n);
-    let gx = (hauteur(normalize(n + b.est * pas), pas) - hauteur(normalize(n - b.est * pas), pas)) / (2.0 * pas);
-    let gy = (hauteur(normalize(n + b.nord * pas), pas) - hauteur(normalize(n - b.nord * pas), pas)) / (2.0 * pas);
-    var pente = vec2f(gx, gy);
+    var pente = pente_mesuree(n, b, pas);
     if cratere_utile(largeur) {
         // La pente des données se mesure à leur finesse, celle des petits cratères se calcule.
         let k = crateres(n, largeur).xyz;
@@ -332,7 +263,7 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
         var lumiere = source.eclairement.rgb * (loi * table_phase(g) / PI);
         // Le clair de Terre est dix mille fois plus faible que le Soleil : ses ombres ne se voient que la nuit.
         if effet(OMBRES_RELIEF) && corps.b.x > 0.0 && dot(n, u) < 0.85 && (j == 0 || dot(n, corps.lumieres[0].direction.xyz) < 0.0) {
-            lumiere *= ombre(p + n * (largeur * 0.5), u, source.direction.w, largeur, fine);
+            lumiere *= ombre_relief(p + n * (largeur * 0.5), u, source.direction.w, largeur, fine, corps.a.z);
             if j == 0 && lumiere.g > 0.0 {
                 lumiere *= ombre_crateres(p, n, u, source.direction.w, largeur);
             }

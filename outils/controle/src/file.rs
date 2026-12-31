@@ -1,4 +1,5 @@
 //! Sur les Mac du labo, tout ce qui dessine attend son tour dans la file commune (demande de Sam, 31 décembre 2026).
+//! Sur le Mac mini, les copies aussi.
 
 use std::path::Path;
 
@@ -41,6 +42,12 @@ fn fautes(nom: &str, script: &str) -> Vec<String> {
             }
             continue;
         }
+        if ligne.contains("kerr-mini") {
+            fautes.push(format!(
+                "{nom}:{} touche au Mac mini sans mini.sh : {ligne}",
+                i + 1
+            ));
+        }
         if dessine(ligne) {
             fautes.push(format!("{nom}:{} dessine hors de la file : {ligne}", i + 1));
         }
@@ -53,7 +60,7 @@ pub fn verifier(racine: &Path) -> Resultat {
     let dossier = std::fs::read_dir(racine.join("outils")).map_err(|e| vec![e.to_string()])?;
     for f in dossier.filter_map(Result::ok) {
         let nom = f.file_name().to_string_lossy().into_owned();
-        if nom.ends_with(".sh") && nom != "file.sh" {
+        if nom.ends_with(".sh") && nom != "file.sh" && nom != "mini.sh" {
             noms.push(format!("outils/{nom}"));
         }
     }
@@ -98,6 +105,7 @@ mod essais {
         for fautif in [
             "cargo test -p kerr-rendu",
             "target/release/kerr-capture terre a.png",
+            "rsync -a contenu kerr-mini:kerr-rust/",
         ] {
             assert_eq!(fautes("fautif", fautif).len(), 1, "{fautif}");
         }

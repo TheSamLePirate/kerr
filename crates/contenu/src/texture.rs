@@ -1,7 +1,7 @@
 //! Préparation d'une image pour le moteur graphique : niveaux de détail et compression par blocs.
 //!
 //! Les niveaux se moyennent en lumière, pas en valeurs codées : une ville vue de loin garde son éclat. Les blocs sont
-//! ceux que lisent tous les GPU visés, Apple Silicon et Direct3D 12 : BC7 pour les couleurs, BC4 pour une grandeur seule.
+//! ceux que lisent tous les GPU visés, Apple Silicon et Direct3D 12 : BC7 pour les couleurs, BC4 et BC5 pour une ou deux grandeurs.
 
 use std::sync::LazyLock;
 
@@ -20,12 +20,21 @@ pub enum Blocs {
     Bc7,
     /// Une grandeur de 0 à 1, 8 octets pour 4 × 4 points.
     Bc4,
+    /// Deux grandeurs indépendantes, 16 octets pour 4 × 4 points.
+    Bc5,
 }
 
 impl Blocs {
+    fn pour(c: Canaux) -> Self {
+        match c {
+            Canaux::Gris => Self::Bc4,
+            Canaux::Deux => Self::Bc5,
+            Canaux::Rgba => Self::Bc7,
+        }
+    }
     pub fn octets(self) -> usize {
         match self {
-            Self::Bc7 => 16,
+            Self::Bc7 | Self::Bc5 => 16,
             Self::Bc4 => 8,
         }
     }
@@ -107,10 +116,7 @@ pub fn comprimer(mut i: Image, codage: Codage, sauter: usize) -> Option<Texture>
     if i.largeur.min(i.hauteur) < 4 || !i.largeur.is_power_of_two() || !i.hauteur.is_power_of_two() {
         return None;
     }
-    let blocs = match i.canaux {
-        Canaux::Gris => Blocs::Bc4,
-        Canaux::Rgba => Blocs::Bc7,
-    };
+    let blocs = Blocs::pour(i.canaux);
     let (largeur, hauteur) = (i.largeur, i.hauteur);
     let mut niveaux = Vec::new();
     loop {
@@ -131,10 +137,7 @@ pub fn comprimer(mut i: Image, codage: Codage, sauter: usize) -> Option<Texture>
 
 /// Comprime une tuile de côté multiple de quatre, avec ce nombre de niveaux. Chaque niveau garde un côté entier.
 pub fn comprimer_tuile(mut i: Image, codage: Codage, niveaux: usize) -> Texture {
-    let blocs = match i.canaux {
-        Canaux::Gris => Blocs::Bc4,
-        Canaux::Rgba => Blocs::Bc7,
-    };
+    let blocs = Blocs::pour(i.canaux);
     let (largeur, hauteur) = (i.largeur, i.hauteur);
     let mut sortie = Vec::with_capacity(niveaux);
     for n in 0..niveaux {
@@ -166,6 +169,11 @@ fn blocs_de(i: &Image, blocs: Blocs) -> Vec<u8> {
             };
             match blocs {
                 Blocs::Bc4 => sortie.extend(bc4(&std::array::from_fn(|k| i.octets[place(k)]))),
+                Blocs::Bc5 => {
+                    for c in 0..2 {
+                        sortie.extend(bc4(&std::array::from_fn(|k| i.octets[place(k) + c])));
+                    }
+                }
                 Blocs::Bc7 => sortie.extend(bc7(&std::array::from_fn(|k| {
                     let p = place(k);
                     [i.octets[p], i.octets[p + 1], i.octets[p + 2]]

@@ -28,8 +28,8 @@ fn courbe(c: vec3f) -> vec3f {
 fn srgb(l: vec3f) -> vec3f {
     return select(1.055 * pow(l, vec3f(1.0 / 2.4)) - 0.055, l * 12.92, l <= vec3f(0.0031308));
 }
-// Blanc de l'image : une feuille blanche au sol, Soleil à 45° par ciel clair. Les calculs prennent le Soleil hors de l'air.
-const BLANC = vec3f(0.985, 1.0, 1.075);
+// Blanc de l'image : une feuille blanche en plein Soleil, hors de l'air. La Lune et les sommets des nuages y sont neutres.
+const BLANC = vec3f(1.0, 1.0, 1.0);
 
 // Bruit triangulaire d'un pas de quantification : les dégradés du ciel ne se découpent pas en bandes.
 fn bruit(p: vec2u) -> vec3f {

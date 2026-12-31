@@ -3,10 +3,10 @@
 //!     kerr-capture <scène> <image.png> [clé=valeur…]
 //!
 //! Clés : taille=1920x1080, contenu=<dossier>, finesse=haute|moyenne|basse, adaptateur=logiciel, date=<UTC>,
-//! ancre, cible, longitude, latitude, distance, champ, droite, haut, correction, solidaire=oui|non,
+//! ancre, cible, longitude, latitude, distance, champ, droite, haut, correction, solidaire=oui|non, bornes=non,
 //! pas-nuages=<pas du volume, 0 : plats>,
 //! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-relief, detail-lune, air, villes, reflets,
-//! relief, halo>, nuages-pleins=oui, contraste=1.25, couleur=1.15.
+//! relief, halo>, maille-nuages=1 à 3, contraste=1.25, couleur=1.15.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -79,6 +79,7 @@ fn executer(args: &[String]) -> Resultat<()> {
     let (mut taille, mut finesse, mut adaptateur, mut quand) =
         ((1920, 1080), Finesse::Haute, Adaptateur::Materiel, scene.date);
     let mut mesurees = 0u32;
+    let mut libre = false;
     let mut effets = Effets::default();
     for (k, v) in cles {
         let degres = || v.parse().map(Radians::depuis_degres);
@@ -100,7 +101,7 @@ fn executer(args: &[String]) -> Resultat<()> {
             "pas-nuages" => effets.pas_nuages = v.parse()?,
             "contraste" => effets.contraste = v.parse()?,
             "couleur" => effets.couleur = v.parse()?,
-            "nuages-pleins" => effets.nuages_pleins = v == "oui",
+            "maille-nuages" => effets.maille_nuages = v.parse()?,
             "sans" => {
                 for e in v.split(',') {
                     *match e {
@@ -128,13 +129,17 @@ fn executer(args: &[String]) -> Resultat<()> {
             "champ" => p.champ = degres()?,
             "droite" => p.ecart.0 = degres()?,
             "haut" => p.ecart.1 = degres()?,
+            "bornes" => libre = v == "non",
             "distance" => p.distance = Metres(v.parse()?),
             "correction" => p.correction = v.parse()?,
             _ => return Err(format!("clé inconnue : {k}").into()),
         }
     }
     let secours = p.clone();
-    p.borner(&systeme, &secours);
+    // Au ras du sol, sous les nuages : hors de ce que le joueur peut faire aujourd'hui, pour préparer la descente.
+    if !libre {
+        p.borner(&systeme, &secours);
+    }
     let t = quand.vers_tai().map_err(|e| format!("{e:?}"))?.0;
     let camera = p.camera(&systeme, t).map_err(|e| format!("{e:?}"))?;
     let cliche = Cliche::prendre(&systeme, &camera, p.correction, t).map_err(|e| format!("{e:?}"))?;

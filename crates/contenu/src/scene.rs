@@ -80,11 +80,12 @@ pub enum Apparence {
         eau: String,
         jour_fin: Option<String>,
         eau_fine: Option<String>,
+        relief_fin: Option<String>,
         /// Luminance des villes pour un point blanc de la carte de nuit [cd/m²].
         luminance_nuit: f64,
         /// Altitude de la nappe de nuages [m].
         altitude_nuages: f64,
-        atmosphere: Atmosphere,
+        atmosphere: Box<Atmosphere>,
     },
 }
 
@@ -244,15 +245,18 @@ impl Scene {
             .corps
             .iter()
             .flat_map(|c| match &c.apparence {
-                Apparence::Etoile { .. } => [None, None],
+                Apparence::Etoile { .. } => [None, None, None],
                 Apparence::Roche {
                     couleur_fine,
                     relief_fin,
                     ..
-                } => [couleur_fine.clone(), relief_fin.clone()],
+                } => [couleur_fine.clone(), relief_fin.clone(), None],
                 Apparence::Tellurique {
-                    jour_fin, eau_fine, ..
-                } => [jour_fin.clone(), eau_fine.clone()],
+                    jour_fin,
+                    eau_fine,
+                    relief_fin,
+                    ..
+                } => [jour_fin.clone(), eau_fine.clone(), relief_fin.clone()],
             })
             .flatten()
             .collect();
@@ -280,8 +284,11 @@ impl Scene {
                     eau,
                     ..
                 } => {
-                    for d in [jour, nuit, nuages, eau] {
+                    for d in [jour, nuit, eau] {
                         r.extend(faces(d));
+                    }
+                    for d in dossiers_nuages(nuages) {
+                        r.extend(faces(&d));
                     }
                     r.push(relief.clone());
                 }
@@ -296,6 +303,11 @@ impl Scene {
 /// Fichiers d'une carte en cube, dans l'ordre des couches du moteur : +x, −x, +y, −y, +z, −z du corps.
 pub fn faces(dossier: &str) -> [String; 6] {
     ["xp", "xm", "yp", "ym", "zp", "zm"].map(|f| format!("{dossier}/{f}.jpg"))
+}
+
+/// Les deux cartes d'un champ de nuages : couverture et sommet, puis base et épaisseur optique.
+pub fn dossiers_nuages(dossier: &str) -> [String; 2] {
+    ["forme", "matiere"].map(|d| format!("{dossier}/{d}"))
 }
 
 /// Manifeste d'une scène, et de ses bases, dans l'ordre de lecture.
@@ -407,9 +419,10 @@ fn lire_apparence(c: Cles<'_>) -> Result<Apparence, ErreurContenu> {
             eau: c.chemin("eau")?,
             jour_fin: c.chemin_facultatif("jour-fin")?,
             eau_fine: c.chemin_facultatif("eau-fine")?,
+            relief_fin: c.chemin_facultatif("relief-fin")?,
             luminance_nuit: c.reel("luminance-nuit", 0.0..=1e4)?,
             altitude_nuages: c.reel("altitude-nuages", 0.0..=3e4)?,
-            atmosphere: lire_atmosphere(c.table("atmosphere")?)?,
+            atmosphere: Box::new(lire_atmosphere(c.table("atmosphere")?)?),
         },
         autre => return erreur(&c.sous("genre"), format!("apparence inconnue « {autre} »")),
     };

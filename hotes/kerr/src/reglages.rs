@@ -7,17 +7,26 @@ use kerr_rendu::moteur::Effets;
 pub const FICHIER: &str = "image.txt";
 
 const NIVEAUX: [&str; 4] = ["économe", "équilibré", "beau", "maximum"];
+/// Un point sur un, sur quatre, sur neuf.
+const MAILLES: [&str; 3] = ["pleine", "moitié", "tiers"];
 const PAS_NUAGES: [u32; 5] = [0, 12, 20, 32, 48];
 
 fn niveau(i: usize) -> Effets {
     let e = Effets::default();
     match i {
-        0 => Effets { pas_nuages: 0, ..e },
-        1 => Effets { pas_nuages: 12, ..e },
+        0 => Effets {
+            pas_nuages: 12,
+            maille_nuages: 3,
+            ..e
+        },
+        1 => Effets {
+            maille_nuages: 3,
+            ..e
+        },
         2 => e,
         _ => Effets {
             pas_nuages: 32,
-            nuages_pleins: true,
+            maille_nuages: 1,
             ..e
         },
     }
@@ -33,6 +42,7 @@ enum Genre {
     Niveau,
     Oui(fn(&mut Effets) -> &mut bool),
     Pas,
+    Maille,
     /// Valeur, bornes et pas.
     Dose(fn(&mut Effets) -> &mut f32, f32, f32),
 }
@@ -59,9 +69,9 @@ const LIGNES: [Ligne; 16] = [
         genre: Genre::Pas,
     },
     Ligne {
-        cle: "nuages-pleins",
-        nom: "Nuages en pleine définition",
-        genre: Genre::Oui(|e| &mut e.nuages_pleins),
+        cle: "finesse-nuages",
+        nom: "Finesse des nuages",
+        genre: Genre::Maille,
     },
     Ligne {
         cle: "ombres-nuages",
@@ -141,6 +151,7 @@ impl Reglages {
                     Genre::Oui(f) => oui(*f(&mut e)),
                     Genre::Pas if e.pas_nuages == 0 => "plats".into(),
                     Genre::Pas => format!("{} pas", e.pas_nuages),
+                    Genre::Maille => MAILLES[e.maille_nuages.clamp(1, 3) as usize - 1].into(),
                     Genre::Dose(f, ..) => format!("{:.0} %", *f(&mut e) * 100.0),
                 };
                 (l.nom, valeur)
@@ -186,6 +197,10 @@ impl Reglages {
                 let i = PAS_NUAGES.iter().rposition(|&p| p <= e.pas_nuages).unwrap_or(0);
                 e.pas_nuages = PAS_NUAGES[cran(i, PAS_NUAGES.len())];
             }
+            Genre::Maille => {
+                let fine = cran(3 - e.maille_nuages.clamp(1, 3) as usize, 3);
+                e.maille_nuages = 3 - fine as u32;
+            }
             Genre::Dose(f, bas, haut) => {
                 let v = f(e);
                 *v = ((*v * 20.0).round() / 20.0 + if plus { 0.05 } else { -0.05 }).clamp(bas, haut);
@@ -224,6 +239,10 @@ impl Reglages {
                 Ok(n) if n <= 64 => e.pas_nuages = n,
                 _ => return false,
             },
+            (Genre::Maille, _) => match MAILLES.iter().position(|m| *m == valeur) {
+                Some(m) => e.maille_nuages = m as u32 + 1,
+                None => return false,
+            },
             (Genre::Dose(f, bas, haut), _) => match valeur.parse::<f32>() {
                 Ok(v) if (*bas..=*haut).contains(&v) => *f(e) = v,
                 _ => return false,
@@ -240,6 +259,11 @@ impl Reglages {
             .map(|l| match l.genre {
                 Genre::Oui(f) => format!("{} {}\n", l.cle, oui(*f(&mut e))),
                 Genre::Pas => format!("{} {}\n", l.cle, e.pas_nuages),
+                Genre::Maille => format!(
+                    "{} {}\n",
+                    l.cle,
+                    MAILLES[e.maille_nuages.clamp(1, 3) as usize - 1]
+                ),
                 Genre::Dose(f, ..) => format!("{} {}\n", l.cle, *f(&mut e)),
                 Genre::Niveau => String::new(),
             })
@@ -303,7 +327,7 @@ mod essais {
         let mut r = Reglages::default();
         assert_eq!(r.lignes()[0].1, "beau");
         assert!(r.poser("contraste", "1") && r.poser("etoiles", "non") && r.poser("niveau", "maximum"));
-        assert!(r.effets.nuages_pleins && !r.effets.etoiles && r.effets.contraste == 1.0);
+        assert!(r.effets.maille_nuages == 1 && !r.effets.etoiles && r.effets.contraste == 1.0);
         assert!(r.poser("nuages", "non"));
         assert_eq!(r.lignes()[0].1, "personnel");
         for (c, v) in [
