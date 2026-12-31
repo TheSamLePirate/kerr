@@ -5,6 +5,8 @@
 
 use kerr_jeu::commande::Commande;
 
+use crate::reglages::Reglages;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Etape {
     Jeu(Commande),
@@ -20,6 +22,8 @@ pub enum Etape {
     /// Oublie les mesures faites jusque-là.
     Mesurer,
     Note(String),
+    /// Réglage de l'image, par sa clé.
+    Effet(String, String),
     /// Détruit le périphérique graphique : le jeu doit s'en relever.
     Perdre,
     /// Ce que le test fait à partir de maintenant, et ce qu'on doit voir.
@@ -109,6 +113,13 @@ pub fn lire(texte: &str) -> Result<Parcours, String> {
                     ));
                 }
             },
+            ("effet", e) => {
+                let (cle, valeur) = e.split_once(' ').ok_or_else(faute)?;
+                if !Reglages::default().poser(cle, valeur.trim()) {
+                    return Err(faute());
+                }
+                Etape::Effet(cle.into(), valeur.trim().into())
+            }
             ("note", n) => Etape::Note(n.into()),
             ("sauver", "") => Etape::Sauver,
             ("ouvrir", "") => Etape::Ouvrir,
@@ -166,6 +177,8 @@ mod essais {
             "0 photo",
             "nan quitter",
             "0 sauver ici",
+            "0 effet nuages",
+            "0 effet nuages parfois",
             "0 etape sans rien à voir",
             "0 etape | rien",
             "duree demain",

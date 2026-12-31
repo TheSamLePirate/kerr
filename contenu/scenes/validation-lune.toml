@@ -1,0 +1,16 @@
+# Scène de validation : le cratère Tycho au lever du Soleil, à 200 km d'altitude. Relief, ombres et Voie lactée.
+format = 1
+base = "terre-lune"
+titre = "Validation : la Lune, cratère Tycho"
+date = 2027-01-17T01:00:00Z
+
+[vue]
+ancre = "kerr:lune"
+cible = "kerr:lune"
+solidaire = true
+longitude = -11.0
+latitude = -51.0
+distance = 1957400.0
+champ = 45.0
+regard-droite = 0.0
+regard-haut = 50.0

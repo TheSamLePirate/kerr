@@ -1,0 +1,16 @@
+# Scène de validation : les Alpes au petit matin, à 220 km d'altitude. Nuages en volume, ombres, air et étoiles.
+format = 1
+base = "terre-lune"
+titre = "Validation : la Terre vue de l'orbite"
+date = 2026-06-21T06:00:00Z
+
+[vue]
+ancre = "kerr:terre"
+cible = "kerr:terre"
+solidaire = true
+longitude = 7.0
+latitude = 42.5
+distance = 6598000.0
+champ = 45.0
+regard-droite = 0.0
+regard-haut = 52.0

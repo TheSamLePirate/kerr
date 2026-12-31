@@ -37,7 +37,7 @@ pub const AIDE: [(&str, &str); 20] = [
     ("F", "tourner avec le corps, ou rester face aux étoiles"),
     ("X  W", "resserrer, élargir le champ"),
     ("+  −", "image plus claire, plus sombre"),
-    ("E", "étoiles toujours visibles, ou comme un appareil photo"),
+    ("R", "régler l'image : nuages, ombres, étoiles, qualité"),
     ("Espace", "pause"),
     ("L  J", "plus vite, moins vite"),
     ("K", "vitesse réelle"),
@@ -60,6 +60,8 @@ pub struct Contexte {
     /// Date en cours de saisie.
     pub saisie: Option<String>,
     pub aide: bool,
+    /// Panneau des réglages ouvert : lignes, et rang de la choisie.
+    pub reglages: Option<(Vec<(&'static str, String)>, usize)>,
     pub masquee: bool,
     pub mesures: Option<Vec<String>>,
     /// Rappel de la touche d'aide, au début.
@@ -291,6 +293,9 @@ pub fn composer(
         p.remplir([gauche, y, l, 2.0 * e], [1.0, 1.0, 1.0, 0.15]);
         p.remplir([gauche, y, l * part.clamp(0.0, 1.0), 2.0 * e], CLAIR);
     }
+    if let Some((lignes, choisie)) = &x.reglages {
+        reglages(&mut p, plume, taille, e, lignes, *choisie);
+    }
     if x.aide {
         aide(&mut p, plume, taille, e);
     } else if x.rappel && !x.masquee {
@@ -417,6 +422,44 @@ fn etiquettes(p: &mut Page, c: &Cliche, noms: &[String], taille: (f32, f32), e: 
             DOUX,
         );
     }
+}
+
+/// À droite, sans fond qui cache la scène : on règle en regardant l'effet.
+fn reglages(
+    p: &mut Page,
+    plume: &Plume,
+    taille: (f32, f32),
+    e: f32,
+    lignes: &[(&'static str, String)],
+    choisie: usize,
+) {
+    let corps = 14.0 * e;
+    let (l, h) = (400.0 * e, (lignes.len() as f32 * 26.0 + 66.0) * e);
+    let (x, y) = (taille.0 - l - 24.0 * e, ((taille.1 - h) * 0.5).max(110.0 * e));
+    p.remplir([x, y, l, h], [0.02, 0.03, 0.05, 0.80]);
+    for (i, (nom, valeur)) in lignes.iter().enumerate() {
+        let ligne = y + (32.0 + i as f32 * 26.0) * e;
+        if i == choisie {
+            p.remplir([x, ligne - 18.0 * e, l, 26.0 * e], [1.0, 1.0, 1.0, 0.12]);
+        }
+        let teinte = if i == choisie { CLAIR } else { DOUX };
+        p.ecrire(Police::Texte, corps, (x + 20.0 * e, ligne), *nom, teinte);
+        let w = plume.largeur(Police::Texte, corps, valeur);
+        p.ecrire(
+            Police::Texte,
+            corps,
+            (x + l - 20.0 * e - w, ligne),
+            valeur.as_str(),
+            teinte,
+        );
+    }
+    p.ecrire(
+        Police::Texte,
+        12.0 * e,
+        (x + 20.0 * e, y + h - 14.0 * e),
+        "flèches : choisir et changer     R : fermer",
+        DISCRET,
+    );
 }
 
 fn aide(p: &mut Page, plume: &Plume, taille: (f32, f32), e: f32) {

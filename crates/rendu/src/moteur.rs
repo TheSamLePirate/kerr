@@ -253,14 +253,76 @@ pub struct Atelier {
     repete: wgpu::Sampler,
 }
 
+/// Effets que le joueur allume, éteint ou règle. L'image reste juste sans eux, sauf ce que chacun porte.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effets {
+    /// Étoiles visibles même près d'une Terre en plein soleil. Sinon, comme un appareil photo.
+    pub etoiles: bool,
+    pub nuages: bool,
+    /// Pas du volume des nuages. Zéro : couche plate, comme de très loin.
+    pub pas_nuages: u32,
+    /// Volume calculé pour chaque point de l'image, au lieu d'un sur quatre.
+    pub nuages_pleins: bool,
+    pub ombres_nuages: bool,
+    pub ombres_relief: bool,
+    pub air: bool,
+    pub villes: bool,
+    /// Soleil et ciel dans l'eau.
+    pub reflets: bool,
+    pub relief: bool,
+    /// Lumière diffusée par l'optique.
+    pub halo: bool,
+    /// Développement de l'image. Un : neutre.
+    pub contraste: f32,
+    pub couleur: f32,
+}
+
+impl Default for Effets {
+    fn default() -> Self {
+        Self {
+            etoiles: true,
+            nuages: true,
+            pas_nuages: 20,
+            nuages_pleins: false,
+            ombres_nuages: true,
+            ombres_relief: true,
+            air: true,
+            villes: true,
+            reflets: true,
+            relief: true,
+            halo: true,
+            contraste: 1.25,
+            couleur: 1.15,
+        }
+    }
+}
+
+impl Effets {
+    /// Rangs lus par `commun.wgsl`.
+    fn bits(&self) -> u32 {
+        [
+            self.nuages,
+            self.ombres_nuages,
+            self.ombres_relief,
+            self.air,
+            self.villes,
+            self.reflets,
+            self.relief,
+            self.nuages_pleins,
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| u32::from(v) << i)
+        .sum()
+    }
+}
+
 /// Exposition d'un œil habitué au noir : quatre fois moins que la nuit complète, assez pour lire la Voie lactée.
 pub const CIEL_VISIBLE: f32 = 100.0;
 
 /// Programmes et réglages, communs à toutes les scènes.
 pub struct Moteur {
-    /// Plus petite exposition du ciel étoilé, en part de cd/m². Zéro : comme un appareil photo, une Terre en plein soleil
-    /// éteint les étoiles. [`CIEL_VISIBLE`] : elles restent là, sans rien changer à la lumière des corps.
-    pub ciel: f32,
+    pub effets: Effets,
     atelier: Arc<Atelier>,
     d_halo: wgpu::BindGroupLayout,
     d_sortie: wgpu::BindGroupLayout,
@@ -268,6 +330,8 @@ pub struct Moteur {
     roche: wgpu::RenderPipeline,
     terre_eteindre: wgpu::RenderPipeline,
     terre_ajouter: wgpu::RenderPipeline,
+    nuager: wgpu::RenderPipeline,
+    d_volume: wgpu::BindGroupLayout,
     voie: wgpu::RenderPipeline,
     etoiles: wgpu::RenderPipeline,
     halo_reduire: wgpu::RenderPipeline,
@@ -402,6 +466,9 @@ struct Cible {
     /// Exposition appliquée à cette image. Celle du tampon d'état sert déjà à la suivante.
     appliquee: wgpu::Buffer,
     halo: Vec<wgpu::TextureView>,
+    /// Volume des nuages, à demi-définition.
+    volume: wgpu::TextureView,
+    g_volume: wgpu::BindGroup,
     g_compter: wgpu::BindGroup,
     g_reduire: Vec<wgpu::BindGroup>,
     g_agrandir: Vec<wgpu::BindGroup>,
@@ -497,6 +564,7 @@ impl Moteur {
                 Grille, Pile, Grille, Pile, Volume, Filtre,
             ],
         );
+        let d_volume = disposition(p, "volume", points, &[Image]);
         let d_ciel = disposition(p, "ciel", tout, &[Image, Filtre, Stockage]);
         let d_halo = disposition(p, "halo", points, &[Image, Filtre]);
         let d_sortie = disposition(p, "sortie", points, &[Image, Image, Filtre, Uniforme]);
@@ -598,7 +666,25 @@ impl Moteur {
             etoile: corps(&m_etoile, "dessiner", &d_etoile, couvrir),
             roche: corps(&m_roche, "dessiner", &d_roche, couvrir),
             terre_eteindre: corps(&m_terre, "eteindre", &d_terre, eteindre),
-            terre_ajouter: corps(&m_terre, "ajouter", &d_terre, ajouter),
+            terre_ajouter: dessin(
+                &m_terre,
+                "plein_ecran",
+                "ajouter",
+                &[&d_image, &d_terre, &d_volume],
+                Some(ajouter),
+                LUMIERE,
+                false,
+            ),
+            nuager: dessin(
+                &m_terre,
+                "plein_ecran",
+                "nuager",
+                &[&d_image, &d_terre],
+                None,
+                LUMIERE,
+                false,
+            ),
+            d_volume,
             voie: corps(&m_ciel, "voie_lactee", &d_ciel, derriere),
             etoiles: dessin(
                 &m_ciel,
@@ -609,7 +695,7 @@ impl Moteur {
                 LUMIERE,
                 true,
             ),
-            ciel: 0.0,
+            effets: Effets::default(),
             halo_reduire: dessin(&m_halo, "ecran", "reduire", &[&d_halo], None, LUMIERE, false),
             halo_agrandir: dessin(
                 &m_halo,
@@ -696,6 +782,7 @@ impl Moteur {
         let halo: Vec<_> = (1..=NIVEAUX_HALO)
             .map(|n| texture(taille.0 >> n, taille.1 >> n))
             .collect();
+        let volume = texture(taille.0.div_ceil(2), taille.1.div_ceil(2));
         let filtre = || wgpu::BindingResource::Sampler(&self.atelier.lisse);
         let lit = |v: &wgpu::TextureView| groupe(p, &self.d_halo, &[image(v), filtre()]);
         self.cible = Some(Cible {
@@ -726,6 +813,8 @@ impl Moteur {
             ),
             appliquee: p.tampon(&[0; 16], wgpu::BufferUsages::COPY_SRC),
             taille,
+            g_volume: groupe(p, &self.d_volume, &[image(&volume)]),
+            volume,
             lumiere,
             halo,
         });
@@ -767,8 +856,16 @@ impl Moteur {
             f.avancer(p, d.dt.as_secs_f32(), d.coupe);
         }
         let lots = scene.preparer(p, d.cliche, &proj);
-        p.queue
-            .write_buffer(&self.r_sortie, 0, &octets(&[DISPERSION, 0.0, 0.0, 0.0]));
+        p.queue.write_buffer(
+            &self.r_sortie,
+            0,
+            &octets(&[
+                if self.effets.halo { DISPERSION } else { 0.0 },
+                self.effets.contraste.into(),
+                self.effets.couleur.into(),
+                0.0,
+            ]),
+        );
 
         if d.coupe {
             for _ in 0..REPRISES {
@@ -815,9 +912,14 @@ impl Moteur {
         let b = d.cliche.beta;
         let v = [
             [proj.largeur, proj.hauteur, proj.focale, d.cliche.annees],
-            [droite.x, droite.y, droite.z, f64::from(self.ciel)],
-            [haut.x, haut.y, haut.z, 0.0],
-            [arriere.x, arriere.y, arriere.z, 0.0],
+            [
+                droite.x,
+                droite.y,
+                droite.z,
+                f64::from(if self.effets.etoiles { CIEL_VISIBLE } else { 0.0 }),
+            ],
+            [haut.x, haut.y, haut.z, f64::from(self.effets.bits())],
+            [arriere.x, arriere.y, arriere.z, f64::from(self.effets.pas_nuages)],
             [b.x, b.y, b.z, DISPERSION],
         ];
         p.queue.write_buffer(&self.image, 0, &octets(v.as_flattened()));
@@ -869,8 +971,23 @@ impl Moteur {
             b: 0.0,
             a: 1.0,
         });
-        let mut r = self.passe(e, 0, (true, true), &c.lumiere, vide);
+        let terre = lots
+            .iter()
+            .rfind(|l| matches!(scene.corps[l.corps].genre, Genre::Terre { .. }))
+            .filter(|_| self.effets.nuages && self.effets.pas_nuages > 0 && !self.effets.nuages_pleins);
+        if let Some(l) = terre {
+            let mut r = self.passe(e, 0, (true, false), &c.volume, vide);
+            let (x, y, largeur, hauteur) = l.rectangle;
+            let (x1, y1) = ((x + largeur).div_ceil(2), (y + hauteur).div_ceil(2));
+            r.set_scissor_rect(x / 2, y / 2, x1 - x / 2, y1 - y / 2);
+            r.set_bind_group(0, &self.g_image, &[]);
+            r.set_bind_group(1, &scene.corps[l.corps].groupe, &[]);
+            r.set_pipeline(&self.nuager);
+            r.draw(0..3, 0..1);
+        }
+        let mut r = self.passe(e, 0, (terre.is_none(), true), &c.lumiere, vide);
         r.set_bind_group(0, &self.g_image, &[]);
+        r.set_bind_group(2, &c.g_volume, &[]);
         for l in lots {
             let c = &scene.corps[l.corps];
             let (x, y, largeur, hauteur) = l.rectangle;

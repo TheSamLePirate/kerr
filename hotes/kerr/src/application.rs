@@ -12,7 +12,7 @@ use kerr_mesures::identite::Nom;
 use kerr_mesures::math::hypot;
 use kerr_mesures::temps::{Duree, Instant, Monotone};
 use kerr_rendu::fenetre::{Prise, Surface};
-use kerr_rendu::moteur::{CIEL_VISIBLE, Demande, Moteur, SceneGpu};
+use kerr_rendu::moteur::{Demande, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, ErreurGpu, Peripherique};
 use kerr_rendu::texte::{Page, Plume};
 use kerr_services::stockage::{self, Source};
@@ -33,6 +33,7 @@ use crate::interface::{self, Bandeau, Contexte, chrono};
 use crate::lancement::Options;
 use crate::mesures::{Image, Mesures};
 use crate::parcours::Etape;
+use crate::reglages::{self, Reglages};
 
 const FICHIER: &str = "partie.kerr";
 /// Cadence la plus haute, décidée par Sam.
@@ -102,8 +103,8 @@ struct Application {
     /// Dernière image montrée : la période va d'une présentation à la suivante, attentes et blocages compris.
     montree: Option<Instant<Monotone>>,
     cadence: Cadence,
-    /// Ciel vu comme par un appareil photo : une Terre en plein soleil éteint les étoiles.
-    photographe: bool,
+    reglages: Reglages,
+    reglages_ouverts: bool,
     /// Images dessinées sans être montrées. Elles n'entrent dans aucune mesure.
     non_montrees: u64,
     /// Prochaine image sans rapport avec la précédente.
@@ -139,6 +140,12 @@ pub fn executer(options: Options) -> Result<(), String> {
     let boucle = EventLoop::new().map_err(|e| e.to_string())?;
     boucle.set_control_flow(ControlFlow::Poll);
     let zero = horloge.maintenant();
+    // Un test part toujours des mêmes réglages : ses images et ses mesures se comparent.
+    let reglages = Dossier::ouvrir(&options.sauvegardes)
+        .ok()
+        .filter(|_| options.parcours.est_vide())
+        .and_then(|d| stockage::relire(&d, reglages::FICHIER, |o| String::from_utf8(o.to_vec()).ok()))
+        .map_or_else(Reglages::default, |(t, _)| Reglages::lire(&t));
     let mut a = Application {
         horloge,
         chargeur: Some(chargeur),
@@ -149,7 +156,8 @@ pub fn executer(options: Options) -> Result<(), String> {
         cachee: false,
         montree: None,
         cadence: Cadence::new(60.0, IMAGES_MAX),
-        photographe: false,
+        reglages,
+        reglages_ouverts: false,
         non_montrees: 0,
         coupe: true,
         image: 0,
@@ -270,7 +278,7 @@ impl Application {
         );
         let p = Arc::new(p);
         let mut moteur = Moteur::new(&p, surface.format()).map_err(|e| e.to_string())?;
-        moteur.ciel = if self.photographe { 0.0 } else { CIEL_VISIBLE };
+        moteur.effets = self.reglages.effets;
         let police = |n: &str| {
             let f = self.options.contenu.join("polices").join(n);
             std::fs::read(&f).map_err(|e| format!("{} : {e}", f.display()))
@@ -438,6 +446,21 @@ impl Application {
                 Commande::Aller(n)
             });
         }
+        if self.reglages_ouverts {
+            match e.logical_key.as_ref() {
+                Key::Named(NamedKey::ArrowUp) => self.reglages.monter(-1),
+                Key::Named(NamedKey::ArrowDown) => self.reglages.monter(1),
+                Key::Named(NamedKey::ArrowLeft) => self.reglages.changer(false),
+                Key::Named(NamedKey::ArrowRight) => self.reglages.changer(true),
+                Key::Named(NamedKey::Escape) => return self.basculer_reglages(),
+                _ => return self.touche_ordinaire(boucle, e),
+            }
+            return self.appliquer_reglages();
+        }
+        self.touche_ordinaire(boucle, e);
+    }
+
+    fn touche_ordinaire(&mut self, boucle: &ActiveEventLoop, e: &KeyEvent) {
         let geste = |g: Geste| Commande::Geste(g);
         let pas = 0.08;
         let orbite = |x: f64, y: f64| {
@@ -502,7 +525,7 @@ impl Application {
                     });
                     self.contexte.saisie = Some(texte.unwrap_or_default());
                 }
-                "e" => self.basculer_ciel(),
+                "r" => self.basculer_reglages(),
                 "s" => self.sauvegarder(),
                 "o" => self.rouvrir(),
                 "g" => self.scene_suivante(),
@@ -578,10 +601,29 @@ impl Application {
         }
     }
 
-    fn basculer_ciel(&mut self) {
-        self.photographe = !self.photographe;
+    /// Donne les réglages au moteur, et au panneau s'il est ouvert.
+    fn appliquer_reglages(&mut self) {
         if let Some(g) = &mut self.gpu {
-            g.moteur.ciel = if self.photographe { 0.0 } else { CIEL_VISIBLE };
+            g.moteur.effets = self.reglages.effets;
+        }
+        self.contexte.reglages = self
+            .reglages_ouverts
+            .then(|| (self.reglages.lignes(), self.reglages.choisie));
+    }
+
+    /// Ouvre ou ferme le panneau. En le fermant, les choix sont gardés pour la prochaine fois.
+    fn basculer_reglages(&mut self) {
+        self.reglages_ouverts = !self.reglages_ouverts;
+        self.appliquer_reglages();
+        if self.reglages_ouverts {
+            return;
+        }
+        let texte = self.reglages.ecrire();
+        let r = Dossier::ouvrir(&self.options.sauvegardes).and_then(|mut d| {
+            stockage::publier(&mut d, reglages::FICHIER, "jeu", texte.as_bytes(), |_| true)
+        });
+        if let Err(e) = r {
+            self.dire(format!("Réglages non gardés : {e}"));
         }
     }
 
@@ -694,6 +736,10 @@ impl Application {
                     self.perte_attendue = Some(self.reprises);
                 }
                 Etape::Note(n) => println!("{n}"),
+                Etape::Effet(cle, valeur) => {
+                    self.reglages.poser(&cle, &valeur);
+                    self.appliquer_reglages();
+                }
                 Etape::Bilan(n) => {
                     if let Some(m) = &mut self.mesures {
                         println!("{}", m.clore(&n));

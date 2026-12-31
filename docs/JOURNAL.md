@@ -2,6 +2,18 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Nuages en volume, réglages de l'image, scènes de validation
+
+- **Nuages en volume** : couche de 1 à 11 km parcourue pas à pas. La carte satellite dit où, un bruit en trois dimensions dit la forme. Le Soleil s'affaiblit en les traversant, la lumière rebondit quatre fois au plus (Wrenninge, 2013). Le ciel éclaire les sommets, le sol les bases.
+- **Ombres au sol** calculées à travers le même volume. Encore discrètes : le voile bleu de l'air les remplit.
+- **Demi-définition par défaut**, puis remise à l'échelle. La pleine définition est un réglage. De loin, au-delà d'environ 1,5 km par point d'image, la couche plate prend le relais en fondu.
+- **Panneau de réglages, touche R** : quinze lignes, quatre niveaux, gardé d'une partie à l'autre. Un test part toujours des réglages par défaut. Un essai vérifie que dix interrupteurs changent l'image là où ils doivent.
+- **Développement de l'image** : contraste et couleur réglables, ligne « neutre » pour l'ancien rendu. Les épreuves de lumière en lux se font sans lui.
+- **Défaut attrapé par un essai existant** : sous l'éclipse, le volume gardait la lumière du ciel. Corrigé.
+- **Coût, M1 Max, 1 920 × 1 080**, au plus court sur 30 images : vue à 220 km, 7,6 ms avec des nuages plats, 8,5 avec 16 pas à demi-définition, 30,6 en pleine définition avec 24 pas sur une machine chargée. Scènes de validation, réglage « beau » : Terre 9,6 ms, Lune 6,3.
+- **Dans la vraie fenêtre** (`outils/validation.sh`, 52 s) : médiane à 16,8 ms, soit 60 images par seconde, Terre et Lune. Images au-delà de 20,8 ms : 0,7 et 0,2 %. Les captures d'écran font des blocages de 0,3 à 1,5 s. **Machine non réservée, un seul passage** : ce n'est pas la mesure de référence. Rien sur Mac mini.
+- **À reprendre** : textes peu lisibles sur les nuages clairs, ombres au sol à renforcer, sol de la Terre flou à 220 km.
+
 ## 2026-12-31 · J03 · Lot visuel, première passe : étoiles et nuages
 
 - **Étoiles et Voie lactée visibles** à côté d'une Terre en plein soleil (D-032). Elles étaient dans les données, l'exposition les éteignait. Un essai vérifie que la Terre ne change pas. Touche E pour l'ancien rendu.

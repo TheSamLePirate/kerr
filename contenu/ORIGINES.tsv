@@ -36,3 +36,5 @@ terre/nuit/zm.jpg	photographie	NASA Earth Observatory, Black Marble 2016 (Román
 terre/nuit/zp.jpg	photographie	NASA Earth Observatory, Black Marble 2016 (Román et al. 2018), VIIRS, par GIBS, https://gibs.earthdata.nasa.gov	Domaine public (NASA), citer GIBS et ESDIS	fabrique/gibs.py puis images.py nuit	33f4924e59e07364b930e6a7cac20276
 terre/relief.elv	relief	NOAA NCEI, ETOPO 2022, https://doi.org/10.25921/fd45-gt74, repris de Black Hole GPU f38338a4e assets/earth/relief-high.bin	Domaine public (NOAA)	scripts/build-earth-relief.py de Black Hole GPU	e692b237b0de243149918a4eac3c9d49
 scenes/lune-seule.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	46e3ee39a4e50f009f615a1fbdf38545
+scenes/validation-terre.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	acd3f521e95721f40ee0b0b95d1f79be
+scenes/validation-lune.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	6be9a02959a14403dce437e14b24bf50

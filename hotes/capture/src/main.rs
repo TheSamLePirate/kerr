@@ -4,7 +4,9 @@
 //!
 //! Clés : taille=1920x1080, contenu=<dossier>, finesse=haute|moyenne|basse, adaptateur=logiciel, date=<UTC>,
 //! ancre, cible, longitude, latitude, distance, champ, droite, haut, correction, solidaire=oui|non,
-//! ciel=<exposition au moins, 0 pour un appareil photo>.
+//! pas-nuages=<pas du volume, 0 : plats>,
+//! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-relief, air, villes, reflets,
+//! relief, halo>, nuages-pleins=oui, contraste=1.25, couleur=1.15.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -18,7 +20,7 @@ use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
 use kerr_mesures::temps::{DateUtc, Duree};
 use kerr_rendu::cartes::{Finesse, Pret, taches};
-use kerr_rendu::moteur::{Archives, CIEL_VISIBLE, Demande, Moteur};
+use kerr_rendu::moteur::{Archives, Demande, Effets, Moteur};
 use kerr_rendu::peripherique::{Adaptateur, Peripherique};
 use kerr_vue::cliche::Cliche;
 use kerr_vue::point::Point;
@@ -77,7 +79,7 @@ fn executer(args: &[String]) -> Resultat<()> {
     let (mut taille, mut finesse, mut adaptateur, mut quand) =
         ((1920, 1080), Finesse::Haute, Adaptateur::Materiel, scene.date);
     let mut mesurees = 0u32;
-    let mut ciel = CIEL_VISIBLE;
+    let mut effets = Effets::default();
     for (k, v) in cles {
         let degres = || v.parse().map(Radians::depuis_degres);
         let corps = || Nom::new(&format!("kerr:{v}")).map_err(|_| "nom de corps refusé");
@@ -95,7 +97,26 @@ fn executer(args: &[String]) -> Resultat<()> {
                 }
             }
             "adaptateur" if v == "logiciel" => adaptateur = Adaptateur::Logiciel,
-            "ciel" => ciel = v.parse()?,
+            "pas-nuages" => effets.pas_nuages = v.parse()?,
+            "contraste" => effets.contraste = v.parse()?,
+            "couleur" => effets.couleur = v.parse()?,
+            "nuages-pleins" => effets.nuages_pleins = v == "oui",
+            "sans" => {
+                for e in v.split(',') {
+                    *match e {
+                        "etoiles" => &mut effets.etoiles,
+                        "nuages" => &mut effets.nuages,
+                        "ombres-nuages" => &mut effets.ombres_nuages,
+                        "ombres-relief" => &mut effets.ombres_relief,
+                        "air" => &mut effets.air,
+                        "villes" => &mut effets.villes,
+                        "reflets" => &mut effets.reflets,
+                        "relief" => &mut effets.relief,
+                        "halo" => &mut effets.halo,
+                        _ => return Err(format!("effet inconnu : {e}").into()),
+                    } = false;
+                }
+            }
             "mesurer" => mesurees = v.parse()?,
             "date" => quand = date(v)?,
             "ancre" => p.ancre = corps()?,
@@ -126,7 +147,7 @@ fn executer(args: &[String]) -> Resultat<()> {
     println!("{}", gpu.fiche());
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut moteur = Moteur::new(&gpu, format).map_err(|e| e.to_string())?;
-    moteur.ciel = ciel;
+    moteur.effets = effets;
     let (tables, fautes) = kerr_hote::contenus::tables(&racine, &scene);
     for f in fautes {
         eprintln!("! {f}");

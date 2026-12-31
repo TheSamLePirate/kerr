@@ -20,6 +20,8 @@
 @group(1) @binding(15) var pile_eau: texture_2d_array<f32>;
 @group(1) @binding(16) var bruit: texture_3d<f32>;
 @group(1) @binding(17) var repete: sampler;
+// Volume des nuages calculé à demi-définition, juste avant : lumière exposée, puis part du fond qui passe.
+@group(2) @binding(0) var volume_demi: texture_2d<f32>;
 
 // Transmission vers une source de rayon apparent `taille`, qui se couche progressivement derrière l'horizon.
 fn vers_source(r: f32, mu: f32, taille: f32) -> vec3f {
@@ -62,6 +64,9 @@ struct Trajet {
 // Contre 96, 48 et 192 pas, les nombres retenus (8, 3 et 20) s'écartent de deux niveaux sur 255 au plus : sol, limbe, soir.
 fn traverser(r: Rayon, a: f32, b: f32, pas: i32, serre: f32) -> Trajet {
     var t = Trajet(vec3f(0.0), vec3f(1.0));
+    if !effet(AIR) {
+        return t;
+    }
     let g = air.aerosols.w;
     var phases: array<vec2f, 2>;
     for (var j = 0; j < 2; j++) {
@@ -199,6 +204,151 @@ fn sculpter(c: f32, g: f32) -> f32 {
     return clamp(c + 0.75 * g * part, 0.0, 1.0);
 }
 
+// Nuages en volume. La carte dit où, un bruit en trois dimensions dit la forme : base commune, sommets d'autant plus
+// hauts que la carte est claire. Altitudes de la couche [m].
+const NUAGE_BAS = 1000.0;
+const NUAGE_HAUT = 11000.0;
+// Extinction au cœur d'un nuage [1/m] : quelques centaines de mètres suffisent à cacher le sol.
+const NUAGE_DENSE = 3.2e-3;
+
+struct Goutte {
+    // Extinction [par rayon].
+    extinction: f32,
+    // Place dans la couche, de la base au sommet.
+    hauteur: f32,
+};
+fn goutte(p: vec3f, q: Prises, largeur: f32, fin: bool) -> Goutte {
+    let l = length(p);
+    let x = clamp(((l - 1.0) / corps.a.x - NUAGE_BAS) / (NUAGE_HAUT - NUAGE_BAS), 0.0, 1.0);
+    let n = p / l;
+    let c = textureSampleLevel(nuages, carte, n, max(log2(q.largeur * f32(textureDimensions(nuages).x)), 0.0)).r;
+    if c < 0.02 {
+        return Goutte(0.0, x);
+    }
+    let part = smoothstep(0.0, 0.2, c);
+    let creux = 0.10 + 0.74 * pow(x, 1.4);
+    // Voiles fins que la carte montre sans masse : une brume basse et légère.
+    let voile_fin = 0.05 * c * (1.0 - smoothstep(0.1, 0.5, x));
+    let ampleur = part * (0.62 + 0.5 * x);
+    // Même le plus fort du bruit n'y ferait pas de nuage : inutile de le lire.
+    if c + 0.62 * ampleur <= creux {
+        return Goutte(voile_fin * NUAGE_DENSE / corps.a.x, x);
+    }
+    let g = grain(p, select(max(largeur, 1.2e-4), largeur, fin));
+    // Le bruit pèse plus en haut : la base reste plate, les sommets bourgeonnent.
+    let dense = smoothstep(0.0, 0.2, c + g * ampleur - creux) * smoothstep(0.0, 0.03, x);
+    return Goutte((dense + voile_fin) * NUAGE_DENSE / corps.a.x, x);
+}
+
+// Épaisseur optique vers la source. Pas croissants : le détail proche compte, le lointain se devine.
+fn epaisseur(p: vec3f, u: vec3f, q: Prises, largeur: f32) -> f32 {
+    var somme = 0.0;
+    var avant = 0.0;
+    var pas = 350.0 * corps.a.x;
+    for (var i = 0; i < 5; i++) {
+        let s = avant + 0.5 * pas;
+        somme += goutte(p + u * s, q, max(largeur, 0.35 * pas), i < 2).extinction * pas;
+        avant += pas;
+        pas *= 2.1;
+    }
+    return somme;
+}
+fn henyey(g: f32, c: f32) -> f32 {
+    return (1.0 - g * g) / (4.0 * PI * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5));
+}
+// Lumière qui sort d'une goutte vers l'œil : la directe, puis celle qui a rebondi plusieurs fois, plus diffuse et moins
+// arrêtée (Wrenninge, 2013). Lobe vers l'avant, et un peu vers l'arrière pour le liseré.
+fn diffuser(tau: f32, c: f32) -> f32 {
+    var somme = 0.0;
+    var poids = 1.0;
+    var arret = 1.0;
+    var g = 1.0;
+    for (var i = 0; i < 4; i++) {
+        somme += poids * exp(-tau * arret) * mix(henyey(-0.3 * g, c), henyey(0.8 * g, c), 0.7);
+        poids *= 0.62;
+        arret *= 0.33;
+        g *= 0.5;
+    }
+    return somme;
+}
+
+struct Volume {
+    lumiere: vec3f,
+    passe: f32,
+    // Abscisse moyenne de ce qu'on voit.
+    s: f32,
+};
+fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, largeur: f32, q: Prises, graine: f32) -> Volume {
+    var v = Volume(vec3f(0.0), 1.0, a);
+    let long = b - a;
+    // Vu d'en haut, dix kilomètres. Rasant, des centaines : le pas s'allonge, et l'air cache alors le détail.
+    let pas = long / f32(pas_max);
+    var poids = 0.0;
+    var place = 0.0;
+    let soleil = corps.lumieres[0];
+    let u = soleil.direction.xyz;
+    let c = dot(r.d, u);
+    for (var i = 0; i < pas_max; i++) {
+        let s = a + (f32(i) + graine) * pas;
+        let p = r.q + r.d * s;
+        let k = goutte(p, q, largeur, true);
+        if k.extinction <= 0.0 {
+            continue;
+        }
+        let n = normalize(p);
+        let haut = length(p);
+        let mu = dot(n, u);
+        var source = vec3f(0.0);
+        let j = sources(mu, mu);
+        // Sous une éclipse, le ciel et le sol s'assombrissent avec le Soleil.
+        let recu = soleil.eclairement.rgb * eclipse(p);
+        if j.x == 0 {
+            let tau = epaisseur(p, u, q, largeur);
+            source += recu * vers_source(haut, mu, soleil.direction.w) * diffuser(tau, c);
+        }
+        if j.y == 1 {
+            let lune = corps.lumieres[1];
+            source += lune.eclairement.rgb * vers_source(haut, dot(n, lune.direction.xyz), lune.direction.w) * 0.12;
+        }
+        // Ciel au-dessus, sol en dessous : le flanc bas d'un nuage est plus sombre que son sommet.
+        let ciel_ici = recu * eclairement_ciel(haut, mu) * mix(0.25, 1.0, k.hauteur) / (4.0 * PI);
+        let sol_ici = recu * max(mu, 0.0) * 0.12 * (1.0 - 0.6 * k.hauteur) / (4.0 * PI);
+        source += ciel_ici * 2.0 + sol_ici;
+        let etape = exp(-k.extinction * pas);
+        let vu = v.passe * (1.0 - etape);
+        v.lumiere += vu * source;
+        place += vu * s;
+        poids += vu;
+        v.passe *= etape;
+        if v.passe < 0.01 {
+            v.passe = 0.0;
+            break;
+        }
+    }
+    v.s = select(0.5 * (a + b), place / max(poids, 1e-6), poids > 1e-4);
+    return v;
+}
+
+// Part de la lumière qui atteint le sol à travers les nuages, vers la source u.
+fn ombre_nuages(p: vec3f, n: vec3f, u: vec3f, mu: f32, q: Prises, largeur: f32) -> f32 {
+    if !effet(NUAGES) || !effet(OMBRES_NUAGES) {
+        return 1.0;
+    }
+    if image.arriere.w <= 0.0 || largeur > 2.4e-4 {
+        let decale = normalize(n + (u - n * mu) * (corps.a.y / max(mu, 0.15)));
+        return 1.0 - 0.85 * voile(sculpter(lire_cube(nuages, decale, q).r, grain(decale, largeur))).opacite;
+    }
+    let penche = max(mu, 0.12);
+    var tau = 0.0;
+    for (var i = 0; i < 6; i++) {
+        let h = mix(NUAGE_BAS, NUAGE_HAUT * 0.75, (f32(i) + 0.5) / 6.0);
+        tau += goutte(p + u * (h * corps.a.x / penche), q, max(largeur, 1.2e-4), true).extinction;
+    }
+    tau *= (NUAGE_HAUT * 0.75 - NUAGE_BAS) / 6.0 * corps.a.x / penche;
+    // Un nuage épais laisse encore passer une lumière diffuse.
+    return mix(0.06, 1.0, exp(-0.8 * tau));
+}
+
 fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
     let e = empreinte(r, s, n);
     let q = prises(n, e);
@@ -207,7 +357,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
     let rivage = lire_fine(grille_eau, pile_eau, carte, n, e.x, e.y, corps.fines[1]);
     let mer = mix(lire_cube(eau, n, q).r, rivage.r, rivage.a);
     let largeur = sqrt(length(e.x) * length(e.y));
-    let bosse = mix(normale_relief(n, largeur), n, mer);
+    let bosse = select(n, mix(normale_relief(n, largeur), n, mer), effet(RELIEF));
     let vue = -r.d;
     var total = vec3f(0.0);
     let hauteur_soleil = dot(n, corps.lumieres[0].direction.xyz);
@@ -222,15 +372,13 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
         if mu < -0.12 {
             continue;
         }
-        // Ombre du nuage qui se trouve entre ce lieu et la source.
-        let decale = normalize(n + (u - n * mu) * (corps.a.y / max(mu, 0.15)));
-        let ombre = 1.0 - 0.85 * voile(sculpter(lire_cube(nuages, decale, q).r, grain(decale, largeur))).opacite;
+        let ombre = ombre_nuages(p, n, u, mu, q, largeur);
         let cache = select(1.0, eclipse(p), j == 0);
         let direct = l.eclairement.rgb * vers_source(1.0, mu, l.direction.w) * (ombre * cache);
-        let diffus = l.eclairement.rgb * eclairement_ciel(1.0, mu) * (mix(0.45, 1.0, ombre) * cache);
+        let diffus = l.eclairement.rgb * eclairement_ciel(1.0, mu) * (mix(0.35, 1.0, ombre) * cache);
         let frappe = max(dot(bosse, u), 0.0) * smoothstep(-0.01, 0.02, mu);
         total += couleur / PI * (direct * frappe + diffus);
-        if mer > 0.0 {
+        if mer > 0.0 && effet(REFLETS) {
             // Reflet sur les pentes de vagues de Cox et Munk, Fresnel de l'eau.
             let m = normalize(vue + u);
             let cn = max(dot(n, m), 1e-3);
@@ -242,6 +390,9 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
             let fv = 0.02 + 0.98 * pow(1.0 - muv, 5.0);
             total += mer * (direct * smoothstep(0.0, 0.02, mu) * eclat + diffus / PI * fv);
         }
+    }
+    if !effet(VILLES) {
+        return total;
     }
     // Sodium en périphérie, diodes plus blanches dans les centres denses. Éteintes le jour.
     let code = lire_cube(nuit, n, q).r;
@@ -296,6 +447,42 @@ fn couverture(r: Rayon) -> Couverture {
     return Couverture(part, -sqrt(max(1.0 - r.b2, 0.0)));
 }
 
+// Lumière du volume des nuages le long d'un rayon, et part du fond qui passe.
+fn volume_ici(r: Rayon, place: vec2f, entree: f32, largeur: f32, q: Prises) -> vec4f {
+    let plafond = 1.0 + NUAGE_HAUT * corps.a.x;
+    let plancher = 1.0 + NUAGE_BAS * corps.a.x;
+    if r.b2 >= plafond * plafond {
+        return vec4f(0.0, 0.0, 0.0, 1.0);
+    }
+    let debut = max(-sqrt(max(plafond * plafond - r.b2, 0.0)), entree);
+    let bout = max(select(-debut, -sqrt(max(plancher * plancher - r.b2, 0.0)), r.b2 < plancher * plancher), debut);
+    // Voisinage de vingt kilomètres : sans nuage là, pas de volume à parcourir.
+    let milieu_ici = normalize(r.q + r.d * (0.5 * (debut + bout)));
+    if textureSampleLevel(nuages, carte, milieu_ici, max(log2(3.0e-3 * f32(textureDimensions(nuages).x)), 0.0)).r < 0.012 {
+        return vec4f(0.0, 0.0, 0.0, 1.0);
+    }
+    let graine = fract(52.9829189 * fract(dot(floor(place), vec2f(0.06711056, 0.00583715))));
+    let v = traverser_nuages(r, debut, bout, i32(image.arriere.w), largeur, q, graine);
+    return vec4f(v.lumiere, v.passe);
+}
+
+// Passe à demi-définition : le volume seul, là où l'image est assez près pour le montrer.
+@fragment
+fn nuager(@builtin(position) place: vec4f) -> @location(0) vec4f {
+    let r = rayon(place.xy * 2.0);
+    let haut = 1.0 + corps.a.y;
+    let entree = r.camera;
+    let s = max(-sqrt(max(haut * haut - r.b2, 0.0)), entree);
+    let n = normale(normalize(r.q + r.d * s));
+    let e = empreinte(r, s, n);
+    let largeur = sqrt(length(e.x) * length(e.y));
+    if !effet(NUAGES) || r.b2 >= haut * haut || largeur >= 2.4e-4 {
+        return vec4f(0.0, 0.0, 0.0, 1.0);
+    }
+    let v = volume_ici(r, place.xy, entree, 1.5 * largeur, prises(n, e));
+    return vec4f(exposer(v.rgb), v.a);
+}
+
 // Première passe : ce qui reste du fond derrière la planète.
 @fragment
 fn eteindre(@builtin(position) place: vec4f) -> @location(0) vec4f {
@@ -343,16 +530,35 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let g = grain(n_nuage, largeur);
         let carte_nuage = lire_cube(nuages, n_nuage, q).r;
         let brut = sculpter(carte_nuage, g);
-        let v = voile(brut);
-        let dessus = traverser(r, entree, s_nuage, 8, s_nuage);
+        var v = voile(brut);
+        if !effet(NUAGES) {
+            v.opacite = 0.0;
+        }
+        // Le volume quand l'image peut le montrer, la couche plate de loin, un fondu entre les deux.
+        let part = select(0.0, 1.0 - smoothstep(1.2e-4, 2.4e-4, largeur), image.arriere.w > 0.0 && effet(NUAGES));
+        var volume = vec4f(0.0, 0.0, 0.0, 1.0);
+        if part > 0.0 {
+            if effet(NUAGES_PLEINS) {
+                volume = volume_ici(r, place.xy, entree, largeur, q);
+            } else {
+                volume = textureSampleLevel(volume_demi, lisse, 0.5 * place.xy / vec2f(textureDimensions(volume_demi)), 0.0);
+                volume = vec4f(volume.rgb / exposition.facteur, volume.a);
+            }
+        }
+        let ici = s_nuage;
+        let dessus = traverser(r, entree, ici, 8, ici);
+        let reste = mix(1.0 - v.opacite, volume.a, part);
         var fond = vec3f(0.0);
-        if v.opacite < 0.995 {
-            let dessous = traverser(r, s_nuage, c.fin, 3, c.fin);
+        if reste > 0.005 {
+            let dessous = traverser(r, ici, c.fin, 3, c.fin);
             let p = r.q + r.d * c.fin;
             fond = dessous.lumiere + dessous.passe * sol(p, normale(p), r, c.fin);
         }
-        let voilee = nuage(n_nuage, r, carte_nuage, v, q, g, largeur);
-        lumiere += c.sol * (dessus.lumiere + dessus.passe * mix(fond, voilee, v.opacite));
+        var voilee = volume.rgb * part;
+        if part < 1.0 {
+            voilee += nuage(n_nuage, r, carte_nuage, v, q, g, largeur) * (v.opacite * (1.0 - part));
+        }
+        lumiere += c.sol * (dessus.lumiere + dessus.passe * (fond * reste + voilee));
     }
     return vec4f(exposer(lumiere * corps.d0.w), 0.0);
 }

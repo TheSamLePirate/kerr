@@ -7,6 +7,7 @@ struct Image {
     // Largeur, hauteur [points], distance focale [points], années depuis J2000.
     taille: vec4f,
     // Axes de la caméra en axes inertiels : droite, haut, arrière. droite.w : plus petite exposition du ciel étoilé.
+    // haut.w : effets allumés, un bit chacun. arriere.w : pas du volume des nuages, zéro pour des nuages plats.
     droite: vec4f,
     haut: vec4f,
     arriere: vec4f,
@@ -24,6 +25,19 @@ struct Exposition {
 
 @group(0) @binding(0) var<uniform> image: Image;
 @group(0) @binding(1) var<storage, read> exposition: Exposition;
+
+// Effets que le joueur allume ou éteint. Mêmes rangs que `Effets::bits`.
+const NUAGES = 1u;
+const OMBRES_NUAGES = 2u;
+const OMBRES_RELIEF = 4u;
+const AIR = 8u;
+const VILLES = 16u;
+const REFLETS = 32u;
+const RELIEF = 64u;
+const NUAGES_PLEINS = 128u;
+fn effet(bit: u32) -> bool {
+    return (u32(image.haut.w) & bit) != 0u;
+}
 
 fn exposer(luminance: vec3f) -> vec3f {
     return min(max(luminance, vec3f(0.0)) * exposition.facteur, vec3f(ECRETAGE));

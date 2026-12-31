@@ -3,6 +3,7 @@
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var halo: texture_2d<f32>;
 @group(0) @binding(2) var lisse: sampler;
+// x : part de lumière diffusée par l'optique. y : contraste, z : couleur, un pour une image neutre.
 @group(0) @binding(3) var<uniform> reglage: vec4f;
 
 struct Sommet {
@@ -45,11 +46,18 @@ fn bruit(p: vec2u) -> vec3f {
     return a - b;
 }
 
+// Développement de l'image, comme un tirage photo : creuse les sombres sans brûler les clairs. La lumière calculée ne change pas.
+fn developper(c: vec3f) -> vec3f {
+    let l = max(dot(c, vec3f(0.2126, 0.7152, 0.0722)), 1e-6);
+    let voulu = 0.5 * pow(l / 0.5, reglage.y);
+    return max(mix(vec3f(l), c, reglage.z), vec3f(0.0)) * (voulu / l);
+}
+
 @fragment
 fn afficher(s: Sommet) -> @location(0) vec4f {
     let nette = textureLoad(scene, vec2u(s.place.xy), 0).rgb;
     let diffuse = textureSampleLevel(halo, lisse, s.uv, 0.0).rgb;
     let c = mix(nette, diffuse, reglage.x);
-    let v = srgb(courbe(c * BLANC));
+    let v = srgb(courbe(developper(c * BLANC)));
     return vec4f(v + bruit(vec2u(s.place.xy)) / 255.0, 1.0);
 }

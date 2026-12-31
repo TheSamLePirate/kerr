@@ -19,7 +19,7 @@ use kerr_mesures::repere::Vec3;
 use kerr_mesures::temps::{DateUtc, Instant, Tai};
 use kerr_monde::systeme::Systeme;
 use kerr_rendu::cartes::{Finesse, Pret, taches};
-use kerr_rendu::moteur::{Archives, Demande, Moteur, SceneGpu};
+use kerr_rendu::moteur::{Archives, Demande, Effets, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, Peripherique};
 use kerr_rendu::photometrie;
 use kerr_vue::cliche::Cliche;
@@ -70,7 +70,14 @@ fn banc() -> MutexGuard<'static, Banc> {
             .unwrap();
         println!("{}", p.fiche());
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let moteur = Moteur::new(&p, format).unwrap();
+        let mut moteur = Moteur::new(&p, format).unwrap();
+        // La lumière se mesure sans ce qui n'appartient qu'au goût.
+        moteur.effets = Effets {
+            etoiles: false,
+            contraste: 1.0,
+            couleur: 1.0,
+            ..Effets::default()
+        };
         let gpu = moteur
             .atelier()
             .charger(&p, &scene, &|f| prets.get(f).cloned(), &Archives::default())
@@ -292,9 +299,9 @@ fn les_etoiles_restent_pres_d_une_terre_au_soleil() {
     let t = date(2026, 6, 21, 11, 0);
     let c = b.cliche(&point("terre", "terre", (100.0, 30.0), 3.0e7, 60.0), t);
     let photo = b.rendre(&c).1;
-    b.moteur.ciel = kerr_rendu::moteur::CIEL_VISIBLE;
+    b.moteur.effets.etoiles = true;
     let visible = b.rendre(&c).1;
-    b.moteur.ciel = 0.0;
+    b.moteur.effets.etoiles = false;
     let (l, h) = (TAILLE.0 as usize, TAILLE.1 as usize);
     let (mut allumes, mut terre) = (0, 0);
     for (i, (a, v)) in photo
@@ -614,10 +621,23 @@ fn memes_images_sur_chaque_plateforme() {
             point("terre", "terre", (90.0, 0.0), 4.0e8, 60.0),
             date(2026, 12, 21, 12, 0),
         ),
+        ("nuages", vue_des_nuages(), date(2026, 6, 21, 6, 0)),
+        (
+            "etoiles",
+            point("terre", "terre", (232.0, 12.0), 2.1e7, 60.0),
+            date(2026, 6, 21, 11, 0),
+        ),
     ];
+    let mesure = b.moteur.effets;
     let mut fautes = Vec::new();
     for (nom, p, t) in vues {
         let c = b.cliche(&p, t);
+        // Les deux dernières montrent ce que voit le joueur, développement et étoiles compris.
+        b.moteur.effets = if matches!(nom, "nuages" | "etoiles") {
+            Effets::default()
+        } else {
+            mesure
+        };
         let vue = b.rendre(&c).1;
         let f = racine.join("tests/references").join(format!("{nom}.png"));
         if std::env::var_os("KERR_REFERENCES").is_some() {
@@ -634,6 +654,100 @@ fn memes_images_sur_chaque_plateforme() {
                 &vue,
             );
             fautes.push(nom);
+        }
+    }
+    b.moteur.effets = mesure;
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// Les Alpes au petit matin, d'assez près pour que les nuages prennent leur volume.
+fn vue_des_nuages() -> Point {
+    let mut p = point("terre", "terre", (7.0, 42.5), 6.6e6, 14.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(40.0);
+    p
+}
+
+/// Chaque interrupteur change l'image là où son effet se voit, et la rend une fois rallumé.
+#[test]
+fn chaque_effet_s_eteint() {
+    let mut b = banc();
+    let matin = date(2026, 6, 21, 6, 0);
+    let nuit = point("terre", "terre", (10.0, 45.0), 8.0e6, 60.0);
+    let nuit = Point {
+        solidaire: true,
+        ..nuit
+    };
+    let mer = Point {
+        solidaire: true,
+        ..point("terre", "terre", (12.0, 42.0), 7.6e6, 100.0)
+    };
+    let tycho = Point {
+        solidaire: true,
+        ..point("lune", "lune", (-11.0, -43.0), 1.94e6, 35.0)
+    };
+    type Reglage = fn(&mut Effets);
+    let cas: [(&str, Reglage, Point, Instant<Tai>, f64); 10] = [
+        ("nuages", |e| e.nuages = false, vue_des_nuages(), matin, 5.0),
+        ("volume", |e| e.pas_nuages = 0, vue_des_nuages(), matin, 1.0),
+        (
+            "ombres des nuages",
+            |e| e.ombres_nuages = false,
+            vue_des_nuages(),
+            matin,
+            0.3,
+        ),
+        (
+            "pleine définition",
+            |e| e.nuages_pleins = true,
+            vue_des_nuages(),
+            matin,
+            0.1,
+        ),
+        ("air", |e| e.air = false, vue_des_nuages(), matin, 5.0),
+        ("relief", |e| e.relief = false, vue_des_nuages(), matin, 0.02),
+        (
+            "villes",
+            |e| e.villes = false,
+            nuit,
+            date(2026, 12, 21, 23, 0),
+            5.0,
+        ),
+        (
+            "reflets",
+            |e| e.reflets = false,
+            mer,
+            date(2026, 6, 21, 17, 30),
+            0.5,
+        ),
+        (
+            "ombres du relief",
+            |e| e.ombres_relief = false,
+            tycho.clone(),
+            date(2027, 1, 17, 1, 0),
+            0.05,
+        ),
+        (
+            "contraste",
+            |e| e.contraste = 1.4,
+            tycho,
+            date(2027, 1, 17, 1, 0),
+            2.0,
+        ),
+    ];
+    let depart = b.moteur.effets;
+    let mut fautes = Vec::new();
+    for (nom, changer, p, t, seuil) in cas {
+        let c = b.cliche(&p, t);
+        let avec = b.rendre(&c).1;
+        changer(&mut b.moteur.effets);
+        let sans = b.rendre(&c).1;
+        b.moteur.effets = depart;
+        let ecart = comparer(&avec, &sans).0;
+        let retour = comparer(&avec, &b.rendre(&c).1).0;
+        println!("{nom} : {ecart:.3} niveau");
+        if ecart < seuil || retour > 0.02 {
+            fautes.push((nom, ecart, retour));
         }
     }
     assert!(fautes.is_empty(), "{fautes:?}");

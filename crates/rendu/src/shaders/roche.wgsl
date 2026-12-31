@@ -205,7 +205,7 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let loi = part * 2.0 * mu0 / (mu0 + mu) + (1.0 - part) * mu0;
         var lumiere = source.eclairement.rgb * (loi * table_phase(g) / PI);
         // Le clair de Terre est dix mille fois plus faible que le Soleil : ses ombres ne se voient que la nuit.
-        if corps.b.x > 0.0 && dot(n, u) < 0.85 && (j == 0 || dot(n, corps.lumieres[0].direction.xyz) < 0.0) {
+        if effet(OMBRES_RELIEF) && corps.b.x > 0.0 && dot(n, u) < 0.85 && (j == 0 || dot(n, corps.lumieres[0].direction.xyz) < 0.0) {
             lumiere *= ombre(p + n * (largeur * 0.5), u, source.direction.w, largeur, fine);
         }
         if j == 0 {
