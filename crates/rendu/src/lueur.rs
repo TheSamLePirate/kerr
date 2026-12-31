@@ -6,7 +6,9 @@
 use kerr_mesures::math::{acos, cos, sin};
 use kerr_mesures::repere::Vec3;
 
-use crate::moteur::{Lien, disposition, disposition_depuis, groupe, groupe_depuis, image, module};
+use crate::moteur::{
+    Lien, Vue, calcul_lie, disposition, disposition_depuis, groupe, groupe_depuis, image, module,
+};
 use crate::peripherique::Peripherique;
 use crate::tables::octets;
 
@@ -30,7 +32,7 @@ struct Repere {
 
 impl Repere {
     /// `o` : caméra en espace unité.
-    fn new((o, soleil): (Vec3, Vec3)) -> Option<Self> {
+    fn new(Vue { o, soleil, .. }: Vue) -> Option<Self> {
         let r = o.norme().max(1.0 + 1e-6);
         let angle = (acos(1.0 / r) + DEBORD).min(core::f64::consts::FRAC_PI_2);
         Some(Self {
@@ -113,22 +115,6 @@ impl Lueur {
         let d_reduire = disposition(p, "reduction", calcul, &[Lien::Ecriture, Lien::Volume]);
         let m = module(p, "lueur", &[terre, include_str!("shaders/lueur.wgsl")]);
         let r = module(p, "lueur reduite", &[include_str!("shaders/reduire.wgsl")]);
-        let programme = |m: &wgpu::ShaderModule, entree: &str, d: &[Option<&wgpu::BindGroupLayout>]| {
-            let layout = p.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: None,
-                bind_group_layouts: d,
-                immediate_size: 0,
-            });
-            p.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(entree),
-                    layout: Some(&layout),
-                    module: m,
-                    entry_point: Some(entree),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    cache: None,
-                })
-        };
         let textures = [(); 2].map(|()| {
             p.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("lueur"),
@@ -178,12 +164,13 @@ impl Lueur {
             g
         });
         Self {
-            cuire: programme(
+            cuire: calcul_lie(
+                p,
                 &m,
                 "cuire",
                 &[None, Some(d_terre), Some(&d_lire), Some(&d_ecrire)],
             ),
-            reduire: programme(&r, "reduire", &[Some(&d_reduire)]),
+            reduire: calcul_lie(p, &r, "reduire", &[Some(&d_reduire)]),
             d_lire,
             vues,
             boites,
@@ -208,7 +195,7 @@ impl Lueur {
     }
 
     /// Ce qu'il faut calculer pour cette vue, s'il y a lieu. `coupe` : tout, tout de suite.
-    pub fn preparer(&mut self, p: &Peripherique, vue: (Vec3, Vec3), coupe: bool) -> Option<Cuisson> {
+    pub fn preparer(&mut self, p: &Peripherique, vue: Vue, coupe: bool) -> Option<Cuisson> {
         let voulu = Repere::new(vue)?;
         if coupe || self.fait.is_none() {
             self.fait = Some(voulu);
@@ -276,7 +263,12 @@ mod essais {
     #[test]
     fn le_cache_suit_la_camera_et_le_soleil() {
         let soleil = Vec3::new(1.0, 0.0, 0.0);
-        let r = |o: Vec3, s: Vec3| Repere::new((o, s)).unwrap();
+        let vue = |o, soleil| Vue {
+            o,
+            soleil,
+            second: None,
+        };
+        let r = |o: Vec3, s: Vec3| Repere::new(vue(o, s)).unwrap();
         let ici = r(Vec3::new(0.0, 1.06, 0.0), soleil);
         assert!(ici.vaut(&r(Vec3::new(0.001, 1.06, 0.0), soleil)));
         // Déplacée, montée, ou une minute de Soleil plus tard... chacune refait le cache.
@@ -288,6 +280,6 @@ mod essais {
         )));
         // De très loin, un hémisphère entier et pas plus.
         assert!((r(Vec3::new(0.0, 60.0, 0.0), soleil).demi - 1.0).abs() < 1e-12);
-        assert!(Repere::new((Vec3::NUL, soleil)).is_none());
+        assert!(Repere::new(vue(Vec3::NUL, soleil)).is_none());
     }
 }

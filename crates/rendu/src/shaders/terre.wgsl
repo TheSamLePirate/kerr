@@ -245,7 +245,11 @@ fn volume_ici(r: Rayon, place: vec2f, entree: f32) -> Volume {
     if bout <= debut {
         return Volume(vec3f(0.0), 1.0, debut);
     }
-    let graine = fract(52.9829189 * fract(dot(floor(place), vec2f(0.06711056, 0.00583715))) + 0.61803399 * image.demi.w);
+    // Suite R2 de Roberts sur les points de l'écran : deux voisins tirent toujours des nombres éloignés. Un tour de la trame
+    // plus tard, le même point en tire un autre.
+    let point_plein = floor(place * image.demi.z + image.demi.xy);
+    let tour = floor(image.demi.w / (image.demi.z * image.demi.z));
+    let graine = fract(dot(point_plein, vec2f(0.75487767, 0.56984029)) + 0.61803399 * tour);
     // Depuis la couche ou plus bas, il y a plus à chercher, et moins de points à calculer deux fois.
     let dedans = dot(corps.o.xyz, corps.o.xyz) < plafond * plafond;
     return traverser_nuages(r, debut, bout, i32(image.arriere.w) * select(1, 3, dedans), graine);
@@ -277,7 +281,8 @@ fn nuager(@builtin(position) place: vec4f) -> Doux {
     // Au-dessus de l'horizon, le rayon rase les nuages au plus bas de sa course.
     let s = max(select(0.0, -sqrt(max(haut * haut - r.b2, 0.0)), r.b2 < 1.0), entree);
     // Vers le ciel depuis le sol, le repère du mouvement est la sortie de la couche.
-    let repere = select(sqrt(plafond * plafond - r.b2), s, s > r.camera);
+    let bout_couche = select(sqrt(plafond * plafond - r.b2), -sqrt(max(1.0 - r.b2, 0.0)), sol_devant);
+    let repere = select(bout_couche, s, s > r.camera);
     let largeur = point_a(r, repere);
     o.dessous.a = r.camera - repere;
     if effet(NUAGES) && image.arriere.w > 0.0 && largeur < VOLUME_MAX {
@@ -399,9 +404,11 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         // Près du bord, tout change d'un point à l'autre : le calcul s'y refait en entier.
         let loin_du_bord = 1.0 - sqrt(r.b2) > 12.0 * point_a(r, 0.0);
         let demi = c.sol >= 1.0 && loin_du_bord && dot(corps.o.xyz, corps.o.xyz) >= sommet * sommet;
+        if c.sol >= 1.0 && loin_du_bord {
+            ombre = doux(dessus_demi, place.xy).a;
+        }
         if demi {
             let a = doux(dessus_demi, place.xy);
-            ombre = a.a;
             dessus = Trajet(a.rgb / exposition.facteur, montee(r.q + r.d * ici, r.d));
             dessous = Trajet(doux(dessous_demi, place.xy).rgb / exposition.facteur, montee(p, r.d) / max(dessus.passe, vec3f(1e-4)));
         } else {

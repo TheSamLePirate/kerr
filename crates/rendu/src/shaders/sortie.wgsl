@@ -6,6 +6,13 @@
 // x : part de lumière diffusée par l'optique. y : contraste, z : couleur, un pour une image neutre.
 @group(0) @binding(3) var<uniform> reglage: vec4f;
 
+struct Etat {
+    facteur: f32,
+    mesure: f32,
+    reserve: vec2f,
+};
+@group(0) @binding(4) var<storage, read> etat: Etat;
+
 struct Sommet {
     @builtin(position) place: vec4f,
     @location(0) uv: vec2f,
@@ -53,11 +60,20 @@ fn developper(c: vec3f) -> vec3f {
     return max(mix(vec3f(l), c, reglage.z), vec3f(0.0)) * (voulu / l);
 }
 
+// Vision de nuit : sous le dixième de cd/m², les bâtonnets remplacent les cônes. Plus de couleurs, le bleu paraît plus clair
+// que le rouge (Purkinje) et l'ensemble tire vers le bleu. Une ville garde les siennes : elle est mille fois plus claire.
+fn nocturne(c: vec3f) -> vec3f {
+    let l = dot(c, vec3f(0.2126, 0.7152, 0.0722)) / etat.facteur;
+    let batonnets = 1.0 - smoothstep(-2.0, 0.3, log2(max(l, 1e-9)) / 3.3219);
+    let gris = dot(c, vec3f(0.08, 0.62, 0.30));
+    return mix(c, gris * vec3f(0.68, 0.94, 1.42), 0.78 * batonnets);
+}
+
 @fragment
 fn afficher(s: Sommet) -> @location(0) vec4f {
     let nette = textureLoad(scene, vec2u(s.place.xy), 0).rgb;
     let diffuse = textureSampleLevel(halo, lisse, s.uv, 0.0).rgb;
-    let c = mix(nette, diffuse, reglage.x);
+    let c = nocturne(mix(nette, diffuse, reglage.x));
     let v = srgb(courbe(developper(c * BLANC)));
     return vec4f(v + bruit(vec2u(s.place.xy)) / 255.0, 1.0);
 }

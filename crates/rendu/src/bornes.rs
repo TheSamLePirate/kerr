@@ -4,6 +4,7 @@
 use kerr_contenu::image::Image;
 use kerr_contenu::relief::Relief;
 use kerr_mesures::math::{cos, sin};
+use kerr_mesures::repere::Vec3;
 
 /// Points de la carte par case de bornes, le long d'un côté.
 const CASE: usize = 4;
@@ -164,6 +165,33 @@ fn unir<const N: usize>(cases: [[u8; 2]; N]) -> [u8; 2] {
     })
 }
 
+/// Plus basse base et plus haut sommet des nuages à moins de `rayon` [rad] d'une direction. Rien : le ciel y est clair.
+pub fn autour(niveaux: &[Niveau], v: Vec3, rayon: f64) -> Option<(u8, u8)> {
+    let cote = |n: &Niveau| n[0].len().isqrt();
+    // Des cases d'un quart de rayon au plus : l'union déborde peu du disque.
+    let n = niveaux
+        .iter()
+        .rfind(|n| 2.0 / cote(n) as f64 <= 0.25 * rayon)
+        .or(niveaux.first())?;
+    let c = cote(n);
+    let v = v.unitaire()?;
+    let est = Vec3::new(-v.y, v.x, 0.0)
+        .unitaire()
+        .unwrap_or(Vec3::new(0.0, 1.0, 0.0));
+    let nord = v.vectoriel(est);
+    // Une case couvre ses voisines : des points écartés de moins de sa largeur n'en oublient aucune.
+    let pas = 0.6 / c as f64;
+    let k = (rayon / pas).ceil() as i32;
+    let [sommet, base] = (-k..=k)
+        .flat_map(|i| (-k..=k).map(move |j| (i, j)))
+        .fold([0, 255], |a, (i, j)| {
+            let p = v + est * (f64::from(i) * pas) + nord * (f64::from(j) * pas);
+            let (f, x, y) = case_de([p.x, p.y, p.z], c);
+            unir([a, n[f][y * c + x]])
+        });
+    (sommet > 0).then_some((base, sommet))
+}
+
 fn elargir(n: &Niveau, cote: usize) -> Niveau {
     let lire = |face: usize, x: i64, y: i64| {
         let c = cote as i64;
@@ -224,6 +252,21 @@ mod essais {
         for niveau in &n {
             assert!(niveau[0].contains(&[180, 10]));
         }
+    }
+
+    /// Un nuage à portée compte, un nuage deux fois plus loin ne compte pas.
+    #[test]
+    fn autour_d_un_lieu_seuls_comptent_les_nuages_proches() {
+        let claire = sommets(&image(4096, &[], [0, 90]));
+        let tour = sommets(&image(4096, &[(2048, 2048, [200, 180])], [0, 90]));
+        let plate = bases(&image(2048, &[], [40, 0]));
+        let n = niveaux(
+            &[&tour, &claire, &claire, &claire, &claire, &claire],
+            &[&plate; 6],
+        );
+        let vers = |a: f64| Vec3::new(1.0, a, 0.0);
+        assert_eq!(autour(&n, vers(0.009), 0.01), Some((40, 180)));
+        assert_eq!(autour(&n, vers(0.020), 0.01), None);
     }
 
     #[test]

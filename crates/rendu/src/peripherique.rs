@@ -121,7 +121,7 @@ const REQUISES: wgpu::Features =
 /// au moins cent vingt-huit.
 fn socle() -> wgpu::Limits {
     wgpu::Limits {
-        max_sampled_textures_per_shader_stage: 24,
+        max_sampled_textures_per_shader_stage: 32,
         ..wgpu::Limits::default()
     }
 }

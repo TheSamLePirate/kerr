@@ -90,7 +90,7 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-035 · Le blanc de l'image est celui du Soleil hors de l'air.** Remplace le blanc au sol de D-022. Vus de l'espace, la Lune et les sommets des nuages sont neutres ; avec l'ancien réglage, ils tiraient au lilas. Un réglage propre au sol viendra avec les scènes au sol.
 
-**D-036 · Un monde continu, de l'orbite au sol.** Demande de Sam, 31 décembre 2026 : le maximum de détail à chaque altitude, sans rupture, avec un niveau de détail virtuel pour le sol et les nuages ; puis le LiDAR de l'IGN, des États-Unis, de la Suisse et du Luxembourg, les bâtiments, les routes, l'eau et la météo ; aucun calcul fait deux fois sans raison ; 24 images par seconde au pire à la fin sur Mac mini M1, M1 Max et la L4 de Google ; et des preuves du niveau atteint. Principe, ordre et preuves : [plan 16](../../analyse-refonte-kerr/plan-rust/16-monde-continu.md). Les cibles des lots en cours ne baissent pas.
+**D-036 · Un monde continu, de l'orbite au sol.** Demande de Sam, 31 décembre 2026 : le maximum de détail à chaque altitude, sans rupture, avec un niveau de détail virtuel pour le sol et les nuages ; puis le LiDAR de l'IGN, des États-Unis, de la Suisse et du Luxembourg, les bâtiments, les routes, l'eau et la météo ; aucun calcul fait deux fois sans raison ; 30 images par seconde au pire à la fin sur Mac mini M1, M1 Max et la L4 de Google, 60 visées, 120 au plus (Sam avait d'abord écrit 24 ; tranché le même jour : « garde 30 », rapporté par le coordinateur des sessions) ; et des preuves du niveau atteint. Principe, ordre et preuves : [plan 16](../../analyse-refonte-kerr/plan-rust/16-monde-continu.md). Les cibles des lots en cours ne baissent pas.
 
 ## Ouvertes, à trancher par Sam
 

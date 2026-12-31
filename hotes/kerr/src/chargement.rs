@@ -107,7 +107,12 @@ impl Chargeur {
                 if jeton.est_annule() {
                     return Rendu::Pret(t.fichier, Err("annulé".into()));
                 }
-                let r = std::fs::read(chemin)
+                let lus = if t.sans_fichier() {
+                    Ok(Vec::new())
+                } else {
+                    std::fs::read(chemin)
+                };
+                let r = lus
                     .map_err(|e| format!("{} : {e}", t.fichier))
                     .and_then(|o| t.preparer(&o, finesse).map_err(|e| e.to_string()));
                 Rendu::Pret(t.fichier, r)

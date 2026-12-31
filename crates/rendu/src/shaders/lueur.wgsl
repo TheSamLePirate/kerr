@@ -29,7 +29,7 @@ fn cuire(@builtin(global_invocation_id) id: vec3u) {
     let m = corps.a.x;
     let n = boite.est.xyz * x.x + boite.nord.xyz * x.y + boite.haut.xyz * sqrt(1.0 - r2);
     let p = n * (1.0 + (f32(z) + 0.5) / f32(t.z) * PLAFOND * m);
-    let u = boite.source.xyz;
+    let u = corps.lumieres[astre(n)].direction.xyz;
     // Largeur d'une case : lire plus fin ferait fourmiller.
     let case_ici = boite.est.w * (2.0 * max(abs(s.x), abs(s.y)) + 2.0 * a) / (1.0 + 2.0 * a) * 2.0 / f32(t.x);
     // Vers le Soleil, des pas de plus en plus longs : soixante-dix kilomètres en douze.

@@ -1,10 +1,11 @@
-// Accumulation des nuages : chaque image calcule un point sur quatre, jamais tout à fait au même endroit. Les précédentes,
+// Accumulation des nuages : chaque image calcule un point de chaque maille, à tour de rôle. Les précédentes,
 // ramenées à leur nouvelle place, comblent les autres et effacent le grain.
 
 struct Reprise {
     // Lignes de la matrice qui rend la place dans l'image d'avant d'une direction prise depuis sa caméra.
     lignes: array<vec4f, 3>,
-    // Caméra de l'image d'avant, espace unité. w : images déjà réunies.
+    // Chemin de la caméra depuis l'image d'avant, espace unité. Calculé en double précision : la différence de deux places
+    // sur la planète perdrait ici un tiers de point d'image. w : images déjà réunies.
     o: vec4f,
     // Point de référence de l'image d'avant.
     reference: vec4f,
@@ -76,7 +77,7 @@ fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
         return neuf;
     }
     let r = rayon(place.xy);
-    let p = r.q + r.d * (r.camera + proche) - reprise.o.xyz;
+    let p = r.d * proche + reprise.o.xyz;
     let a = vec3f(dot(reprise.lignes[0].xyz, p), dot(reprise.lignes[1].xyz, p), dot(reprise.lignes[2].xyz, p));
     let avant = a.xy / a.z + reprise.reference.xy;
     if a.z <= 0.0 || any(avant < vec2f(0.0)) || any(avant > image.taille.xy) {
@@ -88,8 +89,10 @@ fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
     // Immobile, toute l'histoire est bonne. En mouvement, ce qui sort du voisinage n'est plus vrai.
     let marge = ecart * mix(6.0, 1.25, smoothstep(0.02, 0.6, bouge)) + 1e-4;
     let vieux = clamp(lire_histoire(avant), moyenne - marge, moyenne + marge);
-    // Un point calculé tout près pèse plus qu'un point deviné.
-    let part = clamp(max(1.0 / (reprise.o.w + 1.0), 0.07) * mix(0.35, 1.6, plus_pres), 0.02, 1.0);
+    // Seul un point calculé ici même corrige vraiment l'histoire. Un voisin ne ferait que l'adoucir.
+    // Au premier tour, il la remplace.
+    let tours = floor(reprise.o.w / (image.demi.z * image.demi.z));
+    let part = max(1.0 / (tours + 1.0), 0.14) * plus_pres;
     let o = mix(vieux, neuf, part);
     return vec4f(max(o.rgb, vec3f(0.0)), clamp(o.a, 0.0, 1.0));
 }
