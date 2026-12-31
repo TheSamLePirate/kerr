@@ -3,6 +3,7 @@
 #   sh outils/suite.sh trajet <fichier>                       écrit le trajet
 #   sh outils/suite.sh filmer <kerr-capture> <dossier> [clé=valeur…]
 #   sh outils/suite.sh film <dossier> [cadence]               monte vues/ en vues.mp4, si ffmpeg est là
+# Un moment noté par le joueur : kerr-capture vue-007-moment.txt <dossier> canaux=non, puis « film ».
 # Une suite entière en 960x540 pèse une vingtaine de Go : de=… a=… n'en garde qu'une partie.
 set -eu
 if [ "${1:-}" = filmer ] && [ -z "${KERR_LAB_RUN:-}" ] && [ -x "$HOME/.kerr-lab/bin/file-labo" ]; then
@@ -47,6 +48,13 @@ filmer)
   exec "$programme" terre-lune "$sortie" parcours="$sortie/trajet.txt" "$@"
   ;;
 film)
+  if grep -q '^cadence vraie$' "$2/suite.txt"; then
+    # Un moment refilmé : chaque image dure ce qu'elle a duré, jusqu'à l'arrivée de la suivante. 705 600 000 flicks par seconde.
+    awk -F'\t' 'BEGIN { print "ffconcat version 1.0" } NR > 2 { printf "duration %.9f\n", $3 / 705600000 } NR > 1 { printf "file vues/%06d.png\noption framerate 10000\n", $1 }' \
+      "$2/images.tsv" >"$2/vues.ffconcat"
+    exec ffmpeg -loglevel error -y -f concat -safe 0 -i "$2/vues.ffconcat" -fps_mode vfr -enc_time_base 1:10000 -c:v libx264 -crf 16 -pix_fmt yuv420p \
+      -color_primaries bt709 -color_trc iec61966-2-1 -colorspace bt709 "$2/vues.mp4"
+  fi
   exec ffmpeg -loglevel error -y -framerate "${3:-60}" -i "$2/vues/%06d.png" -c:v libx264 -crf 16 -pix_fmt yuv420p \
     -color_primaries bt709 -color_trc iec61966-2-1 -colorspace bt709 "$2/vues.mp4"
   ;;

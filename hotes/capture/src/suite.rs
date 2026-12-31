@@ -1,5 +1,7 @@
 //! Un trajet écrit devient une suite d'images : la vraie partie, avancée d'un pas exact, chaque image notée avec ses canaux.
 //!
+//! Un moment noté par le joueur (`vue-007-moment.txt`) se refilme par le même chemin : ses images, avec leurs vraies durées.
+//!
 //! Le rendu prend le temps qu'il faut. Le même trajet redonne les mêmes images, et la partie ne sait pas qu'on la filme. Plan, C06.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -9,7 +11,8 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kerr_jeu::parcours::{self, Etape};
+use kerr_jeu::moment::{Moment, Reglages as Notes};
+use kerr_jeu::parcours::{self, Etape, Parcours};
 use kerr_jeu::partie::Partie;
 use kerr_mesures::releve::Empreinte;
 use kerr_mesures::temps::Duree;
@@ -22,6 +25,7 @@ use kerr_session::IdSession;
 use kerr_suite::defauts::Battement;
 use kerr_suite::note::{FORMAT, Fiche, Note, TITRES};
 use kerr_suite::{Image, fichier};
+use kerr_vue::cliche::Cliche;
 
 use crate::{Resultat, arriver, charger, garnir, lire_tuiles};
 
@@ -115,21 +119,158 @@ fn en_image(r: Releve, note: Note) -> Image {
     }
 }
 
+/// Ce qu'on filme.
+enum Source {
+    /// Des gestes, joués à pas exact.
+    Trajet(Parcours),
+    /// Des images déjà vues, reprises une à une.
+    Moment(Box<Moment>),
+}
+
+/// L'image suivante, quelle que soit la source.
+struct Suivante {
+    cliche: Cliche,
+    ecoule: Duree,
+    coupe: bool,
+}
+
+/// Déroule la source : la partie, les réglages et ce que le trajet dit.
+struct Deroule<'a> {
+    source: &'a Source,
+    partie: Partie,
+    pas: Duree,
+    rang: usize,
+    etape: usize,
+    /// Instant de l'image suivante.
+    t: Duree,
+    fin: f64,
+    reglages: Reglages,
+    notes: Option<Arc<Notes>>,
+    /// Réglages demandés en ligne de commande : ils l'emportent.
+    imposes: &'a BTreeMap<&'a str, &'a str>,
+}
+impl Deroule<'_> {
+    fn poser(&mut self, c: &str, v: &str) {
+        if !self.imposes.contains_key(c) {
+            self.reglages.poser(c, v);
+        }
+    }
+
+    /// `None` : fini.
+    fn suivante(&mut self) -> Result<Option<Suivante>, String> {
+        let source = self.source;
+        let s = match source {
+            Source::Trajet(p) => self.jouer(p)?,
+            Source::Moment(m) => match m.images.get(self.rang) {
+                None => None,
+                Some(p) => {
+                    if self.notes.as_ref() != Some(&p.reglages) {
+                        for (c, v) in p.reglages.iter() {
+                            self.poser(c, v);
+                        }
+                        self.notes = Some(Arc::clone(&p.reglages));
+                    }
+                    // La première image n'a pas de durée : ce qui la précède est perdu.
+                    let ecoule = if self.rang == 0 { Duree::ZERO } else { p.ecoule };
+                    self.t = self.t + ecoule;
+                    if self.depasse() {
+                        return Ok(None);
+                    }
+                    Some(Suivante {
+                        cliche: p
+                            .cliche(&self.partie)
+                            .map_err(|e| format!("image {}, vue impossible : {e:?}", self.rang))?,
+                        ecoule,
+                        coupe: p.coupe || self.rang == 0,
+                    })
+                }
+            },
+        };
+        self.rang += 1;
+        Ok(s)
+    }
+
+    fn depasse(&self) -> bool {
+        self.t.en_secondes() > self.fin + 1e-9
+    }
+
+    fn jouer(&mut self, p: &Parcours) -> Result<Option<Suivante>, String> {
+        self.t = Duree::flicks(self.pas.en_flicks() * self.rang as i128);
+        // Avant de jouer : la partie finit à la dernière image filmée, pas une plus loin.
+        if self.depasse() {
+            return Ok(None);
+        }
+        let t = self.t.en_secondes();
+        while let Some((_, etape)) = p.etapes.get(self.etape).filter(|e| e.0 <= t + 1e-9) {
+            self.etape += 1;
+            match etape {
+                Etape::Jeu(c) => self
+                    .partie
+                    .commander(c.clone())
+                    .map_err(|r| format!("à {t:.2} s, {c:?} refusé : {r:?}"))?,
+                Etape::Effet(c, v) => self.poser(c, v),
+                Etape::Expliquer { fait, .. } => println!("{t:6.2} s · {fait}"),
+                Etape::Note(n) => println!("{t:6.2} s · {n}"),
+                Etape::Quitter => return Ok(None),
+                Etape::Scene(_) | Etape::Vue(_) | Etape::Endurance(_) | Etape::Perdre | Etape::Ouvrir => {
+                    return Err(format!("à {t:.2} s, {etape:?} demande la fenêtre"));
+                }
+                // Le film garde déjà chaque image, et rien ne se mesure ici.
+                _ => {}
+            }
+        }
+        let ecoule = if self.rang == 0 { Duree::ZERO } else { self.pas };
+        self.partie.avancer(ecoule);
+        let cliche = self
+            .partie
+            .cliche(ecoule)
+            .map_err(|e| format!("à {t:.2} s, vue impossible : {e:?}"))?;
+        Ok(Some(Suivante {
+            cliche,
+            ecoule,
+            coupe: self.rang == 0,
+        }))
+    }
+}
+
+/// `trajet` : un parcours écrit, ou un moment, qui dit lui-même sa scène.
 pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str, &str>) -> Resultat<()> {
     let racine = PathBuf::from(cles.remove("contenu").unwrap_or("contenu"));
     let texte = std::fs::read_to_string(trajet)?;
-    let trajet_ecrit = parcours::lire(&texte, &|c, v| Reglages::default().poser(c, v))?;
+    let source = if Moment::est(&texte) {
+        Source::Moment(Box::new(Moment::lire(&texte)?))
+    } else {
+        Source::Trajet(parcours::lire(&texte, &|c, v| Reglages::default().poser(c, v))?)
+    };
+    let (scene, titre, duree, taille_vue) = match &source {
+        Source::Trajet(p) => (scene.to_owned(), p.titre.clone(), p.duree, None),
+        Source::Moment(m) => (
+            m.vue.scene.clone(),
+            m.vue.resume(),
+            m.duree().en_secondes(),
+            m.vue.note("taille").map(str::to_owned),
+        ),
+    };
+    let scene = scene.as_str();
     let mut oui = |cle: &str| match cles.remove(cle) {
         None | Some("oui") => Ok(true),
         Some("non") => Ok(false),
         Some(v) => Err(format!("{cle}={v} : oui ou non attendu")),
     };
     let (canaux, vues) = (oui("canaux")?, oui("vues")?);
-    let cadence = cles.remove("cadence").unwrap_or("60");
-    let pas = pas_de(cadence).ok_or("cadence=60 ou cadence=24000/1001 attendu")?;
+    let (cadence, pas) = match (&source, cles.remove("cadence")) {
+        (Source::Trajet(_), c) => {
+            let c = c.unwrap_or("60");
+            (c, pas_de(c).ok_or("cadence=60 ou cadence=24000/1001 attendu")?)
+        }
+        // Un moment garde la durée de chacune de ses images : c'est elle qui montre un à-coup.
+        (Source::Moment(_), None) => ("vraie", Duree::ZERO),
+        (Source::Moment(_), Some(_)) => return Err("un moment a déjà sa cadence".into()),
+    };
     let taille = {
         let (l, h) = cles
             .remove("taille")
+            .or(taille_vue.as_deref())
             .unwrap_or("1920x1080")
             .split_once('x')
             .ok_or("taille=1920x1080 attendu")?;
@@ -148,8 +289,13 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
     let secondes = |v: Option<&str>, sinon: f64| v.map_or(Ok(sinon), str::parse::<f64>);
     let (de, a) = (
         secondes(cles.remove("de"), 0.0)?,
-        secondes(cles.remove("a"), trajet_ecrit.duree)?,
+        secondes(cles.remove("a"), duree)?,
     );
+    // Le jeu avance d'autant entre deux images gardées : un accéléré, ou une longue vérification qui ne ralentit pas le rendu.
+    let une_sur: u32 = cles.remove("une-sur").unwrap_or("1").parse()?;
+    if une_sur == 0 {
+        return Err("une-sur=1 ou plus attendu".into());
+    }
     let defaut = match cles.remove("defaut") {
         None => Defaut::Aucun,
         Some(d) => Defaut::lire(d).ok_or("defaut=scintillement:120:0.01, saut:120 ou partie:120 attendu")?,
@@ -176,7 +322,7 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
         std::fs::create_dir_all(dossier.join(d))?;
     }
     let lire = |f: &str| std::fs::read(racine.join(f));
-    let mut partie = Partie::commencer(scene, IdSession(1), &lire).map_err(|e| format!("{e:?}"))?;
+    let partie = Partie::commencer(scene, IdSession(1), &lire).map_err(|e| format!("{e:?}"))?;
     let decor = partie.scene().clone();
     let horloge = kerr_hote::horloge::Horloge::demarrer();
     let debut = horloge.maintenant();
@@ -196,7 +342,7 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
     }
     let mut fiche = Fiche::default();
     fiche.poser("format", FORMAT);
-    fiche.poser("titre", &trajet_ecrit.titre);
+    fiche.poser("titre", &titre);
     fiche.poser("scene", scene);
     // Le nom seul : un chemin dit qui a filmé.
     let nom = Path::new(trajet)
@@ -208,6 +354,7 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
     fiche.poser("cadence", cadence);
     fiche.poser("de", de);
     fiche.poser("a", a);
+    fiche.poser("une-sur", une_sur);
     fiche.poser("finesse", format!("{finesse:?}").to_lowercase());
     fiche.poser("tuiles", if comme_le_jeu { "jeu" } else { "attendues" });
     fiche.poser("archives", tables.len());
@@ -257,6 +404,18 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
         gpu.fiche().nom
     );
 
+    let mut deroule = Deroule {
+        source: &source,
+        partie,
+        pas,
+        rang: 0,
+        etape: 0,
+        t: Duree::ZERO,
+        fin: a,
+        reglages,
+        notes: None,
+        imposes: &cles,
+    };
     let (envoi, file) = sync_channel::<AEcrire>(ECRIVAINS);
     let file = Arc::new(Mutex::new(file));
     let filmees = std::thread::scope(|e| -> Resultat<u32> {
@@ -268,45 +427,24 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
             .collect();
         // Seuls les écrivains tiennent la file : morts, l'envoi échoue au lieu d'attendre toujours.
         drop(file);
-        let mut etapes = trajet_ecrit.etapes.iter().peekable();
         let mut en_route = VecDeque::new();
         let mut numero = 0u32;
         let mut battement = None;
         let mut rang = 0u32;
-        let dt = Duration::from_secs_f64(pas.en_secondes());
-        let mene = 'trajet: loop {
-            let t = Duree::flicks(pas.en_flicks() * i128::from(rang)).en_secondes();
-            if t > a + 1e-9 {
-                break Ok(());
-            }
-            while let Some((_, etape)) = etapes.next_if(|e| e.0 <= t + 1e-9) {
-                match etape {
-                    Etape::Jeu(c) => {
-                        if let Err(r) = partie.commander(c.clone()) {
-                            break 'trajet Err(format!("à {t:.2} s, {c:?} refusé : {r:?}"));
-                        }
-                    }
-                    Etape::Effet(c, v) if !cles.contains_key(c.as_str()) => {
-                        reglages.poser(c, v);
-                        moteur.effets = reglages.effets;
-                    }
-                    Etape::Expliquer { fait, .. } => println!("{t:6.2} s · {fait}"),
-                    Etape::Note(n) => println!("{t:6.2} s · {n}"),
-                    Etape::Quitter => break 'trajet Ok(()),
-                    Etape::Scene(_) | Etape::Vue(_) | Etape::Endurance(_) | Etape::Perdre | Etape::Ouvrir => {
-                        break 'trajet Err(format!("à {t:.2} s, {etape:?} demande la fenêtre"));
-                    }
-                    // Le film garde déjà chaque image, et rien ne se mesure ici.
-                    _ => {}
-                }
-            }
-            let ecoule = if rang == 0 { Duree::ZERO } else { pas };
-            partie.avancer(ecoule);
-            let cliche = match partie.cliche(ecoule) {
-                Ok(c) => c,
-                Err(e) => break Err(format!("à {t:.2} s, vue impossible : {e:?}")),
+        let mene = loop {
+            let Suivante {
+                cliche,
+                ecoule,
+                coupe,
+            } = match deroule.suivante() {
+                Ok(Some(s)) => s,
+                Ok(None) => break Ok(()),
+                Err(e) => break Err(e),
             };
-            let filme = t + 1e-9 >= de;
+            moteur.effets = deroule.reglages.effets;
+            let t = deroule.t.en_secondes();
+            let dt = Duration::from_secs_f64(ecoule.en_secondes().max(0.0));
+            let filme = t + 1e-9 >= de && rang.is_multiple_of(une_sur);
             let calculee = moteur.effets.taille(taille);
             let (prive, brusque) = match defaut {
                 Defaut::Saut(n) => (
@@ -336,24 +474,24 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
                 taille,
                 // Dix secondes d'un coup : un fondu y est déjà fini.
                 dt: if brusque { Duration::from_secs(10) } else { dt },
-                coupe: rang == 0,
+                coupe,
             };
             if let Err(e) = moteur.dessiner(&gpu, &mut s, &demande) {
                 break Err(e.to_string());
             }
-            if let Some(h) = s.survol(&cliche, partie.rang_ancre()) {
-                partie.survoler(h);
+            if let Some(h) = s.survol(&cliche, deroule.partie.rang_ancre()) {
+                deroule.partie.survoler(h);
             }
             rang += 1;
             if !filme {
                 continue;
             }
             if defaut == Defaut::Partie(numero) {
-                partie.avancer(pas);
+                deroule.partie.avancer(ecoule);
             }
             let mut faire = || -> Resultat<()> {
                 if let Some(r) = moteur.relever(&gpu).map_err(|e| e.to_string())? {
-                    let note = Note::new(numero, pas.en_flicks(), r.exposition, &cliche);
+                    let note = Note::new(numero, ecoule.en_flicks(), r.exposition, &cliche);
                     writeln!(liste, "{}", note.ecrire())?;
                     let mut i = en_image(r, note);
                     if let Defaut::Scintillement(n, amplitude) = defaut
@@ -368,6 +506,11 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
                     }
                     let f = dossier.join("canaux").join(fichier::nom(numero));
                     envoi.send(AEcrire::Canaux(f, Box::new(i)))?;
+                } else {
+                    // Sans canaux non plus, aucune image n'est sans numéro ni instant.
+                    let (facteur, _) = moteur.exposition(&gpu).map_err(|e| e.to_string())?;
+                    let note = Note::new(numero, ecoule.en_flicks(), facteur, &cliche);
+                    writeln!(liste, "{}", note.ecrire())?;
                 }
                 if vues {
                     let octets = gpu.lire_image(&image).map_err(|e| e.to_string())?;
@@ -396,7 +539,7 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
         format!("{l}x{h}")
     });
     // La partie telle qu'elle finit : la même, filmée ou non.
-    let fin = Empreinte::brute(&partie.sauvegarder());
+    let fin = Empreinte::brute(&deroule.partie.sauvegarder());
     fiche.poser("partie", fin);
     std::fs::write(dossier.join("suite.txt"), fiche.ecrire())?;
     println!(

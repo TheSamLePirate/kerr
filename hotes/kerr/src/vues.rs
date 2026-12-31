@@ -1,15 +1,16 @@
-//! Vues notées par la touche V : un fichier de texte et deux images, numérotés, dans le dossier `vues` des sauvegardes.
+//! Vues notées par la touche V, numérotées, dans le dossier `vues` des sauvegardes : la vue, deux images, et le moment qui y mène, à refilmer
+//! par `kerr-capture vue-007-moment.txt <dossier>`.
 
 use std::io::Write;
 use std::path::Path;
 
-use kerr_jeu::vue::Vue;
+use kerr_jeu::moment::Moment;
 
 /// Écrit la vue, ses images, et met de quoi la citer dans le presse-papiers. Rend le message à montrer.
 /// `images` : sans les textes, puis avec.
 pub fn garder(
     dossier: &Path,
-    v: &Vue,
+    m: &Moment,
     taille: (u32, u32),
     images: &(Vec<u8>, Vec<u8>),
 ) -> Result<String, String> {
@@ -28,15 +29,18 @@ pub fn garder(
         })
         .ok_or("Vue non notée : trop de vues")?
         .map_err(faute)?;
+    let v = &m.vue;
     fichier.write_all(v.ecrire().as_bytes()).map_err(faute)?;
     drop(fichier);
     let nom = |suite: &str| dossier.join(format!("vue-{numero:03}{suite}"));
     crate::application::enregistrer(&images.0, taille, &nom(".png").display().to_string())?;
     crate::application::enregistrer(&images.1, taille, &nom("-ecran.png").display().to_string())?;
+    std::fs::write(nom("-moment.txt"), m.ecrire()).map_err(faute)?;
     let citation = format!(
-        "Vue {numero} de Kerr : {}. Fichier : {}",
+        "Vue {numero} de Kerr : {}. Fichier : {}. Les {:.0} s d'avant : vue-{numero:03}-moment.txt, à côté",
         v.resume(),
-        sans_nom(&nom(".txt"))
+        sans_nom(&nom(".txt")),
+        m.duree().en_secondes()
     );
     Ok(match kerr_hote::presse_papiers::copier(&citation) {
         Ok(()) => format!("Vue {numero} notée et copiée : il suffit de coller"),

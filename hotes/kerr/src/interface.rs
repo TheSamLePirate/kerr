@@ -69,7 +69,7 @@ pub const AIDE: [(&str, &str); 27] = [
     ("G", "scène suivante"),
     ("N", "revenir au départ de la scène"),
     ("P", "enregistrer l'image"),
-    ("V", "noter cette vue pour en parler : à coller dans le chat"),
+    ("V", "noter cette vue et les 30 s d'avant : à coller dans le chat"),
     ("I  M  F11", "masquer les textes, mesures, plein écran"),
     ("H", "fermer cette aide"),
 ];

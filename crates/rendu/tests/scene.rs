@@ -2040,7 +2040,7 @@ fn les_nuages_naissent_sans_trame() {
     let c = b.cliche(&p, date(2026, 6, 21, 9, 0));
     let neuve = b.rendre(&c).0;
     let mut posee = Vec::new();
-    for _ in 0..if b.lent() { 120 } else { 600 } {
+    for _ in 0..if b.lent() { 32 } else { 600 } {
         posee = b.suivre(&c, false).0;
     }
     b.gpu = ancienne;

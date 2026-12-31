@@ -19,9 +19,10 @@ use kerr_session::{
 };
 use kerr_vue::cliche::{Cliche, CorpsVu};
 use kerr_vue::pilote::{DEBOUT, Pilote};
-use kerr_vue::point::{ErreurVue, Point};
+use kerr_vue::point::{Camera, ErreurVue, Point};
 
 use crate::commande::{Commande, VITESSES};
+use crate::moment::{Prise, Reglages};
 use crate::vue::Vue;
 
 /// Hauteur au-dessus du sol sous laquelle la caméra tourne avec lui [m].
@@ -95,6 +96,8 @@ pub struct Partie {
     session: Session,
     pilote: Pilote,
     bute: bool,
+    /// Caméra, correction et instant du dernier cliché. Ne se sauvegardent pas : la vue suffit à les retrouver.
+    derniere: Option<(Camera, f64, Instant<Tai>)>,
 }
 
 fn joueur() -> Auteur {
@@ -141,6 +144,7 @@ impl Partie {
             session,
             pilote,
             bute: false,
+            derniere: None,
         }
     }
 
@@ -364,7 +368,24 @@ impl Partie {
     pub fn cliche(&mut self, dt: Duree) -> Result<Cliche, ErreurVue> {
         let t = self.date();
         let camera = self.pilote.camera(&self.systeme, t, dt)?;
+        self.derniere = Some((camera, self.pilote.correction(), t));
         Cliche::prendre(&self.systeme, &camera, self.pilote.correction(), t)
+    }
+
+    pub fn systeme(&self) -> &Systeme {
+        &self.systeme
+    }
+
+    /// De quoi refaire le dernier cliché.
+    pub fn prise(&self, ecoule: Duree, coupe: bool, reglages: Arc<Reglages>) -> Option<Prise> {
+        self.derniere.map(|(camera, correction, instant)| Prise {
+            ecoule,
+            coupe,
+            instant,
+            camera,
+            correction,
+            reglages,
+        })
     }
 
     /// Hauteur au-dessus du sol [m], si ce sol est connu.
