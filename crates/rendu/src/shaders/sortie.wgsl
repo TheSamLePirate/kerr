@@ -69,7 +69,8 @@ fn ouvrir(c: vec3f, uv: vec2f) -> vec3f {
         return c;
     }
     // Le disque du Soleil et son éclat sont trop petits pour faire une plage : les retenir dessinait un cadre autour d'eux.
-    let sur = smoothstep(0.002, 0.05, lu.y);
+    // Une correction qui change plus vite que la clarté renverserait leur ordre : elle s'efface en douceur dans les hautes lumières.
+    let sur = smoothstep(0.002, 0.05, lu.y) * (1.0 - smoothstep(-0.5, 3.0, log2(l)));
     let ecart = max(MILIEU - lu.x / lu.y, -2.0);
     // Ce qui est vraiment noir le reste : le ciel de la nuit, une ombre sur la Lune. Et une nuit ne devient pas un jour pâle.
     let sombre = 0.55 * ecart * (1.0 - smoothstep(4.0, 8.0, ecart)) * smoothstep(-1.0, 2.0, log2(max(etat.mesure, 1.0e-6)) / 3.3219);
