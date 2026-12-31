@@ -164,7 +164,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
         }
         var ombre = ombre_lue;
         if TRAJETS && (ombre < 0.0 || (j > 0 && hauteur_soleil > -0.12)) {
-            ombre = ombre_nuages(p, u, mu, largeur);
+            ombre = ombre_nuages(p, u, mu, largeur, true);
         }
         let cache = select(1.0, eclipse(p), j == 0);
         let direct = l.eclairement.rgb * vers_source(rayon_ici, mu, l.direction.w) * (ombre * cache);

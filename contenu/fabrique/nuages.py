@@ -14,8 +14,13 @@ Sortie, une image grise par face. `forme/<face>.jpg` : couverture en haut, somme
 base en haut (0 à 18 km), part de lumière renvoyée en bas, τ / (9 + τ) pour une épaisseur optique τ. C'est cette part qui se
 moyenne : la moyenne des logarithmes de τ assombrissait un mélange de voiles et de tours. Sommet, base et épaisseur se
 prolongent doucement là où le ciel est clair, pour que les lectures entre points restent justes au bord des nuages.
+
+Ces hauteurs se comptent depuis la mer. La base est surtout une estimation : sur les hauts plateaux, une sur dix tombait sous le sol,
+et le nuage cachait son ombre. Elle remonte au-dessus du sol moyen, et le sommet d'autant. Sur des cartes déjà faites :
+
+    python contenu/fabrique/nuages.py --sol contenu/terre/nuages
 """
-import bisect, concurrent.futures, datetime, pathlib, re, sys, time, urllib.parse, urllib.request, zlib
+import bisect, concurrent.futures, datetime, gzip, pathlib, re, struct, sys, time, urllib.parse, urllib.request, zlib
 import numpy as np
 
 SATELLITES = {"n20": "noaa-nesdis-n20-pds", "n21": "noaa-nesdis-n21-pds"}
@@ -27,6 +32,8 @@ N = 4096
 PLAFOND = 18000.0
 # Épaisseur optique d'un cumulus de beau temps.
 CUMULUS = 8.0
+# Vide sous la base d'un nuage au-dessus des terres [m] : celui d'un cumulus de beau temps, au plus bas.
+VIDE = 500.0
 
 
 def lire(url, plage=None):
@@ -209,6 +216,68 @@ def prolonger(v, w):
     return r.astype(np.float32)
 
 
+def sol_moyen(face, n):
+    """Hauteur moyenne du sol sur 25 km [m], sur une face de cube. Plus fin, les nuages onduleraient avec les vallées ; un sommet isolé
+    perce la couche. La mer compte pour zéro."""
+    o = gzip.decompress((pathlib.Path(__file__).parents[1] / "terre/relief.elv").read_bytes())
+    magie, large, haut, _ = struct.unpack("<4s3I", o[:16])
+    assert magie == b"ELV1"
+    q = np.frombuffer(o, np.uint8, offset=16).astype(np.uint16)
+    h = np.maximum(np.cumsum((q[:large * haut] | q[large * haut:] << 8).view(np.int16).reshape(haut, large), 1, np.int16), 0).astype(np.float32)
+    h = sum(np.roll(h, k, 1) for k in range(-2, 3)) / 5
+    h = sum(np.pad(h, ((2, 2), (0, 0)), "edge")[k:haut + k] for k in range(5)) / 5
+    s, t = np.meshgrid(*[(np.arange(n) + .5) * 2 / n - 1] * 2)
+    u = np.ones_like(s)
+    a, b, c = {"xp": (u, -t, -s), "xm": (-u, -t, s), "yp": (s, u, t), "ym": (s, -u, -t), "zp": (s, -t, u), "zm": (-s, -t, -u)}[face]
+    x = (np.arctan2(b, a) / (2 * np.pi) + .5) * large - .5
+    y = np.clip((.5 - np.arcsin(c / np.sqrt(a * a + b * b + c * c)) / np.pi) * haut - .5, 0, haut - 1.001)
+    i, j = np.floor(x).astype(int), y.astype(int)
+    fx, fy = x - i, y - j
+    return (h[j, i % large] * (1 - fx) + h[j, (i + 1) % large] * fx) * (1 - fy) + (h[j + 1, i % large] * (1 - fx) + h[j + 1, (i + 1) % large] * fx) * fy
+
+
+def relever(face, sommet, base, part):
+    """Sommet et base [m], remontés là où la base serait trop près du sol. `part` : lumière renvoyée."""
+    # L'épaisseur que le moteur prête au nuage (`interpreter`, `nuages.wgsl`) : sa base à lui est parfois plus basse.
+    corps = np.clip(100 * np.sqrt(9 * part / np.maximum(1 - part, .01)), 250, 700)
+    s = np.maximum(sommet, corps + 150)
+    b = np.maximum(np.minimum(base, s - corps), 0)
+    sol = sol_moyen(face, len(base))
+    monte = np.clip(sol + np.minimum(sol, VIDE) - b, 0, np.maximum(PLAFOND - s, 0))
+    print(face, "nuages relevés :", round(100 * float((monte > 50).mean()), 1), "% des cases", flush=True)
+    return np.where(monte > 0, s + monte, sommet), np.where(monte > 0, b + monte, base)
+
+
+def ecrire(sortie, face, couverture, sommet, base, part):
+    from PIL import Image
+    octet = lambda v: (np.clip(v, 0, 1) * 255 + .5).astype(np.uint8)
+    for dossier, haut, bas in (("forme", couverture, sommet / PLAFOND), ("matiere", base / PLAFOND, part)):
+        f = sortie / dossier / f"{face}.jpg"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(np.concatenate([octet(haut), octet(bas)])).save(f, quality=88, optimize=True)
+        print(f, f.stat().st_size, flush=True)
+
+
+def doubler(a):
+    return np.repeat(np.repeat(a, 2, 0), 2, 1)
+
+
+def terminer(sortie, face, couverture, sommet, base, part):
+    """Sommet en pleine finesse, base et part en demi : le même relèvement pour les deux."""
+    demi = sommet.reshape(len(base), 2, len(base), 2).mean((1, 3))
+    haut, base = relever(face, demi, base, part)
+    ecrire(sortie, face, couverture, sommet + doubler(haut - demi), base, part)
+
+
+def reprendre(dossier):
+    """Relève des cartes déjà faites."""
+    from PIL import Image
+    for face in FACES:
+        f, m = (np.asarray(Image.open(dossier / d / f"{face}.jpg").convert("L"), np.float32) / 255 for d in ("forme", "matiere"))
+        n, k = f.shape[1], m.shape[1]
+        terminer(dossier, face, f[:n], f[n:] * PLAFOND, m[:k] * PLAFOND, m[k:])
+
+
 def adresses(jour):
     trouves = {}
     for satellite, depot in SATELLITES.items():
@@ -227,7 +296,6 @@ def adresses(jour):
 
 
 def main():
-    from PIL import Image
     from scipy.ndimage import gaussian_filter
     jour, sortie = datetime.date.fromisoformat(sys.argv[1]), pathlib.Path(sys.argv[2])
     heures = [float(x) for x in (sys.argv[3] if len(sys.argv) > 3 else "0-24").split("-")]
@@ -266,14 +334,9 @@ def main():
         # Un point par case bruite le sommet : le lissage reste sous la finesse de l'image.
         sommet = gaussian_filter(sommet, .6, mode="nearest")
         base = np.minimum(base, sommet - 200)
-        octet = lambda v: (np.clip(v, 0, 1) * 255 + .5).astype(np.uint8)
         demi = lambda v: v.reshape(N // 2, 2, N // 2, 2).mean((1, 3))
-        for dossier, haut, bas in (("forme", couverture, sommet / PLAFOND), ("matiere", demi(base) / PLAFOND, demi(tau))):
-            f = sortie / dossier / f"{face}.jpg"
-            f.parent.mkdir(parents=True, exist_ok=True)
-            Image.fromarray(np.concatenate([octet(haut), octet(bas)])).save(f, quality=88, optimize=True)
-            print(f, f.stat().st_size, flush=True)
+        terminer(sortie, face, couverture, sommet, demi(base), demi(tau))
 
 
 if __name__ == "__main__":
-    main()
+    reprendre(pathlib.Path(sys.argv[2])) if sys.argv[1] == "--sol" else main()

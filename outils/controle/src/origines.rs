@@ -8,8 +8,15 @@ use kerr_mesures::releve::Empreinte;
 use crate::{Resultat, lire};
 
 const COLONNES: [&str; 6] = ["chemin", "nature", "source", "licence", "recette", "empreinte"];
-const COLONNES_FINES: [&str; 7] = [
-    "fichier", "octets", "sha256", "nature", "source", "licence", "recette",
+const COLONNES_FINES: [&str; 8] = [
+    "fichier",
+    "octets",
+    "sha256",
+    "nature",
+    "source",
+    "licence",
+    "recette",
+    "publication",
 ];
 
 pub fn verifier(racine: &Path) -> Resultat {
@@ -167,7 +174,7 @@ mod essais {
     #[test]
     fn une_archive_sans_origine_ou_tronquee_est_vue() {
         let sain = format!(
-            "{}\na.ktui\t12\t{}\trelief\tNASA\tdomaine public\tx.py\n",
+            "{}\na.ktui\t12\t{}\trelief\tNASA\tdomaine public\tx.py\ttuiles-1\n",
             COLONNES_FINES.join("\t"),
             "0a".repeat(32)
         );

@@ -44,6 +44,11 @@ BORD = 1000.0
 FONDU = 24
 # Niveau le plus fin de la grille native de chaque relevé de l'IGN : 1,2 m, 60 cm s'il est récolté ; et 4,8 m.
 NATIF_MAX = {LIDAR: 17, RGE: 14}
+# Niveaux qui se déduisent du suivant.
+DEDUIT = {LIDAR: (9, 16), RGE: (9, 14)}
+# Là où le meilleur relevé s'arrête, le suivant se ramène à lui sur cette distance [m] : le RGE ALTI d'abord, puis la Terre à 305 m. Le
+# RGE se trompe de 100 à 450 m le long de la frontière et dans quelques hautes faces.
+RACCORD = {RGE: 600.0, None: 2000.0}
 
 
 def lire_catalogue():
@@ -88,7 +93,23 @@ def source(couche, z, x, y):
 
 @functools.lru_cache(400)
 def bloc(couche, w, i, j):
-    """256 par 256 points de la grille native, au niveau w. `None` : rien ici."""
+    """256 par 256 points de la grille native, au niveau w. `None` : rien ici.
+
+    Un relevé plus large se déduit d'abord du plus fin : les niveaux d'un lieu disent alors tous la même chose. Le service ne les a
+    pas tous donnés, et un niveau pris ailleurs ferait une falaise au bord de ses tuiles."""
+    o = servi(couche, w, i, j)
+    if not DEDUIT[couche][0] <= w < DEDUIT[couche][1] or (o is not None and w < 13 and np.isfinite(o).all()):
+        return o
+    quatre = [bloc(couche, w + 1, 2 * i + a, 2 * j + b) for b in (0, 1) for a in (0, 1)]
+    if all(q is None for q in quatre):
+        return o
+    fin = np.block([[np.full((256, 256), np.nan, np.float32) if q is None else q for q in quatre[k:k + 2]] for k in (0, 2)])
+    fin = fin.reshape(256, 2, 256, 2).mean((1, 3))
+    return fin if o is None else np.where(np.isfinite(fin), fin, o)
+
+
+def servi(couche, w, i, j):
+    """Le même, tel que le service l'a donné."""
     if couche == LIDAR:
         r = recolte(w, i >> 2, j >> 2)
         if r is not None:
@@ -124,8 +145,8 @@ def lire_native(couche, w, lon, lat):
     X, Y = (lon + 180) / d - .5, (90 - lat) / d - .5
     x0, y0 = np.floor(X).astype(np.int64), np.floor(Y).astype(np.int64)
     fx, fy = (X - x0).astype(np.float32), (Y - y0).astype(np.float32)
-    gx, gy = (x0.min() - 1) >> 8, (y0.min() - 1) >> 8
-    carte, vu = np.full((((y0.max() + 2) >> 8) + 1 - gy << 8, ((x0.max() + 2) >> 8) + 1 - gx << 8), np.nan, np.float32), False
+    gx, gy = (x0.min() - 2) >> 8, (y0.min() - 2) >> 8
+    carte, vu = np.full((((y0.max() + 3) >> 8) + 1 - gy << 8, ((x0.max() + 3) >> 8) + 1 - gx << 8), np.nan, np.float32), False
     for j in range(carte.shape[0] >> 8):
         for i in range(carte.shape[1] >> 8):
             b = bloc(couche, w, int(gx + i), int(gy + j))
@@ -134,6 +155,10 @@ def lire_native(couche, w, lon, lat):
                 vu = True
     if not vu:
         return np.full((*X.shape, 1), np.nan, np.float32)
+    # Cette grille vient elle-même d'un relevé plus fin, au plus proche voisin : sur une pente raide, une ligne sur trois saute de
+    # vingt centimètres. Un lissage d'une case (un, deux, un) efface ces rayures et garde le terrain.
+    carte[1:-1] = (carte[:-2] + 2 * carte[1:-1] + carte[2:]) / 4
+    carte[:, 1:-1] = (carte[:, :-2] + 2 * carte[:, 1:-1] + carte[:, 2:]) / 4
     x0, y0 = x0 - (gx << 8), y0 - (gy << 8)
     poids = lambda f: (((2 - f) * f - 1) * f / 2, ((3 * f - 5) * f * f + 2) / 2, ((4 - 3 * f) * f + 1) * f / 2, (f - 1) * f * f / 2)
     px, py = poids(fx), poids(fy)
@@ -189,6 +214,21 @@ def moyenne(a, r):
     return a
 
 
+# Axes de chaque face : colonne, ligne, normale.
+AXES = [((0, 0, -1), (0, -1, 0), (1, 0, 0)), ((0, 0, 1), (0, -1, 0), (-1, 0, 0)), ((1, 0, 0), (0, 0, 1), (0, 1, 0)),
+        ((1, 0, 0), (0, 0, -1), (0, -1, 0)), ((1, 0, 0), (0, -1, 0), (0, 0, 1)), ((-1, 0, 0), (0, -1, 0), (0, 0, -1))]
+
+
+def places_inverses(lon, lat):
+    """Face, colonne et ligne dans [0, 1], de directions en degrés."""
+    lon, lat = np.radians(lon), np.radians(lat)
+    v = np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], -1)
+    face = np.argmax(v @ np.array([m[2] for m in AXES]).T, -1)
+    a = np.array(AXES)[face]
+    s, t, m = (np.einsum("...i,...i", v, a[..., q, :]) for q in range(3))
+    return face, (s / m + 1) / 2, (t / m + 1) / 2
+
+
 class Monde:
     """La Terre à 305 m, archive `KTUI` 1."""
 
@@ -213,6 +253,23 @@ class Monde:
         q = np.frombuffer(zlib.decompress(o[1:]), np.uint8)
         d = (q[:GRAND * GRAND].astype(np.uint16) | q[GRAND * GRAND:].astype(np.uint16) << 8).view(np.int16).reshape(GRAND, GRAND)
         return np.cumsum(np.cumsum(d, 1, np.int16), 0, np.int16).astype(np.float32)[..., None]
+
+    def au(self, lon, lat):
+        """Hauteurs en des lieux quelconques."""
+        face, s, t = places_inverses(lon, lat)
+        o = np.zeros((*lon.shape, 1), np.float32)
+        X, Y = (np.clip(q, 0, 1 - 1e-12) * (1 << self.dernier) for q in (s, t))
+        cles = np.stack([face, Y.astype(int), X.astype(int)], -1).reshape(-1, 3)
+        for f, y, x in np.unique(cles, axis=0):
+            m = self.tuile(int(f), int(y), int(x), False)
+            if m is None:
+                continue
+            ici = (face == f) & (Y.astype(int) == y) & (X.astype(int) == x)
+            u, v = ((q[ici] % 1) * COTE + MARGE - .5 for q in (X, Y))
+            i, j = u.astype(int), v.astype(int)
+            fx, fy = (u - i)[:, None], (v - j)[:, None]
+            o[ici] = (m[j, i] * (1 - fx) + m[j, i + 1] * fx) * (1 - fy) + (m[j + 1, i] * (1 - fx) + m[j + 1, i + 1] * fx) * fy
+        return o
 
     def fond(self, n, f, y, x, bord, couleur):
         """Sous une tuile plus fine, élargie de `bord` points."""
@@ -271,6 +328,91 @@ def assez_fin(couche, w, metres):
     return TOUR / 2 / 256 / 2 ** w < 1.5 * metres
 
 
+def sur_la_grille(f, LO, LA):
+    """Une lecture par carrés : chacun n'ouvre que ses blocs."""
+    o = np.full(LO.shape, np.nan, np.float32)
+    for j in range(0, LO.shape[0], 128):
+        for i in range(0, LO.shape[1], 128):
+            o[j:j + 128, i:i + 128] = f(LO[j:j + 128, i:i + 128], LA[j:j + 128, i:i + 128])[..., 0]
+    return o
+
+
+def raccorder():
+    """Ce qu'il faut ajouter au RGE ALTI et à la Terre à 305 m pour rejoindre le relevé qu'ils prolongent, sur une grille de 20 m."""
+    maille, marge = 20.0, 3000.0
+    k = np.cos(np.radians((SUD + NORD) / 2))
+    lo, la = (np.arange(a - marge / m, b + marge / m, maille / m) for a, b, m in ((OUEST, EST, 111_300 * k), (SUD, NORD, 111_200)))
+    LO, LA = np.meshgrid(lo, la)
+    ici, sorties = sur_la_grille(functools.partial(lire_native, LIDAR, 12), LO, LA), {}
+    for couche in (RGE, None):
+        suivant = sur_la_grille(functools.partial(lire_native, RGE, 12) if couche else FOND_RELIEF.au, LO, LA)
+        d, vu = ici - suivant, np.isfinite(ici) & np.isfinite(suivant)
+        if vu.any():
+            # L'écart se prolonge au-delà du bord, de proche en proche, puis s'éteint.
+            somme, poids, prolonge, manque = np.where(vu, d, 0), vu.astype(np.float32), np.where(vu, d, 0), ~vu
+            for r in (2, 4, 8, 16, 32, 64, 128):
+                p = moyenne(poids, r)
+                neuf = manque & (p > .02)
+                prolonge[neuf] = (moyenne(somme, r)[neuf] / p[neuf])
+                manque &= ~neuf
+            q = np.clip(2 * moyenne(poids, int(RACCORD[couche] / maille)), 0, 1)
+            sorties[couche] = (prolonge * q * q * (3 - 2 * q)).astype(np.float32)
+            suivant = suivant + sorties[couche]
+        ici = np.where(np.isfinite(ici), ici, suivant)
+    return (lo[0], la[0], lo[1] - lo[0], la[1] - la[0]), sorties
+
+
+def raccord(couche, lon, lat):
+    """Correction d'un relevé, lue entre quatre points. Zéro hors de la grille."""
+    (lo, la, dx, dy), sorties = RACCORDS
+    if couche not in sorties:
+        return np.float32(0)
+    g = sorties[couche]
+    X, Y = (lon - lo) / dx, (lat - la) / dy
+    dedans = (X > 0) & (Y > 0) & (X < g.shape[1] - 1) & (Y < g.shape[0] - 1)
+    X, Y = np.where(dedans, X, 0), np.where(dedans, Y, 0)
+    i, j = X.astype(int), Y.astype(int)
+    fx, fy = X - i, Y - j
+    v = (g[j, i] * (1 - fx) + g[j, i + 1] * fx) * (1 - fy) + (g[j + 1, i] * (1 - fx) + g[j + 1, i + 1] * fx) * fy
+    return np.where(dedans, v, 0).astype(np.float32)[..., None]
+
+
+def marches(faites):
+    """Au bord de chaque tuile de relief sans voisine de son niveau, la hauteur de part et d'autre : c'est là que naît une falaise. Rend
+    les écarts [m] et leurs places, du plus grand au plus petit."""
+    par_cle = {(c >> 40, c >> 36 & 15, c >> 18 & 0x3ffff, c & 0x3ffff): o for c, o in faites}
+
+    @functools.lru_cache(64)
+    def hauteurs(cle):
+        o = par_cle[cle]
+        base, pas = struct.unpack("<2f", o[1:9])
+        q = np.frombuffer(zlib.decompress(o[9:]), np.uint8).astype(np.uint16)
+        d = (q[:GRAND * GRAND] | q[GRAND * GRAND:] << 8).view(np.int16).reshape(GRAND, GRAND)
+        return np.cumsum(np.cumsum(d, 1, np.int16), 0, np.int16) * pas + base
+
+    i, trouvees = np.arange(COTE) + .5, []
+    for n, f, y, x in par_cle:
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            Y, X = y + dy, x + dx
+            if (n, f, Y, X) in par_cle or not (0 <= Y < 1 << n and 0 <= X < 1 << n):
+                continue
+            mere = next(((n - e, f, Y >> e, X >> e) for e in range(1, 9) if (n - e, f, Y >> e, X >> e) in par_cle), None)
+            if mere is None:
+                continue
+            # Sur le bord même, vu des deux tuiles.
+            u, v = (i, np.full(COTE, COTE * (dy + 1) / 2)) if dy else (np.full(COTE, COTE * (dx + 1) / 2), i)
+            e = n - mere[0]
+            def lu(cle, u, v):
+                h = hauteurs(cle)
+                a, b = u + MARGE - .5, v + MARGE - .5
+                p, q = a.astype(int), b.astype(int)
+                a, b = a - p, b - q
+                return (h[q, p] * (1 - a) + h[q, p + 1] * a) * (1 - b) + (h[q + 1, p] * (1 - a) + h[q + 1, p + 1] * a) * b
+            d = np.abs(lu((n, f, y, x), u, v) - lu(mere, (x * COTE + u) / (1 << e) - mere[3] * COTE, (y * COTE + v) / (1 << e) - mere[2] * COTE))
+            trouvees.append((float(np.median(d)), float(d.max()), (n, f, y, x), e))
+    return sorted(trouvees, reverse=True)
+
+
 def poser(r, neuf):
     """Pose un relevé sur ce qu'il recouvre, en fondu vers l'intérieur de son bord."""
     vu = np.isfinite(neuf).all(-1)
@@ -309,6 +451,8 @@ def fabriquer(t):
             if vu.any():
                 if couleur:
                     neuf = teinter(neuf, q)
+                elif couche in RACCORD:
+                    neuf = neuf + raccord(couche, lon, lat)
                 pile.append(neuf)
                 fin |= q >= z - 1 and (not natif or assez_fin(couche, q, metres)) and vu[bord:-bord, bord:-bord].mean() > .02
             trous = not vu.all()
@@ -317,6 +461,8 @@ def fabriquer(t):
         if not trous:
             break
     r = (FOND_COULEUR if couleur else FOND_RELIEF).fond(n, f, y, x, bord, couleur) if trous else None
+    if trous and not couleur:
+        r = r + raccord(None, lon, lat)
     for neuf in reversed(pile):
         r = neuf if r is None else poser(r, neuf)
     # Le lieu naît de la Terre à 305 m sur son bord : coupé net, il s'y verrait une marche.
@@ -371,8 +517,9 @@ def accorder(z):
         return None
     ma, mb = np.median(a, 0), np.median(b, 0)
     # Ce que même le point le plus sombre renvoie : l'air entre l'avion et lui.
-    brume = np.minimum(.9 * np.percentile(np.concatenate(sombres), 1, 0), .8 * ma)
-    e = np.clip(np.log(mb / BLANC) / np.log((ma - brume) / (1 - brume)), .6, 2.0)
+    brume = np.minimum(.6 * np.percentile(np.concatenate(sombres), 1, 0), .8 * ma)
+    # À moitié seulement : une photo porte déjà ses ombres, que le moteur ajoute aussi. Tout y mettre noircirait les forêts.
+    e = .5 + .5 * np.clip(np.log(mb / BLANC) / np.log((ma - brume) / (1 - brume)), .6, 2.0)
     print("photos de niveau", z, ": brume", brume.round(4), "exposants", e.round(3), "sur", len(a), "carrés ; médianes", ma.round(3), mb.round(3), flush=True)
     return brume.astype(np.float32), e.astype(np.float32)
 
@@ -380,19 +527,9 @@ def accorder(z):
 def tuiles_du_lieu(n):
     """Tuiles de ce niveau dont un point au moins est dans le lieu."""
     k = max(64, int(3 * (1 << n) * max(NORD - SUD, EST - OUEST) / 80))
-    lon, lat = np.meshgrid(np.radians(np.linspace(OUEST, EST, k)), np.radians(np.linspace(SUD, NORD, k)))
-    a, b, c = np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)
-    v = np.stack([a, b, c], -1).reshape(-1, 3)
-    axes = [((0, 0, -1), (0, -1, 0), (1, 0, 0)), ((0, 0, 1), (0, -1, 0), (-1, 0, 0)), ((1, 0, 0), (0, 0, 1), (0, 1, 0)),
-            ((1, 0, 0), (0, 0, -1), (0, -1, 0)), ((1, 0, 0), (0, -1, 0), (0, 0, 1)), ((-1, 0, 0), (0, -1, 0), (0, 0, -1))]
-    face = np.argmax(np.stack([v @ np.array(m[2]) for m in axes], -1), -1)
-    o = set()
-    for f in np.unique(face):
-        w = v[face == f]
-        s, t, m = (w @ np.array(q) for q in axes[f])
-        col, lig = (np.clip(((q / m + 1) / 2 * (1 << n)).astype(int), 0, (1 << n) - 1) for q in (s, t))
-        o |= {(int(f), int(j), int(i)) for j, i in set(zip(lig.tolist(), col.tolist()))}
-    return o
+    face, s, t = places_inverses(*np.meshgrid(np.linspace(OUEST, EST, k), np.linspace(SUD, NORD, k)))
+    col, lig = (np.clip((q * (1 << n)).astype(int), 0, (1 << n) - 1).ravel().tolist() for q in (s, t))
+    return set(zip(face.ravel().tolist(), lig, col))
 
 
 def presente(couche):
@@ -402,18 +539,23 @@ def presente(couche):
                for c, z, i, j in CATALOGUE if z >= 12)
 
 
-def preparer(gains=None):
-    global CATALOGUE, FOND_RELIEF, FOND_COULEUR, GAINS
+def preparer(gains=None, raccords=None):
+    global CATALOGUE, FOND_RELIEF, FOND_COULEUR, GAINS, RACCORDS
     CATALOGUE = lire_catalogue()
     # Chercher partout les photos d'un autre pays coûterait plus que la fabrique.
     PHOTOS[:] = [c for c in PHOTOS if presente(c)]
     FOND_RELIEF, FOND_COULEUR, GAINS = Monde("terre-relief.ktui", 3, 4), Monde("terre-jour.ktui", 4, 3), gains
+    RACCORDS = raccords
 
 
 if __name__ == "__main__":
     SORTIE.mkdir(parents=True, exist_ok=True)
     preparer()
     gains = {z: g for z in range(9, 19) if (g := accorder(z))} if "couleur" in (sys.argv[8:] or NIVEAUX) else None
+    if "relief" in (sys.argv[8:] or NIVEAUX):
+        RACCORDS = raccorder()
+        for couche, d in RACCORDS[1].items():
+            print("raccord", couche or "de la Terre à 305 m", ": au plus", round(float(np.abs(d).max())), "m", flush=True)
     for carte in sys.argv[8:] or NIVEAUX:
         premier, dernier = NIVEAUX[carte]
         faites = []
@@ -422,7 +564,7 @@ if __name__ == "__main__":
             part = TRAVAIL / f".{NOM}-{carte}-{n}.partie"
             if not part.exists():
                 taches = [(carte, n, *t) for t in sorted(tuiles_du_lieu(n))]
-                with cf.ProcessPoolExecutor(int(os.environ.get("KERR_FILS", 6)), initializer=preparer, initargs=(gains,)) as p:
+                with cf.ProcessPoolExecutor(int(os.environ.get("KERR_FILS", 6)), initializer=preparer, initargs=(gains, RACCORDS)) as p:
                     lot = [(t[1] << 40 | t[2] << 36 | t[3] << 18 | t[4], o) for t, o in zip(taches, p.map(fabriquer, taches, chunksize=4)) if o]
                 essai = part.with_suffix(".essai")
                 essai.write_bytes(pickle.dumps(lot))
@@ -430,6 +572,9 @@ if __name__ == "__main__":
                 print(carte, "niveau", n, len(lot), "tuiles sur", len(taches), sum(len(q[1]) for q in lot) >> 20, "Mio", flush=True)
             faites += pickle.loads(part.read_bytes())
         faites.sort()
+        if carte == "relief" and (m := marches(faites)):
+            v = np.array([q[:2] for q in m])
+            print("marches :", len(m), "bords libres, écart médian %.2f m, 99e centile %.1f, pire %.1f ; pire point %.0f m" % (np.median(v[:, 0]), np.percentile(v[:, 0], 99), v[0, 0], v[:, 1].max()), m[:3], flush=True)
         place, index = 32 + 24 * len(faites), []
         for cle, o in faites:
             index.append(struct.pack("<2Q2I", cle, place, len(o), 0))

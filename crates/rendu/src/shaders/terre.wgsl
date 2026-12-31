@@ -334,15 +334,16 @@ fn nuager(@builtin(position) place: vec4f) -> Doux {
         o.dessus = vec4f(exposer(traverser(r, entree, s, 8, s).lumiere), 1.0);
         o.dessous = vec4f(exposer(traverser(r, s, fin, 3, fin).lumiere), o.dessous.a);
     }
-    let p = r.q + r.d * fin;
+    // Un rayon qui frôle l'horizon a son point le plus bas loin derrière la montagne qui l'arrête.
+    let p = r.q + r.d * sol;
     let ns = normale_haute(p);
     // L'astre qui éclaire ce lieu : la Lune quand le Soleil ne touche plus le sol.
     let la_nuit = dot(ns, corps.lumieres[0].direction.xyz) <= -0.12 && corps.lumieres[1].eclairement.w > 0.0;
     let u = corps.lumieres[select(0, 1, la_nuit)].direction.xyz;
     let mu = dot(ns, u);
     if mu > -0.12 {
-        let es = empreinte(r, fin, ns);
-        o.dessus.a = ombre_nuages(p, u, mu, sqrt(length(es.x) * length(es.y)));
+        let es = empreinte(r, sol, ns);
+        o.dessus.a = ombre_nuages(p, u, mu, sqrt(length(es.x) * length(es.y)), o.volume.a > 0.02);
     }
     return o;
 }

@@ -10,11 +10,74 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Lumière cuite par tuile** (`horizon.wgsl`). L'horizon vers le Soleil remplace 48 lectures par point et par image : 6 ms deviennent 0,2. La part de ciel, cuite une seule fois, assombrit les fonds de vallée, et le sol d'en face y renvoie sa lumière.
 - **Air en volume** (`aerien.rs`). Un petit volume par image au lieu d'un trajet par point : près du sol, 14,8 ms deviennent 1,6. Contre un trajet seize fois plus dense, 30 vues du sol à 400 km : 0,5 niveau d'écart au pire, là où l'ancien calcul en faisait jusqu'à 2,2. À 300 m du sol, le soir et la nuit, l'ancien restait un peu plus juste (0,06 à 0,14 contre 0,22 à 0,50), sous ce que l'œil distingue.
 - **Programmes spécialisés** (`Allure`). Un chemin jamais pris coûte ses registres à chaque point. En retirer ce qui ne sert pas à une vue rend 7 ms sur 23, à image égale.
-- **Fabrique d'un lieu** (`contenu/fabrique/lieu.py`, `recolter.py`). Le service de l'IGN copie le point le plus proche de sa grille : lues comme une image, ses hauteurs dessinaient des hachures sur toutes les pentes. La grille native se reconstruit exactement (28 tuiles de quatre lieux : 98,7 % des points au moins retombent dans la bonne case), puis se lit en bicubique.
-- **Mesure, Mac mini M1, 1 920 × 1 080, GPU, au plus court.** Vallée de Chamonix : 34,6 ms sans nuages avant, 17,2 après, photos en plus. Avec les nuages, 58,6 pour le programme entier et 30,8 avec le bon, derniers nuages compris. Orbite à 220 km : 50,3 → 36,8. Avion à 11 km : 49,2 à 51,5 → 45,1 à 45,5.
+- **Jusqu'au sol** (`Pilote::survoler`). Le relief chargé sous la caméra l'arrête à 1,7 m, la soulève quand une montagne arrive, et règle la vitesse des gestes. Sous 50 km, elle tourne avec la Terre. Sans relief chargé, l'ancien plancher de la scène reste.
+- **Matière sous la mesure** (`matiere_du_sol`). Un grain inventé prend la suite de la photo là où un de ses points couvre plusieurs points d'image. Il se dit ajouté dans les réglages, s'éteint, et reste à sa place.
+- **Fabrique d'un lieu** (`contenu/fabrique/lieu.py`, `recolter.py`). Le service de l'IGN copie le point le plus proche de sa grille : lues comme une image, ses hauteurs dessinaient des hachures sur toutes les pentes. La grille native se reconstruit exactement (28 tuiles de quatre lieux : 98,7 % des points au moins retombent dans la bonne case), puis se lit en bicubique. Chaque niveau se déduit du plus fin du même relevé, et là où le LiDAR s'arrête, le relevé suivant se ramène à lui en pente douce. Le service change aussi de source de photos selon le niveau : chaque niveau s'accorde à la Terre à 305 m pour lui-même, brume mesurée sur ses points les plus sombres, blancs intacts.
+- **Mesure, Mac mini M1, 1 920 × 1 080, GPU, au plus court.** Vallée de Chamonix sans nuages : 34,6 ms avant, 17,2 après, photos en plus. Avec les nuages : 58,6 pour le programme entier. Avec les nuages de `2649fa6`, vallée 32,4, avion à 11 km 32,5 (49,2 à 51,5 avant), orbite à 220 km 25,3 (50,3 avant). En médiane : 33,2, 33,9 et 26,7. À hauteur d'homme sans nuages, quatre lieux : 21,4 à 23,6.
 - **Défauts trouvés.** La caméra n'était pas à sa hauteur : la lumière était suivie depuis le centre de la Terre, et l'aberration corrigeait l'angle sans la distance. Près du sol, 640 m trop haut ou trop bas selon l'heure, et dix mètres de côté. Invisible de l'orbite, trouvé par un motif d'un mètre posé au sol (`le_sol_est_sous_la_camera`, `une_tuile_au_metre_est_a_sa_place`). Des points sombres au limbe venaient d'une distance lue au bord du point d'image et non à son centre. La première version de l'air assombrissait les montagnes au ras de l'horizon : l'essai ne le voyait pas, l'œil oui.
-- **Preuves.** `l_air_du_volume_est_le_meme`, `les_programmes_allegent_sans_rien_changer`, `seul_le_cache_est_retire` (chaque parcelle retirée, rayon par rayon), `pas_de_fente_entre_niveaux`, `seize_points_suffisent`, `detail_d_une_tuile`, `ce_qu_une_parcelle_ignore`, `le_champ_couvre_l_image`. Images de référence refaites après les avoir regardées.
-- **Limites.** Avec les nuages, l'orbite et l'avion passent encore sous 30 images par seconde sur Mac mini. Un seul lieu fin, le massif du Mont-Blanc. Le relief est celui du sol nu : ni arbres ni bâtiments en volume. Archives encore sur le Mac mini, à publier. Le joueur s'arrête à 15 km d'altitude : rien n'arrête encore la caméra au sol. Rien d'essayé sous Windows avant la CI.
+- **Falaises qui n'existent pas.** Des pans verticaux coupaient le glacier et la forêt. J'ai d'abord accusé le retrait des parcelles cachées, à tort : l'éteindre ne changeait rien. Le RGE ALTI se trompe de 100 à 450 m le long de la frontière italienne et dans quelques hautes faces, et un niveau de tuiles sur trois en venait, faute de LiDAR servi à ce niveau. La fabrique compare désormais les bords de chaque tuile sans voisine : 590 bords, un centimètre d'écart médian, 20 cm au pire. Le retrait des parcelles compare maintenant la fin de l'une au début de l'autre. C'est plus sûr par raisonnement, mais aucun essai n'a su distinguer les deux ordres.
+- **Ombres des nuages perdues sur les plateaux.** Le calcul supposait un sol au niveau de la mer : à plus de mille mètres, il lisait déjà la lumière au-dessus du nuage. J'avais refait l'image de référence sans voir que les ombres y manquaient. Le rayon solaire se prolonge maintenant jusqu'à la mer. `un_plateau_garde_l_ombre_des_nuages` : 0,42 et 0,00 de l'ombre attendue avec l'ancien calcul, 0,85 et 0,77 avec le nouveau. Au passage, un nuage sur dix avait sa base sous le sol entre 1 000 et 2 000 m : la recette le relève (`nuages.py --sol`).
+- **Ligne droite sur les montagnes.** Juste au-dessus de l'horizon, l'ombre des nuages se calculait cent kilomètres derrière la montagne. `les_programmes_allegent_sans_rien_changer` n'avait aucun relief au-dessus de l'œil : il regarde maintenant les Alpes et retient la pire rangée de l'image, 34,5 niveaux avant, 3,5 après.
+- **Preuves.** `l_air_du_volume_est_le_meme`, `les_programmes_allegent_sans_rien_changer`, `seul_le_cache_est_retire` (chaque parcelle retirée, rayon par rayon), `pas_de_fente_entre_niveaux`, `seize_points_suffisent`, `detail_d_une_tuile`, `ce_qu_une_parcelle_ignore`, `le_champ_couvre_l_image`, `la_camera_descend_jusqu_au_sol`. Images de référence refaites après les avoir regardées.
+- **Limites.** Avec les nuages, la vallée et l'avion tiennent 30 images par seconde sur Mac mini sans aucune marge. Sous un nuage épais, une forêt à l'ombre est presque noire : la lumière qui traverse le nuage est encore traitée comme un rayon. Un seul lieu fin, le massif du Mont-Blanc. Le relief est celui du sol nu : ni arbres ni bâtiments en volume. Archives encore sur le Mac mini, à publier. La descente au sol est vérifiée par essai et en images fixes, pas encore jouée dans l'application. Une partie enregistrée au ras du sol se rouvre à 15 km : le relief n'est pas encore là au chargement. Rien d'essayé sous Windows avant la CI.
+
+## 2026-12-31 · J03 · Ombres au Soleil bas, et le plancher du Mac mini
+
+- **Mac mini M1, 1 920 × 1 080, image entière, mesuré par la session Terre sur `450c478`.** Vallée de Chamonix 31,4 ms, avion à 11 km 34,6, orbite à 220 km 25,2. Avant les deux derniers lots : 30,8, 45 et 37. Trente images par seconde demandent 33,3 ms : il en manque 1,3 en avion.
+- **Défaut, venu de ma réécriture des ombres du matin.** Au Soleil bas, le trajet sous les nuages est long et les 32 pas s'épuisaient : l'ombre se trouait. Il en a maintenant 160, sans temps de plus sur M1 Max. Preuve : `les_ombres_vont_au_bout_au_soleil_bas`, 25,6 % de points faux avec 32 pas, 0,02 % avec 160.
+- **Allégé.** L'ombre d'un sol caché par un nuage se réduit à une lecture. Les petits bourgeons ne se calculent plus là où ils ne peuvent rien ajouter. Un rayon s'arrête quand il ne reste que 6 % à voir, au lieu de 3. M1 Max, passe des corps en 1 920 × 1 080 : avion 18,3 → 17,4 ms, sol 14,7 → 14,5, orbite 9,0 → 8,9.
+- **Essayé et écarté.** Pas plus longs au loin : deux fois plus de points faux vus de 17 km.
+- **Limites.** Mac mini à remesurer avec ce lot.
+
+## 2026-12-31 · J03 · Filets verticaux du cirrus : une cause écartée
+
+- Je croyais qu'ils venaient du bruit qui décale la lecture de la carte. Lissé à 0,5 puis à 1,2 km, le filet reste au même endroit. Rien n'est changé. Il faut chercher dans les colonnes mesurées (sommet, base, part de glace), avec le vent.
+
+## 2026-12-31 · J03 · Nuages : éclairer ensemble
+
+- **Mesuré.** En avion, éclairer coûtait 4,5 ms sur 9, alors qu'un rayon n'éclaire que 1,6 point. Dans un paquet de 32 rayons, chacun éclairait à un tour différent, et tous attendaient.
+- **Changé.** La marche note jusqu'à cinq points avec leur poids dans l'image, puis le paquet les éclaire ensemble. Deux points ne se fondent que s'ils sont voisins : entre deux nuages, leur moyenne tomberait dans l'air clair, trop éclairé.
+- **Résultat, M1 Max, image entière, 1 280 × 720, un point sur neuf, au plus court.** Altocumulus 15,8 → 12,7 ms, cirrus 9,4 → 8,6 et 12,4 → 10,6, nuage de mer 7,9 → 7,2. Avant le réglage final du carnet : avion 13,5 → 11,3, sol 10,5 → 9,3, sous la couche au couchant 11,9 → 10,0, orage 11,0 → 9,6. Orbite inchangée : 5,3 → 5,2.
+- **Deux erreurs en chemin.** Tout moyenner faisait des taches blanches sous les altocumulus. Garder le seul point le plus visible les effaçait, mais changeait l'éclat du voile : 1,8 % d'écart. Avec cinq notes, 0,28 %.
+- **Preuve.** `les_sauts_ne_ratent_aucun_nuage` a une vue sous des altocumulus. Sa référence éclaire chaque point sur-le-champ, sans carnet, pour rester indépendante. Limite : l'essai refuse le second défaut, pas le premier, trop petit dans ce ciel en cartes grossières.
+- **Essayé et retiré.** Lire la carte des nuages une fois au lieu de deux par point : aucun gain. En orbite rien ne domine plus, il faudrait moins de tours.
+
+## 2026-12-31 · J03 · Tournée des huit ciels, deux essais écartés
+
+- **Regardé.** Stratus, altocumulus, deux cirrus, congestus, deux orages, intérieur d'un nuage de mer : 7,8 à 17,9 ms par image, M1 Max, 1 280 × 720, un point sur neuf. Films : plongeon 13,3 ms en médiane, vol au couchant 14,7.
+- **Grand orage éclairé de face, un peu froissé.** Assombrir les grands creux d'après la part de ciel que voient les environs : presque rien ne change. Creuser des sillons d'un à deux kilomètres dans les tours : peu d'effet, et des lambeaux au sommet. Rien n'est adopté.
+- **À reprendre.** Un cirrus montre des filets verticaux : sa forme ne penche pas avec la hauteur, comme le ferait le vent. À traiter avec le vent.
+
+## 2026-12-31 · J03 · Nuages : entrer dans un nuage sans boucle interne
+
+- **Mesuré.** En orbite, un rayon fait 11 tours de recherche et n'éclaire que 1,4 point, mais chaque entrée de nuage relançait jusqu'à cinq calculs de forme dans une boucle interne que tout le paquet du GPU attendait : 4 ms sur 8,5.
+- **Changé.** La distance au bord est connue des deux côtés de l'entrée : le bord se vise par interpolation, et le tour suivant de la même boucle regarde là. La densité se prend au milieu du pas, sans calcul de plus, au lieu de son début.
+- **Résultat, M1 Max, image entière, au plus court, 1 280 × 720, un point sur neuf.** Orbite 7,0 → 5,3 ms, vue de 17 km 12,4 → 9,9, avion 15,3 → 13,6, sol 11,8 → 10,4, sous la couche au couchant 13,0 → 11,9, orage 11,7 → 10,9. En 1 920 × 1 080, passe des corps seule : orbite 12,5 → 9,3, avion 24,7 → 20,7, sol 17,8 → 16,3.
+- **Justesse.** Écart moyen à la référence, avant et après : du sol 0,26 → 0,17 %, d'avion 0,82 → 0,25 %, de 370 km inchangé. En mouvement, un point sur neuf : 3,6 et 4,6 → 3,3 et 4,2 %. En orbite, l'image fixe s'en éloigne en revanche un peu : 2,5 → 3,0 niveaux, sur les plus petits nuages.
+- **Référence.** Poussées à 3 000 pas, les deux marches se rejoignent à 1 % près. À 400, l'ancienne est 1,5 % trop claire et la nouvelle 2 % trop sombre.
+- **Essayé et retiré.** Faire partir le premier pas du bord interpolé : écart doublé en avion. Viser moins profond : aucun effet.
+- **Limites.** Mac mini pas remesuré. Raccord avec la nappe le matin sur l'Atlantique : 1,118 pour une limite de 1,12, parce que la nappe y est environ 9 % trop claire.
+
+## 2026-12-31 · J03 · Ombres douces des nuages, et plus un point noir à l'horizon
+
+- **Ombres au sol.** Leur bord tout ou rien faisait un escalier, et leur profondeur, comptée par pas de 90 m, un moutonnement. La profondeur était déjà rangée dans le volume de lumière : elle s'y relit. Le trajet vers le Soleil ne cherche plus que le bord, avec la pénombre du disque solaire et jamais plus fin que l'image. Le cœur d'un nuage épais fait maintenant une ombre vraiment sombre. Même temps de calcul.
+- **Points noirs.** Une trouée d'un point ou deux entre deux nuages, vers l'horizon, devenait noire. L'accumulation ramenait l'image précédente vers ses voisins canal par canal : la transparence se refermait, sans rendre la lumière. Les quatre canaux reviennent maintenant ensemble. À l'arrêt, l'histoire garde aussi plus de liberté.
+- **Fausse piste.** Le budget de pas, quoique épuisé sur ces rayons, n'y était pour rien : doublé ou terminé en moyenne, l'écart à une référence fine reste le même. Rien n'a été ajouté.
+- **Preuve.** `aucune_trouee_ne_devient_noire` : 47 points noirs avec l'ancien code, 0 avec le nouveau. Contre une image de référence à 400 pas, vue d'avion : 0,82 % de points faux avant ce lot et le précédent, 0,21 % après.
+
+## 2026-12-31 · J03 · Fissures dans les nuages proches
+
+- **Défaut.** Des traits sombres et nets coupaient les bords des cumulus, vus du sol et d'avion. Les volumes proches rangeaient dans un même nombre la distance au bord et le vide sûr, avec un saut de valeur entre les deux. Le mélange entre cases voisines en faisait un bond de plusieurs centaines de mètres, par-dessus la lisière.
+- **Correction.** Le vide sûr prend la place de l'extinction, en négatif, là où elle ne sert à rien. Mélangé, il ne peut que raccourcir. Coût dans le bruit de la mesure.
+- **Pourquoi l'essai ne le voyait pas.** `les_sauts_ne_ratent_aucun_nuage` regardait depuis 370 km, et sa référence faisait les mêmes sauts dans les volumes proches. Il a maintenant une vue du sol et une d'avion, une référence qui ne fait jamais plus de 30 m d'un coup, et compte les points faux un par un : une fissure se perd dans la moyenne d'un carré.
+- **Preuve.** Points faux, avant et après : du sol 0,040 % puis 0,001, d'avion 0,066 puis 0,008. L'ancien code échoue au nouvel essai.
+
+## 2026-12-31 · J03 · Lune fine : couleur à 83 m, relief à 167 m
+
+- **Données.** Deux fois plus fines que les précédentes, tirées des sources à 100 m (LROC WAC) et 118 m (LOLA et Kaguya, 60 m aux pôles). Recette `contenu/fabrique/lune.py`, exécutée sur GitHub, publication `tuiles-lune`. Le catalogue `contenu/FINES.tsv` dit désormais dans quelle publication se trouve chaque archive.
+- **Regardé.** Cinq vues avant et après, de Copernic et de Tycho au limbe : remparts, terrasses et rayons plus nets, aucune couture. Coût égal sur M1 Max en 1 280 × 720 : 4,2 et 3,6 ms.
+- **Prix.** 2,9 Go sur le disque. La carte graphique n'en garde pas plus : le nombre de tuiles présentes ne change pas.
+- **Limites.** Par calcul, un point de couleur couvre un point d'écran vers 50 km de distance (720 lignes, champ de 60°) : plus près, le détail mesuré manque. La suite vient des images de NAC, à 2 m autour de Tycho.
 
 ## 2026-12-31 · J03 · Marche des nuages : du profil à la bonne structure
 

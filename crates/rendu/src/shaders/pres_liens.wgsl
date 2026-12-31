@@ -54,7 +54,7 @@ fn lire_forme(p: vec3f) -> Lue {
         // Au-dessus et au-dessous du volume, rien : la distance est celle de la hauteur.
         let dehors = max(v.z - 1.0, -v.z) * 0.001 * (proches[i].haut.w - proches[i].nord.w);
         if dehors > 0.0 {
-            return Lue(vec4f(-1.0 - dehors, 0.0, 0.22, 0.5), garde);
+            return Lue(vec4f(-1.0, -dehors, 0.22, 0.5), garde);
         }
         if i == 0 { return Lue(textureSampleLevel(forme_0, lisse, v.xyz, 0.0), garde); }
         if i == 1 { return Lue(textureSampleLevel(forme_1, lisse, v.xyz, 0.0), garde); }

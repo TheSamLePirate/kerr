@@ -743,6 +743,41 @@ fn vue_des_nuages() -> Point {
     p
 }
 
+/// Un sol à sa vraie hauteur garde l'ombre des nuages : ici un plateau à plus de mille mètres, sous des cumulus bas. L'ombre ne
+/// peut que raccourcir un peu, le nuage étant plus près. Vu d'orbite par le cache de lumière, et de plus bas par le court trajet.
+#[test]
+fn un_plateau_garde_l_ombre_des_nuages() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let t = date(2026, 6, 21, 6, 0);
+    let mut parts = Vec::new();
+    for distance in [6.7e6, 6.47e6] {
+        let mut p = vue_des_nuages();
+        p.distance = Metres(distance);
+        let c = b.cliche(&p, t);
+        let mut assombri = |relief: bool| {
+            b.moteur.effets.relief = relief;
+            b.moteur.effets.ombres_nuages = false;
+            let clair = b.rendre(&c).1;
+            b.moteur.effets.ombres_nuages = true;
+            let sombre = b.rendre(&c).1;
+            clair
+                .iter()
+                .zip(&sombre)
+                .map(|(&a, &b)| f64::from(a.saturating_sub(b)))
+                .sum::<f64>()
+        };
+        let (plat, haut) = (assombri(false), assombri(true));
+        println!(
+            "à {distance:.0} m : l'ombre du plateau vaut {:.2} fois celle d'un sol plat",
+            haut / plat
+        );
+        parts.push(haut / plat);
+    }
+    b.moteur.effets = depart;
+    assert!(parts.iter().all(|p| (0.6..1.3).contains(p)), "{parts:?}");
+}
+
 /// Chaque interrupteur change l'image là où son effet se voit, et la rend une fois rallumé.
 #[test]
 fn chaque_effet_s_eteint() {
@@ -902,6 +937,14 @@ fn les_programmes_allegent_sans_rien_changer() {
     for (nom, (lon, lat), distance, haut, t) in [
         ("montagnes", (6.868, 45.9), 6_369_700.0, 84.0, matin),
         ("montagnes sous la Lune", (6.868, 45.9), 6_369_700.0, 84.0, nuit),
+        // Un sol plus haut que l'œil, là où un rayon frôle l'horizon sans jamais toucher la sphère.
+        (
+            "face aux Alpes",
+            (7.6, 45.2),
+            6368569.9,
+            88.0,
+            date(2026, 6, 21, 9, 0),
+        ),
         ("avion", (6.9, 45.4), 6_379_000.0, 80.0, matin),
         ("orbite", (6.9, 44.5), 6_588_000.0, 60.0, matin),
         ("orbite, nuit", (6.9, 44.5), 6_588_000.0, 60.0, nuit),
@@ -915,8 +958,18 @@ fn les_programmes_allegent_sans_rien_changer() {
         let entier = b.rendre(&c).1;
         b.moteur.effets = depart;
         let (ecart, loin) = comparer(&allege, &entier);
-        println!("{nom} : {ecart:.3} niveau, {:.3} % au-delà de 8", 100.0 * loin);
-        if ecart > 0.6 || loin > 0.005 {
+        // Une bande fausse à l'horizon se perd dans la moyenne de l'image, pas dans celle de sa rangée.
+        let rangee = 4 * TAILLE.0 as usize;
+        let pire = allege
+            .chunks(rangee)
+            .zip(entier.chunks(rangee))
+            .map(|(a, b)| comparer(a, b).0)
+            .fold(0.0, f64::max);
+        println!(
+            "{nom} : {ecart:.3} niveau, {pire:.2} dans la pire rangée, {:.3} % au-delà de 8",
+            100.0 * loin
+        );
+        if ecart > 0.6 || pire > 8.0 || loin > 0.005 {
             fautes.push((nom, ecart, loin));
             if let Ok(d) = std::env::var("KERR_AIR") {
                 ecrire_png(
@@ -955,6 +1008,12 @@ fn les_sauts_ne_ratent_aucun_nuage() {
         p.ecart.1 = Radians::depuis_degres(haut);
         p
     };
+    let basse = |lon, lat, distance, haut: f64, champ| {
+        let mut p = point("terre", "terre", (lon, lat), distance, champ);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(haut);
+        p
+    };
     let vues = [
         (
             "oblique, matin",
@@ -971,14 +1030,40 @@ fn les_sauts_ne_ratent_aucun_nuage() {
             oblique(-20.0, 20.0, 62.0),
             date(2026, 12, 16, 18, 30),
         ),
+        // Dans les volumes proches, où la distance au bord se relit entre des cases.
+        (
+            "du sol, matin",
+            basse(30.0, -5.0, 6.379e6, 100.0, 65.0),
+            date(2026, 6, 21, 8, 0),
+        ),
+        (
+            "d'avion, soir",
+            basse(30.4, -4.6, 6.3835e6, 82.0, 60.0),
+            date(2026, 6, 21, 14, 0),
+        ),
+        // Des nappes minces l'une derrière l'autre : la lumière d'un point ne doit pas se prendre dans l'air qui les sépare.
+        (
+            "sous des altocumulus",
+            basse(-28.5, 49.5, 6.367272e6, 108.0, 60.0),
+            date(2026, 10, 2, 15, 0),
+        ),
     ];
     let mut fautes = Vec::new();
     let combien = if b.lent() { 1 } else { vues.len() };
-    for (nom, p, t) in vues.into_iter().take(combien) {
+    for (i, (nom, p, t)) in vues.into_iter().take(combien).enumerate() {
         let c = b.cliche(&p, t);
-        let vite = carres(&b.rendre(&c).0);
+        let vite = b.rendre(&c).0;
         b.moteur.effets.pas_nuages = b.dense();
-        let dense = carres(&b.rendre(&c).0);
+        let dense = b.rendre(&c).0;
+        // Une fissure ne fait qu'un ou deux points de large : elle se perd dans un carré.
+        let blanc = dense.iter().fold(0.0f32, |a, x| a.max(x[1]));
+        let perdus = vite
+            .iter()
+            .zip(&dense)
+            .filter(|(x, y)| (x[1] - y[1]).abs() > 0.25 * blanc)
+            .count();
+        let perdus = perdus as f64 / dense.len() as f64;
+        let (vite, dense) = (carres(&vite), carres(&dense));
         // Témoin fautif : si peu de pas que des nuages manquent.
         b.moteur.effets.pas_nuages = 5;
         let trop_peu = carres(&b.rendre(&c).0);
@@ -993,12 +1078,19 @@ fn les_sauts_ne_ratent_aucun_nuage() {
         };
         let (ici, faux) = (ecart(&vite), ecart(&trop_peu));
         println!(
-            "{nom} : écart moyen {:.4}, pire carré {:.3} ; cinq pas {:.4} et {:.3}",
+            "{nom} : écart moyen {:.4}, pire carré {:.3}, points faux {perdus:.5} ; cinq pas {:.4} et {:.3}",
             ici.0, ici.1, faux.0, faux.1
         );
         // Vingt fois plus de pas, et vingt fois plus courts : la référence est bien plus fine que l'image.
-        if ici.0 > 0.015 || ici.1 > 0.12 || faux.0 < 2.0 * ici.0 {
-            fautes.push((nom, ici, faux));
+        // Le témoin à cinq pas ne change que la marche lointaine. De près, l'ancien mélange du vide sûr et de la distance au
+        // bord faussait de 0,0004 à 0,0007 des points.
+        let temoin = if i >= 3 {
+            perdus > 2.0e-4
+        } else {
+            faux.0 < 2.0 * ici.0
+        };
+        if ici.0 > 0.015 || ici.1 > 0.12 || temoin {
+            fautes.push((nom, ici, faux, perdus));
         }
     }
     assert!(fautes.is_empty(), "{fautes:?}");
@@ -1239,6 +1331,71 @@ fn les_nuages_tiennent_en_mouvement() {
         }
     }
     assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// Au Soleil bas, une ombre traverse des dizaines de kilomètres de nuages avant de toucher le sol. Un trajet coupé trop tôt
+/// y laissait des trous de lumière.
+#[test]
+fn les_ombres_vont_au_bout_au_soleil_bas() {
+    let mut b = banc();
+    if b.lent() {
+        return;
+    }
+    let depart = b.moteur.effets;
+    let mut p = point("terre", "terre", (31.2, -4.6), 6.3793e6, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(62.0);
+    let c = b.cliche(&p, date(2026, 6, 21, 14, 45));
+    let vite = b.rendre(&c).0;
+    b.moteur.effets.pas_nuages = b.dense();
+    let dense = b.rendre(&c).0;
+    b.moteur.effets.ombres_nuages = false;
+    let sans = b.rendre(&c).0;
+    b.moteur.effets = depart;
+    // Le sol est sombre : chaque point se compare à lui-même.
+    let faux = |a: &[[f32; 3]]| {
+        let combien = a
+            .iter()
+            .zip(&dense)
+            .filter(|(x, y)| (x[1] / y[1] - 1.0).abs() > 0.15);
+        combien.count() as f64 / dense.len() as f64
+    };
+    let (ici, sans) = (faux(&vite), faux(&sans));
+    println!("ombres au Soleil bas : {ici:.4} de points faux ; sans ombre {sans:.3}");
+    assert!(ici < 0.01 && sans > 0.1, "{ici}, {sans}");
+}
+
+/// Une trouée d'un point ou deux entre deux nuages, à l'horizon, garde la lumière du ciel. Ramener vers le voisinage la
+/// transparence sans la lumière en faisait un point noir.
+#[test]
+fn aucune_trouee_ne_devient_noire() {
+    let mut b = banc();
+    if b.lent() {
+        return;
+    }
+    let depart = b.moteur.effets;
+    let mut p = point("terre", "terre", (30.4, -4.6), 6.3835e6, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(82.0);
+    let c = b.cliche(&p, date(2026, 6, 21, 14, 0));
+    let reunies = b.rendre(&c).0;
+    b.moteur.effets.maille_nuages = 1;
+    let pleine = b.rendre(&c).0;
+    b.moteur.effets = depart;
+    let (l, h) = (TAILLE.0 as usize, TAILLE.1 as usize);
+    let mut noirs = 0;
+    for y in 1..h - 1 {
+        for x in 1..l - 1 {
+            let autour = (0..9).map(|k| pleine[(y + k / 3 - 1) * l + x + k % 3 - 1][1]);
+            let plus_sombre = autour.fold(f32::MAX, f32::min);
+            noirs += usize::from(reunies[y * l + x][1] < 0.6 * plus_sombre);
+        }
+    }
+    println!("points noirs : {noirs}");
+    assert!(
+        noirs == 0,
+        "{noirs} points plus sombres que tout ce qui les entoure"
+    );
 }
 
 /// De loin une nappe, de près un volume : au raccord, la même lumière. Le fondu cacherait sinon un changement d'éclat.

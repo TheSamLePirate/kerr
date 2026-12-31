@@ -94,7 +94,7 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-037 · Le LiDAR national d'abord, le reste du monde en fond.** Demande de Sam, 31 décembre 2026 : « le but c'est d'arriver au lidar IGN france et autres zones couvertes (luxembourg, suisse, usa, ...) ». La Terre entière à 305 m n'est que le fond. Chaque lieu fin est une archive creuse posée par-dessus, faite depuis les réponses déjà reçues par le jeu web, puis complétée à la source. Massif du Mont-Blanc en premier, puis Toulon et Paris, le Luxembourg, la Suisse, les États-Unis.
 
-- **Droits.** Relief LiDAR HD, RGE ALTI et BD ORTHO : Licence Ouverte 2.0, © IGN. Pour la BD ORTHO, la fiche de data.gouv.fr et la notice d'OpenStreetMap le disent ; la page de l'IGN reste à relire avant toute publication de photos.
+- **Droits.** Relief LiDAR HD, RGE ALTI et BD ORTHO : Licence Ouverte 2.0, © IGN. Pour la BD ORTHO : [fiche du RGE](https://www.data.gouv.fr/datasets/referentiel-a-grande-echelle-rge) et [page de l'IGN sur la version à 50 cm](http://professionnels.ign.fr/bdortho-50cm), lues le 31 décembre 2026.
 - **Hauteurs.** Chaque pays garde sa référence verticale : quelques décimètres d'écart d'un pays à l'autre, non corrigés, et dits dans la recette.
 
 ## Ouvertes, à trancher par Sam

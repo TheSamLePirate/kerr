@@ -188,24 +188,23 @@ fn cacher(regard: &Regard, altitudes: &Altitudes, parcelles: &mut Vec<Parcelle>)
         let h = v.scalaire(haut);
         h / racine((v.scalaire(v) - h * h).max(1e-6))
     };
-    let mut ordre: Vec<(f64, usize)> = parcelles
-        .iter()
-        .enumerate()
-        .map(|(i, q)| {
-            (
-                q.points.iter().map(|p| p.scalaire(*p)).fold(f64::MAX, f64::min),
-                i,
-            )
-        })
-        .collect();
-    ordre.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut horizon = vec![f64::MIN; AZIMUTS];
-    let mut cachees = vec![false; parcelles.len()];
-    for (proche2, i) in ordre {
-        let q = &parcelles[i];
+    // Une parcelle n'en cache une autre que si elle finit avant que l'autre commence : d'un côté celles qu'on cherche à retirer,
+    // par leur début, de l'autre l'horizon qu'elles font, par leur fin. Distances à plat, le long du sol.
+    let a_plat = |v: Vec3| {
+        let h = v.scalaire(haut);
+        racine((v.scalaire(v) - h * h).max(0.0))
+    };
+    let mut debuts = Vec::with_capacity(parcelles.len());
+    let mut fins = Vec::with_capacity(parcelles.len());
+    for (i, q) in parcelles.iter().enumerate() {
         let c = cote(regard.rayons.0, q.niveau);
+        let (proche, loin) = q
+            .points
+            .iter()
+            .map(|p| a_plat(*p))
+            .fold((f64::MAX, 0.0f64), |(a, b), d| (a.min(d), b.max(d)));
         // Trop près, ses seize points ne disent plus toute son étendue.
-        if proche2 < 4.0 * c * c {
+        if proche < 2.0 * c {
             continue;
         }
         let (bas, sommet) = altitudes.bornes(lieu(q.niveau, q.face, q.ligne, q.colonne).0);
@@ -232,16 +231,25 @@ fn cacher(regard: &Regard, altitudes: &Altitudes, parcelles: &mut Vec<Parcelle>)
         // Entre deux des seize points, la pente monte d'un centième au plus.
         let possible = possible + 0.01 * possible.abs() + 1e-6;
         let touches = place(a0).floor() as usize..=(place(a1).floor() as usize).min(AZIMUTS - 1);
-        if horizon[touches].iter().all(|h| *h > possible) {
-            cachees[i] = true;
-            continue;
-        }
         let entiers = place(a0).ceil() as usize..(place(a1).floor() as usize).min(AZIMUTS);
+        // Aucun lieu de la parcelle n'est à plus d'un quart de côté d'un des seize points.
+        debuts.push((proche - 0.25 * c, i, touches, possible));
         if entiers.start < entiers.end {
+            fins.push((loin + 0.25 * c, entiers, sur));
+        }
+    }
+    debuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    fins.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut horizon = vec![f64::MIN; AZIMUTS];
+    let mut cachees = vec![false; parcelles.len()];
+    let mut posees = fins.into_iter().peekable();
+    for (debut, i, touches, possible) in debuts {
+        while let Some((_, entiers, sur)) = posees.next_if(|f| f.0 <= debut) {
             for h in &mut horizon[entiers] {
                 *h = h.max(sur);
             }
         }
+        cachees[i] = horizon[touches].iter().all(|h| *h > possible);
     }
     let mut k = cachees.into_iter();
     parcelles.retain(|_| !k.next().unwrap_or(false));
@@ -664,7 +672,8 @@ mod essais {
         use kerr_mesures::math::{cos, sin};
         let lon: f64 = 0.12;
         let (lat, mut retirees): (f64, usize) = (0.8, 0);
-        for graine in 0..6u32 {
+        for essai in 0..48u32 {
+            let graine = essai % 6;
             let n0 = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
             let mut a = Altitudes::new(RELIEF);
             // Des chaînes sur des tuiles de 78 km, partout où l'on regarde.
@@ -672,6 +681,13 @@ mod essais {
                 let k = f64::from(cle.colonne) + x as f64 / COTE as f64;
                 let l = f64::from(cle.ligne) + y as f64 / COTE as f64;
                 let phase = f64::from(graine);
+                if essai >= 24 {
+                    // Des plateaux de dix kilomètres, à pic : le plus haut commence souvent devant le plus bas, et finit derrière.
+                    let (i, j) = ((k * 4.0) as u32, (l * 4.0) as u32);
+                    let tirage = (i.wrapping_mul(0x9E37_79B1) ^ j.wrapping_mul(0x85EB_CA77) ^ graine)
+                        .wrapping_mul(0xC2B2_AE3D);
+                    return (tirage >> 20) as i16;
+                }
                 (1400.0 * (sin(k * 23.0 + phase) + sin(l * 31.0 + 2.0 * phase)) + 1500.0) as i16
             };
             for cle in autour(n0, 8, 2) {
@@ -686,8 +702,9 @@ mod essais {
                     .collect();
                 a.noter(cle, &Hauteurs::new(v, 0.0, 1.0));
             }
-            let h = a.sous(n0) + 300.0;
-            let (vu, p) = vue(lon, lat, h, 1.5, 900.0);
+            // Du ras du sol au survol, regard plus ou moins haut : un versant tout proche ne cache pas ce qui est devant lui.
+            let h = a.sous(n0) + [2.0, 30.0, 300.0, 3_000.0][(essai / 6 % 4) as usize];
+            let (vu, p) = vue(lon, lat, h, if essai < 24 { 1.5 } else { 1.1 }, 900.0);
             let regard = Regard::new(&vu, &p).unwrap();
             let mut gardees = Vec::new();
             choisir(&vu, &p, &a, (8, ERREUR), &mut gardees);
