@@ -67,7 +67,8 @@ jobs:
           Start-ScheduledTask agent
           for ($i = 0; $i -lt 500; $i++) { Start-Sleep 3; if ((Get-ScheduledTask agent).State -ne 'Running') { break } }
           Stop-Process $s
-          (Get-ScheduledTaskInfo agent).LastTaskResult
+          # « query user » rend 1 même quand il réussit. Les résultats se lisent dans le relevé, pas dans un code.
+          exit (Get-ScheduledTaskInfo agent).LastTaskResult
       - name: Relève
         if: always()
         shell: bash

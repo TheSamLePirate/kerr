@@ -433,16 +433,35 @@ function Resumer-Smi($f) {
     if (-not $l) { return }
     for ($i = 0; $i -lt $l.Count; $i += 10) { Dire "SMI $($l[$i])" }
 }
-function Resumer-Presentations($f) {
+function Resumer-Presentations($f, $garde = 'presentations.csv.gz') {
     if (-not (Test-Path $f)) { Dire '✗ aucun relevé de présentation'; return }
     $l = @(Import-Csv $f)
-    $l | Group-Object PresentMode | ForEach-Object { Dire "PRÉSENTATION $($_.Name) : $($_.Count) images" }
+    $l | Group-Object Application, PresentMode | ForEach-Object { Dire "PRÉSENTATION $($_.Name) : $($_.Count) images" }
     foreach ($c in 'msBetweenPresents', 'msBetweenDisplayChange', 'msUntilDisplayed', 'MsBetweenPresents', 'MsBetweenDisplayChange', 'MsUntilDisplayed') {
-        $v = @($l | ForEach-Object { $_.$c } | Where-Object { $_ -and $_ -ne 'NA' } | ForEach-Object { [double]::Parse($_, $inv) } | Sort-Object)
+        $v = @($l | Where-Object { $_.Application -eq 'kerr.exe' } | ForEach-Object { $_.$c } | Where-Object { $_ -and $_ -ne 'NA' } | ForEach-Object { [double]::Parse($_, $inv) } | Sort-Object)
         if ($v.Count -and $l[0].PSObject.Properties.Name -ccontains $c) { Dire "PRÉSENTATION $c : médiane $((Rang $v 0.5).ToString('F2', $inv)) ms, p95 $((Rang $v 0.95).ToString('F2', $inv)), p99 $((Rang $v 0.99).ToString('F2', $inv)), pire $((Rang $v 1).ToString('F2', $inv))" }
     }
     Dire "PRÉSENTATION abandonnées : $(@($l | Where-Object { $_.Dropped -eq '1' }).Count) sur $($l.Count)"
-    Compresser $f 'presentations.csv.gz'
+    Compresser $f $garde
+}
+
+# Par où passe l'image : retournement direct ou composition du bureau. Une capture courte, scène déjà posée.
+function Relever-Presentation {
+    New-Item -ItemType Directory -Force "$R\t\chemin" | Out-Null
+    [IO.File]::WriteAllText("$R\t\chemin\parcours.txt", @'
+titre Chemin de l'image jusqu'à l'écran
+0 etape La Terre tourne pendant un relevé de Windows | Mouvement régulier, sans à-coup.
+0 date 2026-06-21T11:00:00Z
+0 aller kerr:terre
+32 quitter
+'@.Replace("`r", ''), $sansBom)
+    $taille = if ($repetition) { 'taille=640x360', 'finesse=basse' } else { 'taille=1920x1080', 'finesse=haute' }
+    Lancer $kerr (@('terre-lune', 'devant=oui', 'avance=2', 'sauvegardes=chemin/parties', 'releve=chemin/images.tsv', 'parcours=chemin/parcours.txt') + $taille) 'chemin/rapport' -gestes @{ 18 = {
+            & "$R\dl\presentmon.exe" --timed 8 --terminate_after_timed --output_file "$R\t\chemin\presentations.csv" --v1_metrics --no_console_stats --stop_existing_session 2>&1 | Select-Object -First 15 | ForEach-Object { "$_" }
+            Dire "PresentMon : code $LASTEXITCODE"
+        } }
+    Get-ChildItem "$R\t\chemin" | ForEach-Object { Dire "$($_.Name) $($_.Length)" }
+    Resumer-Presentations "$R\t\chemin\presentations.csv" 'chemin-presentations.csv.gz'
 }
 
 function Endurer($tours) {

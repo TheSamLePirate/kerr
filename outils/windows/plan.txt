@@ -17,6 +17,8 @@ Mesurer 'ref1' 2
 Mesurer 'ref2' 2 -presentations
 ### ref3 session 260 calme | Trajet de référence, avance=1
 Mesurer 'ref3' 1
+### chemin session 120 | Chemin de présentation, relevé par Windows
+Relever-Presentation
 ### visite session 150 | Terre, Lune et bandeau, images à regarder
 Visiter
 ### endurance session 700 | Sauvegarde, perte du GPU, cent changements de scène
