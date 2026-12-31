@@ -898,7 +898,12 @@ impl Moteur {
         let m_terre = module(p, "terre", &sources_terre);
         let lueur = Lueur::new(p, &sources_terre.concat(), &d_terre);
         let pres = Pres::new(p, &sources_terre.concat(), &d_terre, &lueur.d_lire);
-        let aerien = Aerien::new(p, &sources_terre.concat(), &d_terre);
+        let aerien = Aerien::new(
+            p,
+            &sources_terre.concat(),
+            &d_terre,
+            [&lueur.d_lire, &pres.d_lire],
+        );
         let m_cumul = module(
             p,
             "cumul",
@@ -1350,8 +1355,9 @@ impl Moteur {
             .map(|l| &scene.corps[l.corps])
             .rfind(|c| matches!(c.genre, Genre::Terre { .. }))
             .filter(|c| self.effets.air && self.effets.air_par_point == 0 && c.champ.is_some());
+        let ombres = self.effets.nuages && self.effets.ombres_nuages && self.effets.pas_nuages > 0;
         self.aerien
-            .regler(p, aerien.and_then(|c| c.champ), self.effets.air_par_point);
+            .regler(p, aerien.and_then(|c| c.champ), self.effets.air_par_point, ombres);
         let vue = lots
             .iter()
             .rfind(|l| matches!(scene.corps[l.corps].genre, Genre::Terre { .. }))
@@ -1373,7 +1379,8 @@ impl Moteur {
                     self.lueur.cuire(&mut e, &c.groupe, k, None);
                 }
                 if let Some(c) = aerien.filter(|_| i == 0) {
-                    self.aerien.cuire(&mut e, &c.groupe, None);
+                    self.aerien
+                        .cuire(&mut e, &c.groupe, [self.lueur.lire(), self.pres.lire()], None);
                 }
                 if let Some(c) = terre {
                     let travaux = std::mem::take(&mut travaux);
@@ -1405,7 +1412,8 @@ impl Moteur {
                     beginning_of_pass_write_index: Some(0),
                     end_of_pass_write_index: None,
                 });
-            self.aerien.cuire(&mut e, &c.groupe, marques);
+            self.aerien
+                .cuire(&mut e, &c.groupe, [self.lueur.lire(), self.pres.lire()], marques);
         }
         let commence = commence || volume;
         let cuit = cuisson.is_some();
