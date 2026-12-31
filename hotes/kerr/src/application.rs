@@ -9,6 +9,7 @@ use kerr_hote::horloge::Horloge;
 use kerr_jeu::commande::{Commande, lire_date};
 use kerr_jeu::parcours::Etape;
 use kerr_jeu::partie::{Partie, RefusPartie};
+use kerr_jeu::vue::Vue;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::math::hypot;
 use kerr_mesures::temps::{Duree, Instant, Monotone};
@@ -46,6 +47,7 @@ const TUILES_PAR_IMAGE: usize = 8;
 const TROU: Duree = Duree::secondes(1);
 /// Essais pour retrouver la carte graphique après une perte, et pause entre deux.
 const ATTENTES_CARTE: u32 = 8;
+const VUE_ROUVERTE: &str = "Vue rouverte, temps arrêté : Espace pour repartir";
 const PAUSE_CARTE: Duration = Duration::from_millis(750);
 
 struct Gpu {
@@ -129,7 +131,9 @@ struct Application {
     explication: (String, String),
     /// Fichier à écrire, avec ou sans les textes.
     photo: Option<(String, bool)>,
-    /// Images en cours d'écriture, chacune sur son fil.
+    /// Vue à noter dès que l'image est arrivée.
+    vue_a_noter: bool,
+    /// Images en cours d'écriture, chacune sur son fil. Chacun rend ce qu'il faut dire.
     photos: Vec<std::thread::JoinHandle<Result<String, String>>>,
     erreur: Option<String>,
     /// Dernière partie écrite pendant cette séance.
@@ -145,7 +149,10 @@ struct Application {
 
 pub fn executer(options: Options) -> Result<(), String> {
     let horloge = Horloge::demarrer();
-    let partie = commencer(&options.contenu, &options.scene)?;
+    let partie = match &options.vue {
+        Some(v) => rouvrir_vue(&options.contenu, v)?,
+        None => commencer(&options.contenu, &options.scene)?,
+    };
     let chargeur =
         Chargeur::new(options.contenu.clone(), options.finesse, horloge).map_err(|e| format!("{e:?}"))?;
     let boucle = EventLoop::new().map_err(|e| e.to_string())?;
@@ -157,6 +164,8 @@ pub fn executer(options: Options) -> Result<(), String> {
         .filter(|_| options.parcours.est_vide())
         .and_then(|d| stockage::relire(&d, reglages::FICHIER, |o| String::from_utf8(o.to_vec()).ok()))
         .map_or_else(Reglages::default, |(t, _)| Reglages::lire(&t));
+    // Une vue notée vient avec les siens.
+    let reglages = options.vue.as_ref().map_or(reglages, reglages_de);
     let mut a = Application {
         horloge,
         chargeur: Some(chargeur),
@@ -187,6 +196,7 @@ pub fn executer(options: Options) -> Result<(), String> {
         endurance: None,
         explication: (String::new(), String::new()),
         photo: None,
+        vue_a_noter: false,
         photos: Vec::new(),
         erreur: None,
         sauvee: None,
@@ -199,6 +209,17 @@ pub fn executer(options: Options) -> Result<(), String> {
     boucle.run_app(&mut a).map_err(|e| e.to_string())?;
     a.fermer();
     a.erreur.map_or(Ok(()), Err)
+}
+
+fn rouvrir_vue(contenu: &Path, v: &Vue) -> Result<Partie, String> {
+    Partie::depuis_vue(v, IdSession(1), &|f| std::fs::read(contenu.join(f)))
+}
+fn reglages_de(v: &Vue) -> Reglages {
+    let mut r = Reglages::default();
+    for (c, valeur) in &v.reglages {
+        r.poser(c, valeur);
+    }
+    r
 }
 
 fn commencer(contenu: &Path, scene: &str) -> Result<Partie, String> {
@@ -442,6 +463,22 @@ impl Application {
         }
     }
 
+    fn ouvrir_vue(&mut self, f: &Path) {
+        let lue = std::fs::read_to_string(f)
+            .map_err(|e| e.to_string())
+            .and_then(|t| Vue::lire(&t))
+            .and_then(|v| Ok((rouvrir_vue(&self.options.contenu, &v)?, reglages_de(&v))));
+        match lue {
+            Ok((p, r)) => {
+                self.reglages.effets = r.effets;
+                self.appliquer_reglages();
+                self.remplacer(p, false);
+                self.dire(VUE_ROUVERTE);
+            }
+            Err(e) => self.echouer(format!("{} : {e}", f.display())),
+        }
+    }
+
     // --- Gestes
 
     fn recevoir_geste(&mut self) {
@@ -563,6 +600,7 @@ impl Application {
                 "g" => self.scene_suivante(),
                 "n" => self.commander(Commande::Depart),
                 "b" => self.signaler(),
+                "v" => self.vue_a_noter = true,
                 "p" => self.photo = Some((self.nom_de_photo(), false)),
                 "i" => self.contexte.masquee = !self.contexte.masquee,
                 "m" => self.basculer_mesures(),
@@ -750,6 +788,8 @@ impl Application {
                 }
                 Etape::Photo(f) => self.photo = Some((f, false)),
                 Etape::Ecran(f) => self.photo = Some((f, true)),
+                Etape::Noter => self.vue_a_noter = true,
+                Etape::Vue(f) => self.ouvrir_vue(Path::new(&f)),
                 Etape::Sauver => self.sauvegarder(),
                 Etape::Ouvrir => self.rouvrir(),
                 Etape::Scene(s) => self.changer_scene(&s, true),
@@ -984,9 +1024,49 @@ impl Application {
                     let court = Path::new(&f)
                         .file_name()
                         .map_or(f.clone(), |n| n.to_string_lossy().into_owned());
-                    enregistrer(&o, taille, &f).map(|()| court)
+                    enregistrer(&o, taille, &f)
+                        .map(|()| format!("Image : {court}"))
+                        .map_err(|e| format!("Image non enregistrée : {e}"))
                 })),
                 Err(e) => faute = Some(format!("Image non enregistrée : {e}")),
+            }
+        }
+        // La vue de quelqu'un est une image arrêtée quelque part : en plein passage, on attend l'arrivée.
+        if self.vue_a_noter
+            && self.contexte.chargement.is_none()
+            && !self.partie.en_passage()
+            && let Some(s) = &mut g.scene
+        {
+            self.vue_a_noter = false;
+            let mut v = self.partie.noter_vue();
+            v.reglages = self
+                .reglages
+                .ecrire()
+                .lines()
+                .filter_map(|l| l.split_once(' '))
+                .map(|(c, v)| (c.to_owned(), v.to_owned()))
+                .collect();
+            let mut noter = |c: &str, t: String| v.notes.push((c.to_owned(), t));
+            noter("taille", format!("{}x{}", taille.0, taille.1));
+            if let Ok((facteur, _)) = g.moteur.exposition(&g.p) {
+                noter("exposition", facteur.to_string());
+            }
+            noter("finesse", format!("{:?}", self.options.finesse).to_lowercase());
+            noter("programme", kerr_hote::REVISION.into());
+            noter("machine", g.p.fiche().nom.clone());
+            noter("systeme", std::env::consts::OS.into());
+            // L'image seule pour la comparer, puis l'écran tel qu'il est : le défaut peut être dans un texte.
+            let mut prendre =
+                |textes| photographier(&g.p, &mut g.moteur, s, &demande, g.surface.format(), textes);
+            let images = prendre(None).and_then(|a| Ok((a, prendre(Some((&mut g.plume, &page)))?)));
+            match images {
+                Ok(i) => {
+                    let dossier = self.options.sauvegardes.join("vues");
+                    self.photos.push(std::thread::spawn(move || {
+                        crate::vues::garder(&dossier, &v, taille, &i)
+                    }));
+                }
+                Err(e) => faute = Some(format!("Vue non notée : {e}")),
             }
         }
         let dessinee = self.horloge.maintenant();
@@ -1054,8 +1134,8 @@ impl Application {
         self.photos = reste;
         for f in finies {
             match f.join() {
-                Ok(Ok(court)) => self.dire(format!("Image : {court}")),
-                Ok(Err(e)) => self.echouer(format!("Image non enregistrée : {e}")),
+                Ok(Ok(fait)) => self.dire(fait),
+                Ok(Err(e)) => self.echouer(e),
                 Err(_) => self.echouer("Image non enregistrée : l'écriture s'est arrêtée"),
             }
         }
@@ -1186,7 +1266,7 @@ fn photographier(
 }
 
 /// Compresse et écrit une image déjà lue : plusieurs centaines de millisecondes, donc jamais sur le fil qui dessine.
-fn enregistrer(o: &[u8], taille: (u32, u32), fichier: &str) -> Result<(), String> {
+pub fn enregistrer(o: &[u8], taille: (u32, u32), fichier: &str) -> Result<(), String> {
     let mut png = Vec::new();
     let mut e = png::Encoder::new(&mut png, taille.0, taille.1);
     e.set_color(png::ColorType::Rgba);

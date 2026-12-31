@@ -13,6 +13,10 @@ pub enum Etape {
     Ecran(String),
     Sauver,
     Ouvrir,
+    /// Note la vue, comme la touche V.
+    Noter,
+    /// Rouvre une vue notée, depuis son fichier.
+    Vue(String),
     /// Charge une scène par son nom, même si elle partage tout avec la précédente.
     Scene(String),
     /// Écrit les mesures depuis le dernier bilan, sous ce nom, puis les oublie.
@@ -119,6 +123,8 @@ pub fn lire(texte: &str, reglage: &dyn Fn(&str, &str) -> bool) -> Result<Parcour
                 Etape::Effet(cle.into(), valeur.trim().into())
             }
             ("note", n) => Etape::Note(n.into()),
+            ("noter", "") => Etape::Noter,
+            ("vue", f) if !f.is_empty() => Etape::Vue(f.into()),
             ("sauver", "") => Etape::Sauver,
             ("ouvrir", "") => Etape::Ouvrir,
             ("mesurer", "") => Etape::Mesurer,

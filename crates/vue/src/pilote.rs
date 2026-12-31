@@ -21,7 +21,7 @@ const PASSAGE_MAX: f64 = 4.0;
 /// Hauteur gardée au-dessus d'un corps traversé par le trajet, en rayons.
 const GARDE: f64 = 0.05;
 /// Hauteur gardée au-dessus du sol [m] : celle d'un regard debout.
-const DEBOUT: f64 = 1.7;
+pub const DEBOUT: f64 = 1.7;
 
 /// Altitudes, en rayons, entre lesquelles le regard passe de l'image à l'horizon. Terre : de 1 300 à 190 km.
 const LOIN: f64 = 0.2;
@@ -105,6 +105,10 @@ impl Pilote {
     /// Ce que le joueur a choisi, même si l'image n'y est pas encore.
     pub fn destination(&self) -> &Point {
         &self.destination
+    }
+    /// Ce que l'image montre, une fois tout passage fini.
+    pub fn montre(&self) -> &Point {
+        &self.montre
     }
     /// Correction d'exposition montrée [diaphragmes].
     pub fn correction(&self) -> f64 {

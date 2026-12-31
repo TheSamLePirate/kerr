@@ -10,6 +10,11 @@
 //! relief, halo>, maille-nuages=1 à 4, contraste=1.25, couleur=1.15,
 //! definition=0.5 à 1 : part du côté de l'image réellement calculée, le reste est agrandi.
 //!
+//!     kerr-capture <vue-007.txt> <image.png> [clé=valeur…]
+//!
+//! Une vue notée par la touche V du jeu : même scène, même instant, même caméra, mêmes réglages, même taille. Les clés l'emportent.
+//! Si l'image du joueur est à côté du fichier, l'écart entre les deux est donné.
+//!
 //! Suite : parcours=<fichier>. La sortie est alors un dossier : la vraie partie joue ce trajet à pas exact, et chaque image est gardée avec
 //! ses canaux, pour `kerr-examen`. `suite.rs`. Clés : taille, finesse, adaptateur, contenu, cadence=60 ou 24000/1001, de et a en secondes
 //! du trajet, canaux=non, vues=non, tuiles=jeu (en retard, comme dans le jeu), un réglage de l'image par sa clé (definition=1), et
@@ -28,6 +33,7 @@ use std::time::Duration;
 
 use kerr_contenu::scene::Scene;
 use kerr_contenu::tuiles::Tuile;
+use kerr_jeu::vue::Vue;
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
@@ -35,6 +41,7 @@ use kerr_mesures::temps::{DateUtc, Duree};
 use kerr_rendu::cartes::{Finesse, Pret, taches};
 use kerr_rendu::moteur::{Archives, Demande, Effets, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, Peripherique};
+use kerr_rendu::reglages::Reglages;
 use kerr_rendu::tuiles::DemandeTuile;
 use kerr_vue::cliche::Cliche;
 use kerr_vue::point::Point;
@@ -81,6 +88,12 @@ fn executer(args: &[String]) -> Resultat<()> {
     }
     let racine = PathBuf::from(cles.remove("contenu").unwrap_or("contenu"));
     let lire = |f: &str| std::fs::read(racine.join(f));
+    let notee = if nom.ends_with(".txt") {
+        Some(Vue::lire(&std::fs::read_to_string(nom)?)?)
+    } else {
+        None
+    };
+    let nom = notee.as_ref().map_or(nom, |v| &v.scene);
     let scene = Scene::ouvrir(nom, &lire).map_err(|e| e.to_string())?;
     let systeme = scene.systeme(&lire).map_err(|e| e.to_string())?;
     let v = &scene.vue;
@@ -106,6 +119,24 @@ fn executer(args: &[String]) -> Resultat<()> {
     let mut rythme = None;
     let mut fin = std::collections::BTreeMap::new();
     let mut effets = Effets::default();
+    let mut instant = None;
+    if let Some(v) = &notee {
+        println!("{}", v.resume());
+        p = v.point.clone();
+        // Elle a été vue : la caméra pouvait y être.
+        libre = true;
+        instant = Some(v.instant);
+        let mut r = Reglages::default();
+        for (c, valeur) in &v.reglages {
+            if !r.poser(c, valeur) {
+                eprintln!("! réglage inconnu ici : {c} {valeur}");
+            }
+        }
+        effets = r.effets;
+        if let Some((l, h)) = v.note("taille").and_then(|t| t.split_once('x')) {
+            taille = (l.parse()?, h.parse()?);
+        }
+    }
     for (k, v) in cles {
         let degres = || v.parse().map(Radians::depuis_degres);
         let corps = || Nom::new(&format!("kerr:{v}")).map_err(|_| "nom de corps refusé");
@@ -149,7 +180,7 @@ fn executer(args: &[String]) -> Resultat<()> {
                 }
             }
             "mesurer" => mesurees = v.parse()?,
-            "date" => quand = date(v)?,
+            "date" => (quand, instant) = (date(v)?, None),
             "ancre" => p.ancre = corps()?,
             "cible" => p.cible = corps()?,
             "solidaire" => p.solidaire = v == "oui",
@@ -177,7 +208,10 @@ fn executer(args: &[String]) -> Resultat<()> {
     if !libre {
         p.borner(&systeme, &secours);
     }
-    let t = quand.vers_tai().map_err(|e| format!("{e:?}"))?.0;
+    let t = match instant {
+        Some(t) => t,
+        None => quand.vers_tai().map_err(|e| format!("{e:?}"))?.0,
+    };
     let prendre = |p: &Point| {
         let camera = p.camera(&systeme, t).map_err(|e| format!("{e:?}"))?;
         Cliche::prendre(&systeme, &camera, p.correction, t).map_err(|e| format!("{e:?}"))
@@ -370,7 +404,47 @@ fn executer(args: &[String]) -> Resultat<()> {
     // D'un bloc : un disque plein se voit ici, pas à la fermeture silencieuse d'un tampon.
     std::fs::write(sortie, png(&octets, taille)?)?;
     println!("{sortie} en {:.2} s", depuis());
+    if let Some(sienne) = notee
+        .is_some()
+        .then(|| lire_png(&args[0].replace(".txt", ".png")))
+        .flatten()
+    {
+        match comparer(&sienne, &octets) {
+            Some((moyen, loin)) => println!(
+                "écart à l'image du joueur : {moyen:.2} niveau sur 255 en moyenne, {:.2} % des points à plus de huit",
+                100.0 * loin
+            ),
+            None => println!("image du joueur d'une autre taille : pas comparée"),
+        }
+    }
     Ok(())
+}
+
+fn lire_png(f: &str) -> Option<Vec<u8>> {
+    let d = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(f).ok()?));
+    let mut l = d.read_info().ok()?;
+    let mut o = vec![0; l.output_buffer_size()?];
+    l.next_frame(&mut o).ok()?;
+    Some(o)
+}
+
+/// Écart moyen, et part des points qui s'écartent de plus de huit niveaux. `None` : tailles différentes.
+fn comparer(a: &[u8], b: &[u8]) -> Option<(f64, f64)> {
+    if a.len() != b.len() {
+        return None;
+    }
+    let ecarts = a.iter().zip(b).map(|(x, y)| x.abs_diff(*y));
+    let somme: u64 = ecarts.clone().map(u64::from).sum();
+    let loin = a
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<4>().0)
+        .filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > 8))
+        .count();
+    let points = a.len() as f64 / 4.0;
+    // Trois couleurs, l'opacité est toujours la même.
+    Some((somme as f64 / (3.0 * points), loin as f64 / points))
 }
 
 fn png(octets: &[u8], taille: (u32, u32)) -> Resultat<Vec<u8>> {

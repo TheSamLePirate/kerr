@@ -4,3 +4,4 @@
 pub mod commande;
 pub mod parcours;
 pub mod partie;
+pub mod vue;

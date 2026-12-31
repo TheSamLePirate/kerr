@@ -18,10 +18,11 @@ use kerr_session::{
     Issue, Ordre, Permission, Quand, Refus, Session, Valeur, cible_session,
 };
 use kerr_vue::cliche::{Cliche, CorpsVu};
-use kerr_vue::pilote::Pilote;
+use kerr_vue::pilote::{DEBOUT, Pilote};
 use kerr_vue::point::{ErreurVue, Point};
 
 use crate::commande::{Commande, VITESSES};
+use crate::vue::Vue;
 
 /// Hauteur au-dessus du sol sous laquelle la caméra tourne avec lui [m].
 const ATTACHE: f64 = 50_000.0;
@@ -403,6 +404,44 @@ impl Partie {
             correction: p.correction,
             bute: self.bute,
         }
+    }
+
+    // --- Vue notée
+
+    /// L'image va encore d'un point à un autre : elle n'est la vue de personne.
+    pub fn en_passage(&self) -> bool {
+        self.pilote.en_passage()
+    }
+
+    /// Ce que la dernière image montrait. L'hôte y ajoute ses réglages et ses notes.
+    pub fn noter_vue(&self) -> Vue {
+        Vue {
+            scene: self.nom.clone(),
+            instant: self.date(),
+            pause: self.session.en_pause(),
+            vitesse: f64::from(self.session.regime_effectif().en_milliemes()) / 1000.0,
+            point: self.pilote.montre().clone(),
+            sol: self.pilote.sol(),
+            reglages: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+
+    /// Une partie neuve, arrêtée sur cette vue. En pause : rien n'y bouge avant qu'on l'ait regardée.
+    pub fn depuis_vue(v: &Vue, id: IdSession, lire: Lire<'_>) -> Result<Self, String> {
+        let mut p = Self::commencer(&v.scene, id, lire).map_err(|e| format!("{} : {e:?}", v.scene))?;
+        p.changer_date(v.instant).map_err(|e| format!("date : {e:?}"))?;
+        p.vitesse(v.vitesse).map_err(|e| format!("vitesse : {e:?}"))?;
+        p.pause(true).map_err(|e| format!("pause : {e:?}"))?;
+        for n in [&v.point.ancre, &v.point.cible] {
+            p.systeme
+                .rang(n)
+                .ok_or_else(|| format!("{n} n'est pas dans cette scène"))?;
+        }
+        // Le sol monte parfois d'un rien entre l'image et sa mesure : la caméra reste où elle était, pas un cheveu plus haut.
+        let sol = v.sol.map(|s| s.min(v.point.distance.0 - DEBOUT));
+        p.pilote = Pilote::rouvrir(&p.systeme, v.point.clone(), sol);
+        Ok(p)
     }
 
     // --- Sauvegarde
