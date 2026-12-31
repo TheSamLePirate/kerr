@@ -20,7 +20,7 @@ Archive `KTUI` 2, petit-boutiste, lue par `crates/contenu/src/tuiles.rs` :
 Seules les tuiles présentes y ont une place : un lieu au demi-mètre ne coûte rien pour le reste du monde.
 Hauteurs : octet 3, f32 base [m], f32 pas [m], puis i16 en différences avec la gauche et le dessus, plans d'octets, zlib.
 """
-import concurrent.futures as cf, functools, gzip, io, os, pathlib, pickle, struct, sys, time, zlib
+import collections, concurrent.futures as cf, functools, gzip, io, os, pathlib, pickle, struct, sys, time, zlib
 import numpy as np
 from PIL import Image
 
@@ -607,20 +607,39 @@ def lectures(couches, n, milieu):
     return sorted(o, key=lambda c: c[0] in PHOTOS and c[1] - c[2] > 1)
 
 
-def photo_large(n, lon, lat, milieu):
+class Provenance(collections.Counter):
+    """Combien de points de la tuile chaque source a donnés, la première qui répond pour chacun."""
+
+    def __init__(self, reste):
+        super().__init__()
+        self.reste = reste.copy()
+
+    def noter(self, couche, q, vu):
+        n = int((vu & self.reste).sum())
+        if n:
+            # Au-dessous de ses photos fines, le service de l'IGN en donne d'autres, y compris hors de France.
+            self[couche + (" large" if couche == IGN and q < SOURCE_FINE else "")] += n
+            self.reste &= ~vu
+
+
+def photo_large(n, lon, lat, milieu, provenance=None):
     """Ce que montrent les photos à la finesse de ce niveau, déjà teintées."""
     r = np.full((*lon.shape, 3), np.nan, np.float32)
     for couche, _, q in lectures(PHOTOS, n, milieu):
         if np.isfinite(r).all():
             break
-        r = np.where(np.isfinite(r), r, teinter(lire(couche, q, lon, lat), couche, q))
+        c = lire(couche, q, lon, lat)
+        if provenance is not None:
+            provenance.noter(couche, q, np.isfinite(c).all(-1))
+        r = np.where(np.isfinite(r), r, teinter(c, couche, q))
     return r
 
 
 def fabriquer(t):
+    """Les octets de la tuile, vides si rien n'y est assez fin, et d'où viennent ses points."""
     carte, n, f, y, x = t
     if not couvert(*t):
-        return b""
+        return b"", {}
     couleur = carte == "couleur"
     bord = FONDU + 1
     lon, lat = places(n, f, y, x, bord, 0, 0)
@@ -631,6 +650,10 @@ def fabriquer(t):
     prises = [(-.25, -.25), (.25, -.25), (-.25, .25), (.25, .25)]
     # De la meilleure source à la plus large, jusqu'à tout couvrir : ce qui serait recouvert ne se calcule pas.
     pile, fin, trous = [], False, True
+    p = part_du_niveau(carte, n, lon, lat)
+    interieur = np.zeros(lon.shape, bool)
+    interieur[bord:-bord, bord:-bord] = True
+    provenance = Provenance(interieur & (p[..., 0] > 0))
     sous = (FOND_COULEUR if couleur else FOND_RELIEF).fond(n, f, y, x, bord, couleur)
     for couche, z, q in lectures(couches[::-1], n, milieu):
         natif = couche in NATIF_MAX
@@ -643,6 +666,7 @@ def fabriquer(t):
             neuf = sans_blanc(neuf, sous, 4 if n < 14 else 24)
         vu = np.isfinite(neuf).all(-1)
         if vu.any():
+            provenance.noter(couche, q, vu)
             if couleur:
                 neuf = teinter(neuf, couche, q)
             elif couche in RACCORD:
@@ -655,7 +679,7 @@ def fabriquer(t):
     r = sous if trous else None
     if trous and couleur and n >= PROPRE:
         # Sans photo fine, la photo large plutôt que la Terre à 305 m, sauf en mer : la frontière avait un liseré gris.
-        large = photo_large(PROPRE - 1, lon, lat, milieu)
+        large = photo_large(PROPRE - 1, lon, lat, milieu, provenance)
         r = poser(sous, np.where(en_eau(sous)[..., None], np.nan, large))
     if trous and not couleur:
         r = r + raccord(None, lon, lat)
@@ -664,7 +688,6 @@ def fabriquer(t):
     if couleur:
         r = au_bord(r, lon, lat, sous)
     # Au bord de son niveau, la tuile naît de ce qui l'entoure : coupée net, il s'y verrait une marche.
-    p = part_du_niveau(carte, n, lon, lat)
     if p.min() < 1:
         fond = sous
         for m in [m for m in sorted(ANNEAU) if m < n and ANNEAU[m] > ANNEAU.get(m + 1, 0)] if couleur else []:
@@ -678,17 +701,19 @@ def fabriquer(t):
                     fond = fond + (poser(fond, large) - fond) * q
         r = fond + (r - fond) * p
     if not fin:
-        return b""
+        return b"", {}
+    provenance["Terre à 305 m"] = GRAND * GRAND - sum(provenance.values())
+    provenance = dict(provenance)
     r = r[bord:-bord, bord:-bord]
     if couleur:
-        return jpeg(srgb(r), 90)
+        return jpeg(srgb(r), 90), provenance
     h = r[..., 0]
     base = float(np.float32((h.max() + h.min()) / 2))
     pas = float(np.float32(max((h.max() - h.min()) / 65000, metres / 400)))
     v = np.rint((h - base) / pas).astype(np.int16)
     d = np.diff(np.diff(v, axis=1, prepend=np.int16(0)), axis=0, prepend=np.zeros((1, GRAND), np.int16)).astype("<i2")
     o = np.frombuffer(d.tobytes(), np.uint8).reshape(-1, 2)
-    return b"\x03" + struct.pack("<2f", base, pas) + zlib.compress(o[:, 0].tobytes() + o[:, 1].tobytes(), 6)
+    return b"\x03" + struct.pack("<2f", base, pas) + zlib.compress(o[:, 0].tobytes() + o[:, 1].tobytes(), 6), provenance
 
 
 # Ce que renvoie un blanc de photo : de la neige fraîche.
@@ -858,6 +883,16 @@ def preparer(gains=None, raccords=None):
     RACCORDS = raccords
 
 
+def sources(carte, par_niveau):
+    """D'où viennent les points de l'archive, à côté d'elle : ce que sa publication doit citer. Compté avant de réduire les niveaux larges
+    des fins, qui n'apporte aucune source de plus."""
+    par_niveau = {**par_niveau, "tous": sum(par_niveau.values(), collections.Counter())}
+    lignes = [(n, nom, points, points / sum(c.values())) for n, c in par_niveau.items() for nom, points in c.most_common() if points]
+    texte = "niveau\tsource\tpoints\tpart\n" + "".join("%s\t%s\t%d\t%.4f\n" % l for l in lignes)
+    (SORTIE / f"{NOM}-{carte}.sources.tsv").write_text(texte)
+    print("sources :", ", ".join("%s %.2f %%" % (nom, 100 * part) for n, nom, _, part in lignes if n == "tous"), flush=True)
+
+
 def ecrire(carte, faites):
     """L'archive, d'après ses tuiles et leurs clés."""
     premier, dernier = NIVEAUX[carte]
@@ -896,7 +931,7 @@ if __name__ == "__main__":
             print("raccord", couche or "de la Terre à 305 m", ": au plus", round(float(np.abs(d).max())), "m", flush=True)
     for carte in sys.argv[8:] or NIVEAUX:
         premier, dernier = NIVEAUX[carte]
-        faites = []
+        faites, origines = [], collections.defaultdict(collections.Counter)
         for n in range(premier, dernier + 1):
             taches = [(carte, n, *t) for t in sorted(tuiles_du_lieu(n, carte))]
             du_niveau = []
@@ -910,13 +945,16 @@ if __name__ == "__main__":
                     if equipe is None:
                         equipe = cf.ProcessPoolExecutor(int(os.environ.get("KERR_FILS", 6)), initializer=preparer, initargs=(gains, RACCORDS))
                     lot = taches[k:k + LOT]
-                    lot = [(t[1] << 40 | t[2] << 36 | t[3] << 18 | t[4], o) for t, o in zip(lot, equipe.map(fabriquer, lot, chunksize=4)) if o]
+                    lot = [(t[1] << 40 | t[2] << 36 | t[3] << 18 | t[4], *o) for t, o in zip(lot, equipe.map(fabriquer, lot, chunksize=4)) if o[0]]
                     essai = part.with_suffix(".essai")
                     essai.write_bytes(pickle.dumps(lot))
                     essai.rename(part)
-                du_niveau += pickle.loads(part.read_bytes())
+                for cle, o, provenance in pickle.loads(part.read_bytes()):
+                    du_niveau.append((cle, o))
+                    origines[n].update(provenance)
             print(carte, "niveau", n, len(du_niveau), "tuiles sur", len(taches), sum(len(q[1]) for q in du_niveau) >> 20, "Mio", flush=True)
             faites += du_niveau
+        sources(carte, origines)
         ecrire(carte, reduire(faites) if carte == "couleur" else faites)
         for part in TRAVAIL.glob(f".{NOM}-{carte}-*.partie"):
             part.unlink()
