@@ -1,0 +1,38 @@
+# Fabrique la Lune fine sur GitHub, à la main seulement. Sources prises chez la NASA, recette `contenu/fabrique/lune.py`.
+# Résultat en préversion `tuiles-lune` : regardé, puis inscrit dans FINES.tsv.
+name: Tuiles de la Lune
+on:
+  workflow_dispatch:
+    inputs:
+      cartes:
+        description: "Cartes, en JSON"
+        default: '["relief", "couleur"]'
+permissions:
+  contents: write
+concurrency:
+  group: tuiles-lune
+
+jobs:
+  fabriquer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        carte: ${{ fromJSON(inputs.cartes) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Place sur le disque
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --with numpy==2.4.0 --with pillow==12.1.0 --with imagecodecs --with tifffile contenu/fabrique/lune.py travail sortie ${{ matrix.carte }}
+      - name: Publier la préversion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd sortie && sha256sum *.ktui | tee lune-${{ matrix.carte }}.sha256 && ls -l
+          [ "$(stat -c %s lune-${{ matrix.carte }}.ktui)" -lt 2147483648 ]
+          gh release view tuiles-lune -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create tuiles-lune -R "$GITHUB_REPOSITORY" --prerelease --latest=false --title "Tuiles de la Lune, à contrôler" --notes "Fabriquées par contenu/fabrique/lune.py, révision $GITHUB_SHA."
+          gh release upload tuiles-lune -R "$GITHUB_REPOSITORY" --clobber lune-${{ matrix.carte }}.ktui lune-${{ matrix.carte }}.sha256
