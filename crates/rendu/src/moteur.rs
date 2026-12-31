@@ -55,6 +55,8 @@ enum Lien {
     Cube,
     /// Pile de tuiles.
     Pile,
+    /// Image en trois dimensions.
+    Volume,
     /// Grille d'entiers qui désigne les tuiles.
     Grille,
     Filtre,
@@ -88,6 +90,7 @@ fn disposition(
                 Lien::Image => texture(wgpu::TextureViewDimension::D2),
                 Lien::Cube => texture(wgpu::TextureViewDimension::Cube),
                 Lien::Pile => texture(wgpu::TextureViewDimension::D2Array),
+                Lien::Volume => texture(wgpu::TextureViewDimension::D3),
                 Lien::Grille => wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Uint,
                     view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -194,6 +197,49 @@ fn programme(p: &Peripherique, d: &Dessin<'_>) -> wgpu::RenderPipeline {
     })
 }
 
+fn envoyer_bruit(p: &Peripherique) -> wgpu::TextureView {
+    let niveaux = crate::bruit::niveaux();
+    let taille = |niveau: usize| {
+        let c = (crate::bruit::COTE >> niveau) as u32;
+        wgpu::Extent3d {
+            width: c,
+            height: c,
+            depth_or_array_layers: c,
+        }
+    };
+    let t = p.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("bruit des nuages"),
+        size: taille(0),
+        mip_level_count: niveaux.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format: wgpu::TextureFormat::R8Snorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (i, n) in niveaux.iter().enumerate() {
+        let octets: Vec<u8> = n.iter().map(|v| v.cast_unsigned()).collect();
+        let e = taille(i);
+        p.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &t,
+                mip_level: i as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &octets,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(e.width),
+                rows_per_image: Some(e.height),
+            },
+            e,
+        );
+    }
+    t.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
 /// De quoi copier une scène sur le GPU, y compris depuis un autre fil que celui qui dessine.
 pub struct Atelier {
     d_etoile: wgpu::BindGroupLayout,
@@ -202,10 +248,19 @@ pub struct Atelier {
     d_ciel: wgpu::BindGroupLayout,
     lisse: wgpu::Sampler,
     carte: wgpu::Sampler,
+    /// Détail des nuages, commun à toutes les planètes, et de quoi le lire bout à bout.
+    bruit: wgpu::TextureView,
+    repete: wgpu::Sampler,
 }
+
+/// Exposition d'un œil habitué au noir : quatre fois moins que la nuit complète, assez pour lire la Voie lactée.
+pub const CIEL_VISIBLE: f32 = 100.0;
 
 /// Programmes et réglages, communs à toutes les scènes.
 pub struct Moteur {
+    /// Plus petite exposition du ciel étoilé, en part de cd/m². Zéro : comme un appareil photo, une Terre en plein soleil
+    /// éteint les étoiles. [`CIEL_VISIBLE`] : elles restent là, sans rien changer à la lumière des corps.
+    pub ciel: f32,
     atelier: Arc<Atelier>,
     d_halo: wgpu::BindGroupLayout,
     d_sortie: wgpu::BindGroupLayout,
@@ -414,7 +469,7 @@ impl Moteur {
     }
 
     fn creer(p: &Peripherique, format: wgpu::TextureFormat) -> Self {
-        use Lien::{Cube, Filtre, Grille, Image, Pile, Stockage, Uniforme};
+        use Lien::{Cube, Filtre, Grille, Image, Pile, Stockage, Uniforme, Volume};
         use wgpu::BlendFactor as F;
         let constantes = include_str!("shaders/constantes.wgsl");
         let commun = include_str!("shaders/commun.wgsl");
@@ -439,7 +494,7 @@ impl Moteur {
             points,
             &[
                 Uniforme, Uniforme, Image, Image, Image, Filtre, Filtre, Cube, Cube, Cube, Cube, Image,
-                Grille, Pile, Grille, Pile,
+                Grille, Pile, Grille, Pile, Volume, Filtre,
             ],
         );
         let d_ciel = disposition(p, "ciel", tout, &[Image, Filtre, Stockage]);
@@ -554,6 +609,7 @@ impl Moteur {
                 LUMIERE,
                 true,
             ),
+            ciel: 0.0,
             halo_reduire: dessin(&m_halo, "ecran", "reduire", &[&d_halo], None, LUMIERE, false),
             halo_agrandir: dessin(
                 &m_halo,
@@ -586,6 +642,17 @@ impl Moteur {
                     min_filter: wgpu::FilterMode::Linear,
                     mipmap_filter: wgpu::MipmapFilterMode::Linear,
                     anisotropy_clamp: 8,
+                    ..Default::default()
+                }),
+                bruit: envoyer_bruit(p),
+                repete: p.device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("bout à bout"),
+                    address_mode_u: wgpu::AddressMode::Repeat,
+                    address_mode_v: wgpu::AddressMode::Repeat,
+                    address_mode_w: wgpu::AddressMode::Repeat,
+                    mag_filter: wgpu::FilterMode::Linear,
+                    min_filter: wgpu::FilterMode::Linear,
+                    mipmap_filter: wgpu::MipmapFilterMode::Linear,
                     ..Default::default()
                 }),
             }),
@@ -748,7 +815,7 @@ impl Moteur {
         let b = d.cliche.beta;
         let v = [
             [proj.largeur, proj.hauteur, proj.focale, d.cliche.annees],
-            [droite.x, droite.y, droite.z, 0.0],
+            [droite.x, droite.y, droite.z, f64::from(self.ciel)],
             [haut.x, haut.y, haut.z, 0.0],
             [arriere.x, arriere.y, arriere.z, 0.0],
             [b.x, b.y, b.z, DISPERSION],
@@ -1095,6 +1162,8 @@ impl Atelier {
                             image(&vues_jour.1),
                             image(&vues_eau.0),
                             image(&vues_eau.1),
+                            image(&self.bruit),
+                            filtre(&self.repete),
                         ],
                     );
                     let genre = Genre::Terre {

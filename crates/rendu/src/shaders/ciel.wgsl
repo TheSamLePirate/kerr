@@ -29,7 +29,7 @@ fn voie_lactee(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let uv = vec2f(fract(u), acos(clamp(d.z, -1.0, 1.0)) / PI);
     let niveau = log2(f32(textureDimensions(voie).y) / (PI * image.taille.z));
     let l = textureSampleLevel(voie, lisse, uv, max(niveau, 0.0)).rgb;
-    return vec4f(exposer(decoder(l) * LUMINANCE_VOIE), 0.0);
+    return vec4f(exposer_ciel(decoder(l) * LUMINANCE_VOIE), 0.0);
 }
 
 struct Point {
@@ -63,7 +63,7 @@ fn poser(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Poin
     }
     // Angle solide d'un point d'image, loin de l'axe compris.
     let solide = z * z * z / (f * f);
-    let pic = exposer(e.eclairement.rgb / (2.0 * PI * TACHE * TACHE * solide));
+    let pic = exposer_ciel(e.eclairement.rgb / (2.0 * PI * TACHE * TACHE * solide));
     if max(pic.r, max(pic.g, pic.b)) < 1e-3 {
         return s;
     }

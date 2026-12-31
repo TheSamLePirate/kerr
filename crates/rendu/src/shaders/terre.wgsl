@@ -18,6 +18,8 @@
 @group(1) @binding(13) var pile_jour: texture_2d_array<f32>;
 @group(1) @binding(14) var grille_eau: texture_2d_array<u32>;
 @group(1) @binding(15) var pile_eau: texture_2d_array<f32>;
+@group(1) @binding(16) var bruit: texture_3d<f32>;
+@group(1) @binding(17) var repete: sampler;
 
 // Transmission vers une source de rayon apparent `taille`, qui se couche progressivement derrière l'horizon.
 fn vers_source(r: f32, mu: f32, taille: f32) -> vec3f {
@@ -167,6 +169,36 @@ fn voile(c: f32) -> Voile {
     return Voile(1.0 - exp(-tau), 0.38 + 0.42 * c);
 }
 
+// Détail des nuages sous la maille de la carte (2,4 km) : bruit accroché au lieu, donc retrouvé au retour. Il creuse les
+// bords et le relief sans changer la couverture moyenne, qui reste celle du satellite.
+// Tours du bruit par rayon terrestre : une période de 40 km, puis 5,3 et 0,8. Formes de 10 km à 25 m.
+const TOURS = vec3f(160.0, 1210.0, 8100.0);
+const POIDS_GRAIN = vec3f(0.62, 0.40, 0.25);
+// `largeur` : celle d'un point d'image, en rayons. Trop petit pour l'image, le bruit retombe de lui-même à zéro.
+fn grain(n: vec3f, largeur: f32) -> f32 {
+    // Un cran plus doux que la finesse de l'image : au ras du point, ce détail deviendrait un grain qui fourmille.
+    let niveau = log2(largeur * TOURS * 64.0) + 1.0;
+    if niveau.x > 5.0 {
+        return 0.0;
+    }
+    // Chaque taille a ses axes : les périodes ne s'alignent ni entre elles ni avec les méridiens.
+    let a = vec3f(dot(n, vec3f(0.36, 0.48, -0.8)), dot(n, vec3f(-0.8, 0.6, 0.0)), dot(n, vec3f(0.48, 0.64, 0.6)));
+    let b = vec3f(dot(n, vec3f(0.6, 0.0, 0.8)), dot(n, vec3f(0.64, 0.6, -0.48)), dot(n, vec3f(-0.48, 0.8, 0.36)));
+    var somme = POIDS_GRAIN.x * textureSampleLevel(bruit, repete, a * TOURS.x, max(niveau.x, 0.0)).r;
+    if niveau.y < 5.0 {
+        somme += POIDS_GRAIN.y * textureSampleLevel(bruit, repete, b * TOURS.y, max(niveau.y, 0.0)).r;
+    }
+    if niveau.z < 5.0 {
+        somme += POIDS_GRAIN.z * textureSampleLevel(bruit, repete, n * TOURS.z, max(niveau.z, 0.0)).r;
+    }
+    return somme;
+}
+fn sculpter(c: f32, g: f32) -> f32 {
+    // Ni ciel clair ni masse pleine : le détail vit dans les bords et les voiles.
+    let part = smoothstep(0.0, 0.25, c) * (1.0 - 0.65 * smoothstep(0.6, 1.0, c));
+    return clamp(c + 0.75 * g * part, 0.0, 1.0);
+}
+
 fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
     let e = empreinte(r, s, n);
     let q = prises(n, e);
@@ -192,7 +224,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
         }
         // Ombre du nuage qui se trouve entre ce lieu et la source.
         let decale = normalize(n + (u - n * mu) * (corps.a.y / max(mu, 0.15)));
-        let ombre = 1.0 - 0.85 * voile(lire_cube(nuages, decale, q).r).opacite;
+        let ombre = 1.0 - 0.85 * voile(sculpter(lire_cube(nuages, decale, q).r, grain(decale, largeur))).opacite;
         let cache = select(1.0, eclipse(p), j == 0);
         let direct = l.eclairement.rgb * vers_source(1.0, mu, l.direction.w) * (ombre * cache);
         let diffus = l.eclairement.rgb * eclairement_ciel(1.0, mu) * (mix(0.45, 1.0, ombre) * cache);
@@ -220,7 +252,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
 }
 
 // Lumière d'un nuage, vu d'en haut.
-fn nuage(n: vec3f, r: Rayon, c: f32, v: Voile, q: Prises) -> vec3f {
+fn nuage(n: vec3f, r: Rayon, c: f32, v: Voile, q: Prises, g: f32, largeur: f32) -> vec3f {
     var total = vec3f(0.0);
     let haut = 1.0 + corps.a.y;
     let hauteur_soleil = dot(n, corps.lumieres[0].direction.xyz);
@@ -235,7 +267,13 @@ fn nuage(n: vec3f, r: Rayon, c: f32, v: Voile, q: Prises) -> vec3f {
         // Le sommet du nuage suit son épaisseur : un voisin plus épais du côté de la source lui fait de l'ombre.
         let cote = (u - n * mu) * (corps.a.y * 1.5);
         let voisin = lire_cube(nuages, normalize(n + cote), q).r;
-        let creux = clamp(1.0 - 1.6 * (voisin - c) * (1.0 - 0.7 * max(mu, 0.0)), 0.35, 1.35);
+        var pente = voisin - c;
+        if largeur * TOURS.x < 0.5 {
+            // Même chose à l'échelle du détail : le bourgeon côté source reçoit la lumière, l'autre côté s'assombrit.
+            let pas_fin = max(3.0 * largeur, 2.5e-4);
+            pente += 0.9 * (grain(normalize(n + normalize(u - n * mu + vec3f(1e-6)) * pas_fin), largeur) - g);
+        }
+        let creux = clamp(1.0 - 1.6 * pente * (1.0 - 0.7 * max(mu, 0.0)), 0.35, 1.35);
         let cache = select(1.0, eclipse(n * haut), j == 0);
         let direct = vers_source(haut, mu, l.direction.w) * (max(mu, 0.0) + 0.04 * smoothstep(-0.05, 0.1, mu)) * creux;
         // Traversée partielle d'un voile fin : il s'éclaire vers l'avant.
@@ -300,7 +338,11 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let p_nuage = normalize(r.q + r.d * s_nuage);
         let n_nuage = normale(p_nuage);
         let q = prises(n_nuage, empreinte(r, s_nuage, n_nuage));
-        let brut = lire_cube(nuages, n_nuage, q).r;
+        let e_nuage = empreinte(r, s_nuage, n_nuage);
+        let largeur = sqrt(length(e_nuage.x) * length(e_nuage.y));
+        let g = grain(n_nuage, largeur);
+        let carte_nuage = lire_cube(nuages, n_nuage, q).r;
+        let brut = sculpter(carte_nuage, g);
         let v = voile(brut);
         let dessus = traverser(r, entree, s_nuage, 8, s_nuage);
         var fond = vec3f(0.0);
@@ -309,7 +351,7 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
             let p = r.q + r.d * c.fin;
             fond = dessous.lumiere + dessous.passe * sol(p, normale(p), r, c.fin);
         }
-        let voilee = nuage(n_nuage, r, brut, v, q);
+        let voilee = nuage(n_nuage, r, carte_nuage, v, q, g, largeur);
         lumiere += c.sol * (dessus.lumiere + dessus.passe * mix(fond, voilee, v.opacite));
     }
     return vec4f(exposer(lumiere * corps.d0.w), 0.0);

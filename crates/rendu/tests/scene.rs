@@ -285,6 +285,37 @@ fn les_etoiles_gardent_leur_flux() {
     assert!(flux.iter().all(|f| (f - 1.0).abs() < 0.06), "{flux:?}");
 }
 
+/// Les étoiles restent visibles à côté d'une Terre en plein soleil, sans rien changer à la Terre.
+#[test]
+fn les_etoiles_restent_pres_d_une_terre_au_soleil() {
+    let mut b = banc();
+    let t = date(2026, 6, 21, 11, 0);
+    let c = b.cliche(&point("terre", "terre", (100.0, 30.0), 3.0e7, 60.0), t);
+    let photo = b.rendre(&c).1;
+    b.moteur.ciel = kerr_rendu::moteur::CIEL_VISIBLE;
+    let visible = b.rendre(&c).1;
+    b.moteur.ciel = 0.0;
+    let (l, h) = (TAILLE.0 as usize, TAILLE.1 as usize);
+    let (mut allumes, mut terre) = (0, 0);
+    for (i, (a, v)) in photo
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(visible.as_chunks::<4>().0)
+        .enumerate()
+    {
+        let (x, y) = ((i % l).abs_diff(l / 2), (i / l).abs_diff(h / 2));
+        let ecart = (0..3).map(|k| a[k].abs_diff(v[k])).max().unwrap_or(0);
+        // Rayon apparent de la Terre : un peu moins du cinquième de la hauteur.
+        if x * x + y * y < (h / 6) * (h / 6) {
+            terre = terre.max(ecart);
+        }
+        allumes += u32::from(ecart > 24);
+    }
+    assert!(allumes > 60, "{allumes} points d'étoile");
+    assert!(terre <= 2, "la Terre a changé de {terre} niveaux");
+}
+
 /// Éclipse du 12 août 2026 : l'ombre au sol est à sa place, et la Terre voisine reste au soleil.
 #[test]
 fn ombre_de_l_eclipse() {

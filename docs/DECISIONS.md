@@ -78,6 +78,8 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-031 · Une séance Windows avec GPU chez Google.** Décision de Sam, 31 décembre 2026 : « ok pour le windows gpu google ». Une séance d'une heure, moins de 2 €, machine et disque détruits à la fin, `kerr-cloud` intacte. Elle donne un premier relevé Direct3D 12 matériel sans le remettre dans les critères de J03 (D-017). Une L4 n'est pas une carte de joueur : aucune configuration minimale n'en découle.
 
+**D-032 · Étoiles toujours visibles, image avant tout.** Demande de Sam, 31 décembre 2026 : « on a pas la les etoiles, et la terre et la lune sont en basse résolution... faut améliorer grandement tout ça, et avec ça, le moteur ». Le ciel étoilé garde l'exposition d'un œil habitué au noir, la touche E rend le rendu d'un appareil photo. La lumière des corps ne change pas et reste vérifiée en lux. La qualité de la Terre et de la Lune passe avant la clôture de J03 : lot visuel décrit dans le [plan](../../analyse-refonte-kerr/plan-rust/03-rendu.md).
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

@@ -6,7 +6,7 @@ const ECRETAGE = 60000.0;
 struct Image {
     // Largeur, hauteur [points], distance focale [points], années depuis J2000.
     taille: vec4f,
-    // Axes de la caméra en axes inertiels : droite, haut, arrière.
+    // Axes de la caméra en axes inertiels : droite, haut, arrière. droite.w : plus petite exposition du ciel étoilé.
     droite: vec4f,
     haut: vec4f,
     arriere: vec4f,
@@ -27,6 +27,11 @@ struct Exposition {
 
 fn exposer(luminance: vec3f) -> vec3f {
     return min(max(luminance, vec3f(0.0)) * exposition.facteur, vec3f(ECRETAGE));
+}
+
+// Le ciel étoilé garde au moins l'exposition d'un œil habitué au noir. Zéro : même exposition que le reste.
+fn exposer_ciel(luminance: vec3f) -> vec3f {
+    return min(max(luminance, vec3f(0.0)) * max(exposition.facteur, image.droite.w), vec3f(ECRETAGE));
 }
 
 // Triangle couvrant l'écran. Le rectangle utile est fixé par la découpe.

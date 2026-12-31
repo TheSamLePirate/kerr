@@ -12,7 +12,7 @@ use kerr_mesures::identite::Nom;
 use kerr_mesures::math::hypot;
 use kerr_mesures::temps::{Duree, Instant, Monotone};
 use kerr_rendu::fenetre::{Prise, Surface};
-use kerr_rendu::moteur::{Demande, Moteur, SceneGpu};
+use kerr_rendu::moteur::{CIEL_VISIBLE, Demande, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, ErreurGpu, Peripherique};
 use kerr_rendu::texte::{Page, Plume};
 use kerr_services::stockage::{self, Source};
@@ -102,6 +102,8 @@ struct Application {
     /// Dernière image montrée : la période va d'une présentation à la suivante, attentes et blocages compris.
     montree: Option<Instant<Monotone>>,
     cadence: Cadence,
+    /// Ciel vu comme par un appareil photo : une Terre en plein soleil éteint les étoiles.
+    photographe: bool,
     /// Images dessinées sans être montrées. Elles n'entrent dans aucune mesure.
     non_montrees: u64,
     /// Prochaine image sans rapport avec la précédente.
@@ -147,6 +149,7 @@ pub fn executer(options: Options) -> Result<(), String> {
         cachee: false,
         montree: None,
         cadence: Cadence::new(60.0, IMAGES_MAX),
+        photographe: false,
         non_montrees: 0,
         coupe: true,
         image: 0,
@@ -266,7 +269,8 @@ impl Application {
             t.height
         );
         let p = Arc::new(p);
-        let moteur = Moteur::new(&p, surface.format()).map_err(|e| e.to_string())?;
+        let mut moteur = Moteur::new(&p, surface.format()).map_err(|e| e.to_string())?;
+        moteur.ciel = if self.photographe { 0.0 } else { CIEL_VISIBLE };
         let police = |n: &str| {
             let f = self.options.contenu.join("polices").join(n);
             std::fs::read(&f).map_err(|e| format!("{} : {e}", f.display()))
@@ -498,6 +502,7 @@ impl Application {
                     });
                     self.contexte.saisie = Some(texte.unwrap_or_default());
                 }
+                "e" => self.basculer_ciel(),
                 "s" => self.sauvegarder(),
                 "o" => self.rouvrir(),
                 "g" => self.scene_suivante(),
@@ -570,6 +575,13 @@ impl Application {
             let actuel = g.fenetre.fullscreen().is_some();
             g.fenetre
                 .set_fullscreen((!actuel).then_some(Fullscreen::Borderless(None)));
+        }
+    }
+
+    fn basculer_ciel(&mut self) {
+        self.photographe = !self.photographe;
+        if let Some(g) = &mut self.gpu {
+            g.moteur.ciel = if self.photographe { 0.0 } else { CIEL_VISIBLE };
         }
     }
 

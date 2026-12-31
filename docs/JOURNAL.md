@@ -2,6 +2,16 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Lot visuel, première passe : étoiles et nuages
+
+- **Étoiles et Voie lactée visibles** à côté d'une Terre en plein soleil (D-032). Elles étaient dans les données, l'exposition les éteignait. Un essai vérifie que la Terre ne change pas. Touche E pour l'ancien rendu.
+- **Nuages détaillés de près** : la carte a un point tous les 2,4 km. Un bruit accroché au lieu ajoute des formes de 10 km à 25 m, dans les bords et les voiles seulement, avec leur ombre au sol. Ce détail est inventé, la couverture reste celle du satellite.
+- **Coût** : 0,35 ms de GPU sur M1 Max, vue à 600 km, 1 920 × 1 080, soit 5 %. Première version calculée à la volée : 2 ms environ, abandonnée. Rien de mesuré sur Mac mini.
+- **Images communes** : seule la vue de nuit change, regardée puis réécrite.
+- **Reste** : sol à 611 m par point, sans relief ombré à cette finesse ; Terre un peu délavée vue de haut ; Lune entière fade.
+
+**Référence avant ces travaux, Mac mini M1**, `d8a3abb`, 1 920 × 1 018, écran à 60 Hz, trois passages, images par seconde : Terre entière 56, 56, 53 · Terre proche 34, 33, 31 · voyage 38, 40, 31 · Lune rasante 58, 57, 52 · Terre depuis la Lune 56, 57, 52. **Les 30 régulières ne sont pas tenues près de la Terre** : des tranches de 5 s tombent à 25. Le troisième passage est 8 % plus lent, cause non établie.
+
 ## 2026-12-31 · J03 · Une ou deux images d'avance, et un rythme qui remonte
 
 **Mesure, M1 Max, 1 920 × 1 080, écran à 120 Hz, révision `814bb2d`**, `outils/reference.sh`, ordre 1, 2, 2, 1, puis le troisième passage refait à la place d'un relevé gêné par un autre travail. Charge 4,9 au départ, puis environ 3. Aucune alerte thermique.

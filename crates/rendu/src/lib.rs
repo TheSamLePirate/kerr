@@ -3,6 +3,7 @@
 //! Metal sur Mac, Direct3D 12 sur Windows. Ce paquet ne connaît ni la session ni la simulation : il reçoit un cliché
 //! et des contenus décodés.
 
+mod bruit;
 pub mod cartes;
 pub mod epreuves;
 pub mod fenetre;

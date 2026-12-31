@@ -27,7 +27,7 @@ const MOIS: [&str; 12] = [
 ];
 
 /// Touches, dans l'ordre de l'aide.
-pub const AIDE: [(&str, &str); 19] = [
+pub const AIDE: [(&str, &str); 20] = [
     ("Souris", "tourner autour du corps, molette pour approcher"),
     ("Clic droit", "écarter le regard"),
     ("Clic sur un corps", "aller vers lui"),
@@ -37,6 +37,7 @@ pub const AIDE: [(&str, &str); 19] = [
     ("F", "tourner avec le corps, ou rester face aux étoiles"),
     ("X  W", "resserrer, élargir le champ"),
     ("+  −", "image plus claire, plus sombre"),
+    ("E", "étoiles toujours visibles, ou comme un appareil photo"),
     ("Espace", "pause"),
     ("L  J", "plus vite, moins vite"),
     ("K", "vitesse réelle"),
