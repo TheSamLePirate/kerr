@@ -23,7 +23,8 @@ const PILE_MAX: u32 = 256;
 const GROSSIER: f64 = 0.9;
 /// Secondes que met une tuile à remplacer la précédente.
 const FONDU: f32 = 0.3;
-/// Horizons cuits par image, au plus. Le reste attend : une tuile ne se montre qu'une fois le sien prêt.
+/// Horizons cuits par image, au plus : 1,8 ms chacun sur Mac mini M1. Le reste attend : une tuile ne se montre qu'une fois le sien
+/// prêt. Un tour sur soi-même au sol en demande une centaine.
 const CUISSONS: usize = 2;
 /// Écart d'azimut du Soleil au-delà duquel un horizon se recuit [rad].
 const AZIMUT: f64 = 0.02;
@@ -279,7 +280,7 @@ impl Fines {
                 let a = (soleil - n * soleil.scalaire(n)).unitaire()?;
                 let ecart = t.cuite.map_or(f64::INFINITY, |b| (a - b).norme());
                 let utile = match t.cuite {
-                    None => tout || self.peut_paraitre(*c),
+                    None => tout || t.vue == image && self.peut_paraitre(*c),
                     Some(_) => t.vue == image,
                 };
                 (ecart > AZIMUT && utile).then_some((ecart, *c, a))
