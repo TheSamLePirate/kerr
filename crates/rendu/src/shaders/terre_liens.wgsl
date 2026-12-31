@@ -22,3 +22,5 @@
 // Plus haut sommet et plus basse base par région, voisines comprises.
 @group(1) @binding(21) var bornes: texture_cube<f32>;
 @group(1) @binding(22) var net: sampler;
+// Plus haut sol par région, voisines comprises.
+@group(1) @binding(23) var sommets: texture_cube<f32>;

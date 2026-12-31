@@ -2,6 +2,8 @@
 //! vide à coup sûr. Une moyenne ne le dirait pas : elle efface une tour isolée.
 
 use kerr_contenu::image::Image;
+use kerr_contenu::relief::Relief;
+use kerr_mesures::math::{cos, sin};
 
 /// Points de la carte par case de bornes, le long d'un côté.
 const CASE: usize = 4;
@@ -39,6 +41,57 @@ fn extremes(i: &Image, case: usize, depart: u8, f: impl Fn(&[u8], u8, u8) -> u8)
         *v = f(c, c[1], *v);
     }
     Extremes { cote, valeurs }
+}
+
+/// Cases d'une face pour les sommets du relief : quarante kilomètres sur la Terre, onze sur la Lune.
+const COTE_RELIEF: usize = 256;
+
+/// Plus haut sol de chaque case et de ses voisines, rangé de `bas` à `haut` [m]. `marge` : ce que des tuiles plus fines
+/// peuvent ajouter à une hauteur de la carte.
+pub fn reliefs(r: &Relief, (bas, haut): (f64, f64), marge: impl Fn(f64) -> f64) -> Vec<Niveau> {
+    let mut faces = vec![vec![0u8; COTE_RELIEF * COTE_RELIEF]; 6];
+    // Pavés de la carte plus petits qu'une demi-case, posés en neuf points : aucune case touchée n'est oubliée.
+    let cote = (r.largeur / 2048).max(1);
+    let (l, h) = (r.largeur / cote, r.hauteur / cote);
+    let tour = 2.0 * core::f64::consts::PI;
+    let colonnes: Vec<_> = (0..=2 * l)
+        .map(|x| {
+            let a = x as f64 / (2 * l) as f64 * tour - 0.5 * tour;
+            (cos(a), sin(a))
+        })
+        .collect();
+    for y in 0..h {
+        let lignes = [0, 1, 2].map(|k| {
+            let a = 0.25 * tour - (2 * y + k) as f64 / (2 * h) as f64 * 0.5 * tour;
+            (cos(a), sin(a))
+        });
+        for x in 0..l {
+            let sommet = (0..cote)
+                .flat_map(|j| &r.metres[(y * cote + j) * r.largeur + x * cote..][..cote])
+                .max()
+                .map_or(0.0, |&m| marge(m.into()));
+            let v = ((sommet - bas) / (haut - bas) * 255.0).ceil().clamp(0.0, 255.0) as u8;
+            for (cl, sl) in lignes {
+                for (cx, sx) in &colonnes[2 * x..=2 * x + 2] {
+                    let (f, i, j) = case_de([cl * cx, cl * sx, sl], COTE_RELIEF);
+                    let c = &mut faces[f][j * COTE_RELIEF + i];
+                    *c = v.max(*c);
+                }
+            }
+        }
+    }
+    let sommets: Vec<_> = faces
+        .into_iter()
+        .map(|valeurs| Extremes {
+            cote: COTE_RELIEF,
+            valeurs,
+        })
+        .collect();
+    let vides = Extremes {
+        cote: COTE_RELIEF,
+        valeurs: vec![0; COTE_RELIEF * COTE_RELIEF],
+    };
+    niveaux(&sommets.iter().collect::<Vec<_>>(), &[&vides; 6])
 }
 
 /// Face et place d'une direction, dans l'ordre des couches du moteur.

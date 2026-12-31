@@ -22,6 +22,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 | Globe entier | – | – | 6,1 | 6,9 | 7,3 |
 
   Mac mini en ABBA, `--calm`, avant deux derniers allègements (3 à 4 % du total sur M1 Max). M1 Max sur machine partagée. « Tiers » devient le réglage normal : 60 images par seconde y tiennent sur M1 Max. Sur Mac mini, les 30 régulières ne tiennent pas encore. « Quart » n'y est pas mesuré.
+- **Ombres du relief.** Au Soleil bas, chaque point de mer cherchait un sommet aussi haut que l'Everest. Il lit maintenant le plus haut sol des environs, d'un cube de bornes comme pour les nuages. Images identiques au bit près sur cinq vues, Terre et Lune. Couchant sur l'Atlantique : 15,7 ms avant, 13,8 après. Copernic à l'aube, vue de près : 10,7 avant, 11,1 après, le sol y est haut partout.
 - **Film.** `kerr-capture … film=720 fin-distance=…` a tourné une descente de 36 000 à 1 km : 6,5 ms par image en médiane en 1 280 × 720, 19,5 au pire. Moitié, tiers et quart regardés côte à côte en vol : quart un peu plus doux, sans traînée visible.
 - **Éclipse.** Le centre de la tache noire est à 21 km du lieu publié, droit vers le Soleil : l'air éclairé au-dessus du sol reçoit l'ombre avant lui. Tolérance portée de 20 à 25 km, témoin d'une minute de retard au-delà de 30.
 - **Essayé et retiré.** Deux distances par rayon, l'une pour le mouvement, l'autre pour l'air placé devant, comme dans le jeu web : un niveau sur 255 d'écart au plus au limbe, au couchant et en vol, pour 5 % de temps. À reprendre quand une colonne portera plusieurs couches.

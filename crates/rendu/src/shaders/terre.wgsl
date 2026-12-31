@@ -186,7 +186,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, ombre_lue: f32) -> vec3f {
         // Au-delà de deux kilomètres par point, une vallée dans l'ombre ne se voit plus.
         if j == 0 && frappe > 0.0 && mu < 0.6 && largeur < 3.0e-4 && effet(OMBRES_RELIEF) && effet(RELIEF) {
             let h = hauteur(n, largeur);
-            frappe *= ombre_relief(n * (1.0 + h + 0.3 * largeur), u, l.direction.w, largeur, fine_ici, EVEREST * corps.a.x);
+            frappe *= ombre_relief(n * (1.0 + h + 0.3 * largeur), u, l.direction.w, largeur, fine_ici, vec2f(0.0, EVEREST * corps.a.x));
         }
         // Un versant voit moins de ciel, et un peu du sol d'en face.
         let ouvert = 0.5 + 0.5 * dot(bosse, n);

@@ -17,6 +17,9 @@
 @group(1) @binding(9) var pile_relief: texture_2d_array<f32>;
 @group(1) @binding(10) var bruit: texture_3d<f32>;
 @group(1) @binding(11) var repete: sampler;
+// Plus haut sol par région, voisines comprises.
+@group(1) @binding(12) var sommets: texture_cube<f32>;
+@group(1) @binding(13) var net: sampler;
 
 // Petits cratères sous la finesse des données. Ils sont inventés, mais accrochés au lieu : le même sol revient au retour.
 //
@@ -263,7 +266,7 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
         var lumiere = source.eclairement.rgb * (loi * table_phase(g) / PI);
         // Le clair de Terre est dix mille fois plus faible que le Soleil : ses ombres ne se voient que la nuit.
         if effet(OMBRES_RELIEF) && corps.b.x > 0.0 && dot(n, u) < 0.85 && (j == 0 || dot(n, corps.lumieres[0].direction.xyz) < 0.0) {
-            lumiere *= ombre_relief(p + n * (largeur * 0.5), u, source.direction.w, largeur, fine, corps.a.z);
+            lumiere *= ombre_relief(p + n * (largeur * 0.5), u, source.direction.w, largeur, fine, corps.a.yz);
             if j == 0 && lumiere.g > 0.0 {
                 lumiere *= ombre_crateres(p, n, u, source.direction.w, largeur);
             }

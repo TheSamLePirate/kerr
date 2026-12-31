@@ -42,7 +42,8 @@ enum Genre {
     Matiere,
     /// Réflectance relative d'un corps entier, en valeurs linéaires : sa moyenne sert à l'étalonner.
     Albedo,
-    Relief,
+    /// Vrai : la mer borne les hauteurs en bas.
+    Relief(bool),
     Etoiles,
 }
 
@@ -53,12 +54,16 @@ pub struct Tache {
     genre: Genre,
 }
 
+/// Hauteur que rien ne dépasse sur Terre [m]. `EVEREST` dans `terre.wgsl`.
+const SOMMET_TERRE: f64 = 8900.0;
+
 #[derive(Clone, Debug)]
 pub enum Pret {
     Texture(Texture),
     Albedo(Texture, f64),
     Nuages(Texture, Extremes),
-    Relief(Relief),
+    /// Hauteurs, et plus haut sol de chaque région.
+    Relief(Relief, Vec<bornes::Niveau>),
     Etoiles(Vec<Etoile>),
 }
 
@@ -78,7 +83,7 @@ pub fn taches(scene: &Scene) -> Vec<Tache> {
             Apparence::Etoile { .. } => {}
             Apparence::Roche { couleur, relief, .. } => {
                 l.push(t(couleur, Genre::Albedo));
-                l.push(t(relief, Genre::Relief));
+                l.push(t(relief, Genre::Relief(false)));
             }
             Apparence::Tellurique {
                 jour,
@@ -95,7 +100,7 @@ pub fn taches(scene: &Scene) -> Vec<Tache> {
                 for (d, genre) in dossiers_nuages(nuages).iter().zip([Genre::Forme, Genre::Matiere]) {
                     l.extend(faces(d).iter().map(|f| t(f, genre)));
                 }
-                l.push(t(relief, Genre::Relief));
+                l.push(t(relief, Genre::Relief(true)));
             }
         }
     }
@@ -147,12 +152,21 @@ impl Tache {
                     autre => Ok(autre),
                 }
             }
-            Genre::Relief => {
+            Genre::Relief(mer) => {
                 let mut r = relief::lire(&self.fichier, octets)?;
                 for _ in 0..finesse.sauter() {
                     r = r.reduire();
                 }
-                Ok(Pret::Relief(r))
+                // Une tuile fine monte plus haut que la moyenne d'une case de la carte.
+                let sommets = if mer {
+                    bornes::reliefs(&r, (0.0, SOMMET_TERRE), |h| {
+                        if h > 0.0 { 1.25 * h + 100.0 } else { 0.0 }
+                    })
+                } else {
+                    let (bas, haut) = r.bornes();
+                    bornes::reliefs(&r, (bas.into(), haut.into()), |h| h + 700.0)
+                };
+                Ok(Pret::Relief(r, sommets))
             }
             Genre::Etoiles => etoiles::lire(&self.fichier, octets).map(Pret::Etoiles),
         }
@@ -262,10 +276,9 @@ pub(crate) fn envoyer(p: &Peripherique, faces: &[&Texture]) -> Result<Carte, Err
     Ok(Carte { vue, octets })
 }
 
-/// Bornes des nuages : un cube à deux grandeurs, dont chaque niveau est calculé, pas moyenné.
-pub(crate) fn envoyer_bornes(p: &Peripherique, sommets: &[&Extremes], bases: &[&Extremes]) -> Carte {
-    let niveaux = bornes::niveaux(sommets, bases);
-    let cote = sommets[0].cote;
+/// Un cube à deux grandeurs, dont chaque niveau est calculé, pas moyenné.
+pub(crate) fn envoyer_bornes(p: &Peripherique, niveaux: &[bornes::Niveau]) -> Carte {
+    let cote = niveaux[0][0].len().isqrt();
     let t = creer(p, (cote, cote, 6), niveaux.len(), wgpu::TextureFormat::Rg8Unorm);
     let mut octets = 0;
     for (n, faces) in niveaux.iter().enumerate() {

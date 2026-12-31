@@ -15,6 +15,7 @@ use kerr_mesures::math::{asin, exp};
 use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::{Cliche, CorpsVu};
 
+use crate::bornes;
 use crate::cartes::{Carte, Pret, depuis_demi, envoyer, envoyer_bornes, envoyer_relief};
 use crate::geometrie::{Projection, Rayons, Reprojection};
 use crate::lueur::Lueur;
@@ -638,7 +639,7 @@ impl Moteur {
             points,
             &[
                 Uniforme, Filtre, Image, Image, Uniforme, Uniforme, Grille, Pile, Grille, Pile, Volume,
-                Filtre,
+                Filtre, Cube, Filtre,
             ],
         );
         let d_terre = disposition(
@@ -647,7 +648,7 @@ impl Moteur {
             points | wgpu::ShaderStages::COMPUTE,
             &[
                 Uniforme, Uniforme, Image, Image, Image, Filtre, Filtre, Cube, Cube, Cube, Cube, Image,
-                Grille, Pile, Grille, Pile, Volume, Filtre, Cube, Grille, Pile, Cube, Filtre,
+                Grille, Pile, Grille, Pile, Volume, Filtre, Cube, Grille, Pile, Cube, Filtre, Cube,
             ],
         );
         let d_volume = disposition(p, "volume", points, &[Image, Image, Image, Volume, Uniforme]);
@@ -1425,7 +1426,7 @@ impl Atelier {
             _ => Err(absent(f)),
         };
         let relief = |f: &str| match &*lire(f)? {
-            Pret::Relief(r) => Ok((envoyer_relief(p, r), r.bornes())),
+            Pret::Relief(r, sommets) => Ok((envoyer_relief(p, r), envoyer_bornes(p, sommets), r.bornes())),
             _ => Err(absent(f)),
         };
         let cube = |dossier: &str| {
@@ -1498,8 +1499,8 @@ impl Atelier {
                         return Err(absent(couleur));
                     };
                     let albedo = noter(envoyer(p, &[t])?);
-                    let (carte, bornes) = relief(hauteurs)?;
-                    let carte = noter(carte);
+                    let (carte, sommets, bornes) = relief(hauteurs)?;
+                    let (carte, sommets) = (noter(carte), noter(sommets));
                     let phases: Vec<f64> = photometrie::phases().iter().map(|&x| x.into()).collect();
                     let phases = p.tampon(&octets(&phases), wgpu::BufferUsages::UNIFORM);
                     let penombre = p.tampon(&[0; 64 * 16], wgpu::BufferUsages::UNIFORM);
@@ -1519,6 +1520,8 @@ impl Atelier {
                             image(&vues_relief.1),
                             image(&self.bruit),
                             filtre(&self.repete),
+                            image(&sommets),
+                            filtre(&self.net),
                         ],
                     );
                     let genre = Genre::Roche {
@@ -1554,12 +1557,11 @@ impl Atelier {
                         .into_iter()
                         .collect::<Result<Vec<_>, _>>()?;
                     let (hauts, bas) = (extremes(&forme)?, extremes(&matiere)?);
-                    let bornes = noter(envoyer_bornes(
-                        p,
-                        &hauts.iter().collect::<Vec<_>>(),
-                        &bas.iter().collect::<Vec<_>>(),
-                    ));
-                    let carte = noter(relief(hauteurs)?.0);
+                    let bornes =
+                        bornes::niveaux(&hauts.iter().collect::<Vec<_>>(), &bas.iter().collect::<Vec<_>>());
+                    let bornes = noter(envoyer_bornes(p, &bornes));
+                    let (carte, sommets, _) = relief(hauteurs)?;
+                    let (carte, sommets) = (noter(carte), noter(sommets));
                     let g = groupe(
                         p,
                         &self.d_terre,
@@ -1587,6 +1589,7 @@ impl Atelier {
                             image(&vues_relief.1),
                             image(&bornes),
                             filtre(&self.net),
+                            image(&sommets),
                         ],
                     );
                     let genre = Genre::Terre {

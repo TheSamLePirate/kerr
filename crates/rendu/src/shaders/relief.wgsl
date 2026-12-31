@@ -54,9 +54,27 @@ fn pente_mesuree(n: vec3f, b: Base, pas: f32) -> vec2f {
     return vec2f(x, y) / (2.0 * pas);
 }
 
+// Hauteur [rayons] au-delà de laquelle le rayon n'a plus rien à rencontrer. `bornes` : plus bas et plus haut sol du corps.
+// Au Soleil bas, un point de mer n'a pas à chercher l'Everest : seul compte ce qui se dresse assez près pour le gêner.
+fn plafond_local(p: vec3f, u: vec3f, bornes: vec2f) -> f32 {
+    let n = normalize(p);
+    let dernier = i32(textureNumLevels(sommets)) - 1;
+    var plafond = mix(bornes.x, bornes.y, textureSampleLevel(sommets, net, n, f32(dernier)).r);
+    for (var i = dernier - 1; i >= 0; i--) {
+        // Une case couvre ses voisines : autour d'un point, sa largeur est sûre, mesurée au coin d'une face.
+        let sur = 0.66 / f32(textureDimensions(sommets, i).x);
+        if length(p + u * sur) - 1.0 < plafond {
+            break;
+        }
+        // Plus loin que cette case, le rayon passe au-dessus de tout.
+        plafond = mix(bornes.x, bornes.y, textureSampleLevel(sommets, net, n, f32(i)).r);
+    }
+    return plafond;
+}
+
 // Part de la source laissée libre par le relief, d'après l'angle le plus serré au-dessus du sol.
-// `plafond` : rien ne dépasse cette hauteur [rayons].
-fn ombre_relief(p: vec3f, u: vec3f, taille: f32, largeur: f32, maille_locale: f32, plafond: f32) -> f32 {
+fn ombre_relief(p: vec3f, u: vec3f, taille: f32, largeur: f32, maille_locale: f32, bornes: vec2f) -> f32 {
+    let plafond = plafond_local(p, u, bornes);
     let depart = max(largeur, maille_locale * 0.5);
     var s = depart;
     var angle = 1.0;
