@@ -1,4 +1,4 @@
-// Horizon du relief vers le Soleil, cuit une fois par tuile et relu par chaque image.
+// Horizon du relief vers le Soleil, et part de ciel que voit le sol, cuits une fois par tuile et relus par chaque image.
 //
 // Un point est à l'ombre quand le Soleil est plus bas que le relief dans sa direction. Cette hauteur ne dépend que du lieu et
 // de l'azimut du Soleil, qui change d'un degré en quatre minutes : la recalculer à chaque point de chaque image serait du
@@ -33,46 +33,98 @@ fn hauteur_neuve(l: Lieu, n: vec3f, largeur: f32) -> f32 {
     return hauteur_de_tuile(p.a, p.couche.x, p.echelle.x, largeur);
 }
 
+// Part de ciel : autant de directions, autant de pas dans chacune, et le bout du trajet [rad], 25 km sur Terre.
+const DIRECTIONS = 8;
+const PAS_CIEL = 10;
+const PORTEE_CIEL = 0.004;
+
+struct Endroit {
+    n: vec3f,
+    l: Lieu,
+    // Un point de la tuile, à ce niveau de réduction [rad].
+    point: f32,
+    hauteur: f32,
+};
+fn endroit(uv: vec2f, rang: u32, pas: f32) -> Endroit {
+    let t = cuissons[rang].place;
+    let c = cuissons[rang].coin;
+    let dans = (uv * TUILE_GRANDE - TUILE_MARGE) / TUILE;
+    var e: Endroit;
+    e.n = direction_de_face(u32(t.x), t.y + dans.x * t.w, t.z + dans.y * t.w);
+    e.point = pas * 0.7071 * TUILE_GRANDE / TUILE * t.w * 0.25 * PI;
+    e.l = Lieu(u32(t.x), vec2i(c.xy), dans * c.z);
+    e.hauteur = hauteur_neuve(e.l, e.n, e.point);
+    return e;
+}
+// Hauteur à `s` radians dans la direction `a`, vue avec cette finesse.
+fn hauteur_vers(e: Endroit, a: vec3f, s: f32, largeur: f32) -> f32 {
+    // Hors de la face de départ, le lieu se reprend depuis la direction : à cette distance, sa précision suffit.
+    let q = normalize(e.n + a * s);
+    var m = decaler(e.l, e.n, a * s);
+    let uv = (vec2f(m.base) + m.reste) / LIEUX;
+    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
+        m = lieu_de(q);
+    }
+    return hauteur_neuve(m, q, largeur);
+}
+
+// Part de la lumière d'un ciel uni que reçoit le sol : la moyenne des cos² de l'horizon sur tous les azimuts. Sur un versant
+// uni, elle vaut (1 + cos pente) / 2, comme il se doit : la pente y est déjà.
+fn part_de_ciel(e: Endroit) -> f32 {
+    let b = base_locale(e.n);
+    let croissance = pow(PORTEE_CIEL / e.point, 1.0 / f32(PAS_CIEL));
+    var somme = 0.0;
+    for (var k = 0; k < DIRECTIONS; k++) {
+        let angle = 2.0 * PI * (f32(k) + 0.5) / f32(DIRECTIONS);
+        let a = b.est * cos(angle) + b.nord * sin(angle);
+        var tangente = 0.0;
+        var s = e.point;
+        for (var i = 0; i < PAS_CIEL; i++) {
+            let h = hauteur_vers(e, a, s, max(e.point, min(croissance - 1.0, 1.0) * 0.5 * s));
+            tangente = max(tangente, (h - e.hauteur - 0.5 * s * s) / s);
+            s *= croissance;
+        }
+        somme += 1.0 / (1.0 + tangente * tangente);
+    }
+    return somme / f32(DIRECTIONS);
+}
+
 // Pas du trajet, chacun plus long que le précédent.
 const PAS_HORIZON = 30;
 // Bout du trajet [rad] : 190 km, d'où un sommet de 9 km dépasse encore d'un degré et demi.
 const PORTEE_HORIZON = 0.03;
 
-@fragment
-fn cuire_horizon(c: Coin) -> @location(0) vec4f {
-    let t = cuissons[c.rang].place;
-    let st = t.yz + (c.uv * TUILE_GRANDE - TUILE_MARGE) / TUILE * t.w;
-    let n = direction_de_face(u32(t.x), st.x, st.y);
+fn horizon_du_soleil(e: Endroit) -> f32 {
     let u = corps.lumieres[0].direction.xyz;
-    let vers = u - n * dot(u, n);
-    // Un point de la tuile, à ce niveau de réduction [rad].
-    let point = length(fwidth(c.uv)) * 0.7071 * TUILE_GRANDE / TUILE * t.w * 0.25 * PI;
+    let vers = u - e.n * dot(u, e.n);
     if dot(vers, vers) < 1e-6 {
-        return vec4f(0.0);
+        return 0.0;
     }
     let a = normalize(vers);
-    let c0 = cuissons[c.rang].coin;
-    let l = Lieu(u32(t.x), vec2i(c0.xy), (c.uv * TUILE_GRANDE - TUILE_MARGE) / TUILE * c0.z);
-    let ici = hauteur_neuve(l, n, point);
-    let croissance = pow(PORTEE_HORIZON / point, 1.0 / f32(PAS_HORIZON));
+    let croissance = pow(PORTEE_HORIZON / e.point, 1.0 / f32(PAS_HORIZON));
     var tangente = 0.0;
-    var s = point;
+    var s = e.point;
     for (var i = 0; i < PAS_HORIZON; i++) {
         // Au-delà, la courbure cache tout ce que la Terre porte.
         let baisse = 0.5 * s * s;
         if baisse > 9000.0 * corps.a.x {
             break;
         }
-        let q = normalize(n + a * s);
-        // Hors de la face de départ, le lieu se reprend depuis la direction : à cette distance, sa précision suffit.
-        var m = decaler(l, n, a * s);
-        let uv = (vec2f(m.base) + m.reste) / LIEUX;
-        if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
-            m = lieu_de(q);
-        }
-        let h = hauteur_neuve(m, q, max(point, (croissance - 1.0) * 0.5 * s));
-        tangente = max(tangente, (h - ici - baisse) / s);
+        let h = hauteur_vers(e, a, s, max(e.point, (croissance - 1.0) * 0.5 * s));
+        tangente = max(tangente, (h - e.hauteur - baisse) / s);
         s *= croissance;
     }
-    return vec4f(sqrt(atan(tangente) / HORIZON_MAX), 0.0, 0.0, 0.0);
+    return sqrt(atan(tangente) / HORIZON_MAX);
+}
+
+// Une tuile qui arrive : les deux.
+@fragment
+fn cuire_tout(c: Coin) -> @location(0) vec4f {
+    let e = endroit(c.uv, c.rang, length(fwidth(c.uv)));
+    return vec4f(horizon_du_soleil(e), part_de_ciel(e), 0.0, 0.0);
+}
+// Le Soleil a tourné : la part de ciel reste.
+@fragment
+fn cuire_horizon(c: Coin) -> @location(0) vec4f {
+    return vec4f(horizon_du_soleil(endroit(c.uv, c.rang, length(fwidth(c.uv)))), 0.0, 0.0, 0.0);
 }

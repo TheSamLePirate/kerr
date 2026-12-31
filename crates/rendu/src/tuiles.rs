@@ -65,8 +65,8 @@ struct Presente {
     echelle: (f32, f32),
 }
 
-/// Racine de l'horizon, rapportée au plus haut gardé. `HORIZON_MAX` dans `relief.wgsl`.
-pub(crate) const HORIZON: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+/// Racine de l'horizon, rapportée au plus haut gardé (`HORIZON_MAX` dans `relief.wgsl`), puis part de ciel.
+pub(crate) const HORIZON: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
 
 /// Index des tuiles d'un corps, une partie par carte.
 pub(crate) fn index_vide(p: &Peripherique) -> wgpu::Buffer {
@@ -253,8 +253,9 @@ impl Fines {
         self.dessous(c).is_none_or(|(_, t)| t.fondu >= 1.0)
     }
 
-    /// Tuiles dont l'horizon est à cuire dans cette image, les nouvelles d'abord. `soleil` : axes du corps.
-    pub fn a_cuire(&mut self, soleil: Vec3, tout: bool) -> Vec<(Cle, u32)> {
+    /// Tuiles dont l'horizon est à cuire dans cette image, les nouvelles d'abord. `soleil` : axes du corps. Rend leur couche, et
+    /// si elles arrivent : leur part de ciel est alors à cuire aussi.
+    pub fn a_cuire(&mut self, soleil: Vec3, tout: bool) -> Vec<(Cle, u32, bool)> {
         if self.horizons.is_none() {
             return Vec::new();
         }
@@ -283,8 +284,8 @@ impl Fines {
         let mut faites = Vec::with_capacity(liste.len());
         for (_, c, a) in liste {
             if let Some(t) = self.presentes.get_mut(&c) {
-                t.cuite = Some(a);
-                faites.push((c, t.couche));
+                let neuve = t.cuite.replace(a).is_none();
+                faites.push((c, t.couche, neuve));
             }
         }
         faites

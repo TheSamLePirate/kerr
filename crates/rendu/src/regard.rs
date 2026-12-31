@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use kerr_contenu::tuiles::{COTE, Cle, GRAND, Hauteurs, MARGE};
+use kerr_contenu::tuiles::{CASES, Cle, Hauteurs, NIVEAU_MAX, Resume};
 use kerr_mesures::math::{acos, racine};
 use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::CorpsVu;
@@ -174,16 +174,15 @@ fn portee(h: f64, rayon: f64) -> f64 {
     acos(1.0 / (1.0 + h / rayon))
 }
 
-/// Cases par côté de tuile où l'on garde les hauteurs extrêmes.
-const CASES: usize = 16;
-
-/// Hauteurs extrêmes du relief présent. Sans elles, tout lieu proche pourrait être à la hauteur de l'Everest, et l'on
-/// demanderait des tuiles et des triangles pour rien.
+/// Ce que le relief présent apprend de chaque lieu : ses hauteurs extrêmes, et ce que chaque niveau y ajoute. Sans les premières,
+/// tout lieu proche pourrait être à la hauteur de l'Everest, et l'on demanderait des tuiles et des triangles pour rien.
 #[derive(Clone, Debug)]
 pub(crate) struct Altitudes {
     /// Ce qu'on suppose sans rien savoir [m].
     pub partout: (f64, f64),
-    tuiles: HashMap<Cle, Vec<(f32, f32)>>,
+    tuiles: HashMap<Cle, Resume>,
+    /// Par tuile, présente ou mère d'une présente : ce qu'on perd à s'arrêter à sa mère [m].
+    pertes: HashMap<Cle, f32>,
 }
 
 impl Altitudes {
@@ -191,25 +190,55 @@ impl Altitudes {
         Self {
             partout,
             tuiles: HashMap::new(),
+            pertes: HashMap::new(),
         }
     }
 
     pub fn noter(&mut self, c: Cle, h: &Hauteurs) {
-        let cote = COTE / CASES;
-        let cases = (0..CASES * CASES)
-            .map(|k| {
-                let (x, y) = (k % CASES * cote + MARGE, k / CASES * cote + MARGE);
-                // Un point de plus de chaque côté : la lecture entre deux points y puise.
-                let (bas, haut) = (y - 1..=y + cote)
-                    .flat_map(|j| &h.valeurs[j * GRAND + x - 1..=j * GRAND + x + cote])
-                    .fold((i16::MAX, i16::MIN), |(a, b), &v| (a.min(v), b.max(v)));
-                (h.base + h.pas * f32::from(bas), h.base + h.pas * f32::from(haut))
-            })
-            .collect();
-        self.tuiles.insert(c, cases);
+        self.tuiles.insert(c, h.resume.clone());
+        self.compter(c);
     }
     pub fn oublier(&mut self, c: Cle) {
         self.tuiles.remove(&c);
+        self.compter(c);
+    }
+
+    fn compter(&mut self, c: Cle) {
+        for c in std::iter::successors(Some(c), |c| c.mere()) {
+            let propre = self.tuiles.get(&c).map(|r| r.details[4][0]);
+            let filles = self.perte_des_filles(c);
+            if propre.is_none() && filles == 0.0 {
+                self.pertes.remove(&c);
+            } else {
+                self.pertes.insert(c, propre.unwrap_or(0.0) + filles);
+            }
+        }
+    }
+    fn perte_des_filles(&self, c: Cle) -> f32 {
+        filles(c)
+            .into_iter()
+            .flatten()
+            .filter_map(|f| self.pertes.get(&f))
+            .fold(0.0, |a, &b| a.max(b))
+    }
+
+    /// Ce qu'une parcelle ignore du relief présent [m], quand elle le lit `sous` niveaux plus large qu'elle. Sans aucune tuile
+    /// ici, l'infini : on ne sait pas.
+    pub fn ignore(&self, c: Cle, sous: u8) -> f64 {
+        if !std::iter::successors(Some(c), |c| c.mere()).any(|m| self.tuiles.contains_key(&m)) {
+            return f64::INFINITY;
+        }
+        let ici: f32 = std::iter::successors(Some(c), |c| c.mere())
+            .take(usize::from(sous))
+            .filter_map(|m| {
+                let k = c.niveau - m.niveau;
+                // Le carré de cette tuile que couvre la parcelle.
+                let dans = |fin: u16, large: u16| usize::from(fin) - (usize::from(large) << k);
+                let place = (dans(c.ligne, m.ligne) << k) + dans(c.colonne, m.colonne);
+                self.tuiles.get(&m)?.details[4 - usize::from(k)].get(place)
+            })
+            .sum();
+        f64::from(ici + self.perte_des_filles(c))
     }
 
     /// Hauteurs entre lesquelles ce lieu se trouve, d'après la tuile présente la plus fine qui le contient.
@@ -240,8 +269,8 @@ impl Altitudes {
     }
 
     fn lire(&self, c: Cle) -> Option<(f64, f64)> {
-        let (m, cases) =
-            std::iter::successors(Some(c), |c| c.mere()).find_map(|m| Some((m, self.tuiles.get(&m)?)))?;
+        let (m, cases) = std::iter::successors(Some(c), |c| c.mere())
+            .find_map(|m| Some((m, &self.tuiles.get(&m)?.extremes)))?;
         // Cases de la mère que cette tuile couvre : une au moins.
         let k = u32::from(c.niveau - m.niveau);
         let cote = (CASES >> k).max(1);
@@ -257,9 +286,22 @@ impl Altitudes {
     }
 }
 
+/// Les quatre filles d'une tuile. Aucune sous le dernier niveau.
+fn filles(c: Cle) -> [Option<Cle>; 4] {
+    std::array::from_fn(|k| {
+        (u32::from(c.niveau) < NIVEAU_MAX).then(|| Cle {
+            niveau: c.niveau + 1,
+            face: c.face,
+            ligne: c.ligne * 2 + (k / 2) as u16,
+            colonne: c.colonne * 2 + (k % 2) as u16,
+        })
+    })
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
+    use kerr_contenu::tuiles::{GRAND, MARGE};
     use kerr_mesures::math::{cos, sin};
     use kerr_monde::figure::{Geodesique, WGS84};
     use proptest::prelude::*;
@@ -333,14 +375,7 @@ mod essais {
         let valeurs = (0..GRAND * GRAND)
             .map(|i| ((i % GRAND) as i16 - MARGE as i16).max(0))
             .collect();
-        a.noter(
-            mere,
-            &Hauteurs {
-                valeurs,
-                base: 100.0,
-                pas: 2.0,
-            },
-        );
+        a.noter(mere, &Hauteurs::new(valeurs, 100.0, 2.0));
         let (bas, haut) = a.lire(mere).unwrap();
         assert!(
             (100.0..101.0).contains(&bas) && (1122.0..=1128.0).contains(&haut),
@@ -366,7 +401,40 @@ mod essais {
             (608.0..=612.0).contains(&bas) && (674.0..=678.0).contains(&haut),
             "{bas} {haut}"
         );
+        // Une rampe n'apprend rien à ses mères, sauf au pied, où elle commence.
+        assert!(a.ignore(droite, 4) == 0.0 && a.ignore(mere, 4) > 0.0);
         a.oublier(mere);
         assert_eq!(a.bornes(petite), (-400.0, 8900.0));
+    }
+
+    /// Ce qu'une parcelle ignore : le détail des tuiles qu'elle lit trop large, et de toutes celles plus fines qu'elle.
+    #[test]
+    fn ce_qu_une_parcelle_ignore() {
+        let mut a = Altitudes::new((0.0, 1.0));
+        let cle = |niveau, ligne, colonne| Cle {
+            niveau,
+            face: 0,
+            ligne,
+            colonne,
+        };
+        assert_eq!(a.ignore(cle(9, 100, 100), 4), f64::INFINITY);
+        let dent = |hauteur: i16| {
+            let mut v = vec![0; GRAND * GRAND];
+            v[(MARGE + 5) * GRAND + MARGE + 5] = hauteur;
+            Hauteurs::new(v, 0.0, 1.0)
+        };
+        let perdu = |h: f64| h * 55.0 / 64.0;
+        a.noter(cle(9, 100, 100), &dent(640));
+        a.noter(cle(12, 800, 800), &dent(64));
+        // Quatre niveaux au-dessus, la tuile 9 est lue entière.
+        assert_eq!(a.ignore(cle(13, 1600, 1600), 4), perdu(64.0));
+        assert_eq!(a.ignore(cle(13, 1600, 1601), 4), 0.0);
+        assert_eq!(a.ignore(cle(12, 800, 800), 4), perdu(704.0));
+        assert_eq!(a.ignore(cle(9, 100, 100), 4), perdu(704.0));
+        assert_eq!(a.ignore(cle(5, 6, 6), 4), f64::INFINITY);
+        a.oublier(cle(9, 100, 100));
+        assert_eq!(a.ignore(cle(12, 800, 800), 4), perdu(64.0));
+        a.oublier(cle(12, 800, 800));
+        assert!(a.pertes.is_empty());
     }
 }

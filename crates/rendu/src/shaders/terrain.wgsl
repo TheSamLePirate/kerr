@@ -44,14 +44,17 @@ fn surface(k: u32, uv: vec2f) -> vec3f {
 }
 struct Sommet {
     @builtin(position) place: vec4f,
-    // Depuis la caméra, dans les axes du corps [m]. Lu dans la partie visible du triangle : prolongé au-delà d'un triangle vu par la
-    // tranche, il partait à l'infini et laissait un point noir.
-    @location(0) @interpolate(perspective, centroid) p: vec3f,
+    // Depuis la caméra, dans les axes du corps [m], au centre du point d'image : c'est par là que passe le rayon qui s'en sert.
+    @location(0) p: vec3f,
+    // Le même, dans la partie du point que couvre le triangle.
+    @location(1) @interpolate(perspective, centroid) couvert: vec3f,
 };
 @vertex
 fn poser(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Sommet {
     let cotes = u32(MAILLES) + 1u;
-    let g = vec2f(f32(i % cotes), f32(i / cotes));
+    // Après la grille, sa jupe : les mêmes points, plus bas.
+    let rang = i % (cotes * cotes);
+    let g = vec2f(f32(rang % cotes), f32(rang / cotes));
     let face = u32(parcelles[k].points[0].w);
     let coin = vec2f(parcelles[k].points[1].w, parcelles[k].points[2].w);
     let cote = parcelles[k].points[3].w;
@@ -69,12 +72,18 @@ fn poser(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Somm
     let q = &parcelles[k];
     let lieu = Lieu(face, vec2i(vec2f((*q).points[6].w, (*q).points[7].w)), vec2f((*q).points[8].w, (*q).points[9].w) + uv * (*q).points[10].w);
     let h = hauteur_au(lieu, n, maille_ici * (1.0 + fondu)) / corps.a.x;
-    let p = surface(k, uv) + n * h;
-    return Sommet(vec4f(dot(p, vue.droite.xyz) * vue.droite.w, dot(p, vue.haut.xyz) * vue.haut.w, vue.avant.w, dot(p, vue.avant.xyz)), p);
+    // Une maille de haut ferme toute fente : deux voisines diffèrent de moins d'un point d'image.
+    let jupe = select(0.0, maille_ici * corps.rayons.x, i >= cotes * cotes);
+    let p = surface(k, uv) + n * (h - jupe);
+    return Sommet(vec4f(dot(p, vue.droite.xyz) * vue.droite.w, dot(p, vue.haut.xyz) * vue.haut.w, vue.avant.w, dot(p, vue.avant.xyz)), p, p);
 }
 
 // Distance de la caméra au sol, en espace unité. Zéro : pas de sol.
 @fragment
 fn distance_au_sol(s: Sommet) -> @location(0) vec4f {
-    return vec4f(length(s.p / corps.rayons.xyz), 0.0, 0.0, 0.0);
+    let au_centre = length(s.p / corps.rayons.xyz);
+    let couvert = length(s.couvert / corps.rayons.xyz);
+    // Prolongé jusqu'au centre, un triangle vu par la tranche part à l'infini et laisse un point noir. Partout ailleurs, le centre
+    // est le bon : vu en biais de très loin, un demi-point d'écart enfonce le sol de plusieurs kilomètres.
+    return vec4f(select(couvert, au_centre, abs(au_centre - couvert) < 0.03 * couvert && dot(s.p, s.couvert) > 0.0), 0.0, 0.0, 0.0);
 }

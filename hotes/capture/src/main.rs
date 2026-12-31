@@ -105,6 +105,7 @@ fn executer(args: &[String]) -> Resultat<()> {
             }
             "adaptateur" if v == "logiciel" => adaptateur = Adaptateur::Logiciel,
             "pas-nuages" => effets.pas_nuages = v.parse()?,
+            "air-par-point" => effets.air_par_point = v.parse()?,
             "contraste" => effets.contraste = v.parse()?,
             "couleur" => effets.couleur = v.parse()?,
             "maille-nuages" => effets.maille_nuages = v.parse()?,

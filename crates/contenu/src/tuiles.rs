@@ -258,6 +258,18 @@ pub enum Tuile {
     Hauteurs(Hauteurs),
 }
 
+/// Cases par côté de tuile dans un `Resume`.
+pub const CASES: usize = 16;
+
+/// Ce qu'une tuile de hauteurs apprend sans être relue : elle se résume une fois, sur le fil qui la décode.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resume {
+    /// Plus bas et plus haut de chaque case [m].
+    pub extremes: Vec<(f32, f32)>,
+    /// Plus grand écart entre la tuile et sa mère, deux fois plus large [m] : par case, puis par carrés de 2, 4, 8 et 16 cases.
+    pub details: [Vec<f32>; 5],
+}
+
 /// `GRAND` par `GRAND` hauteurs : `base + pas × valeur`, en mètres. Le pas suit la finesse de la tuile, du mètre au
 /// centimètre.
 #[derive(Clone, Debug, PartialEq)]
@@ -265,6 +277,87 @@ pub struct Hauteurs {
     pub valeurs: Vec<i16>,
     pub base: f32,
     pub pas: f32,
+    pub resume: Resume,
+}
+
+impl Hauteurs {
+    /// `valeurs` : `GRAND` par `GRAND`.
+    pub fn new(valeurs: Vec<i16>, base: f32, pas: f32) -> Self {
+        let resume = resumer(&valeurs, base, pas);
+        Self {
+            valeurs,
+            base,
+            pas,
+            resume,
+        }
+    }
+}
+
+fn resumer(valeurs: &[i16], base: f32, pas: f32) -> Resume {
+    let cote = COTE / CASES;
+    let extremes = (0..CASES * CASES)
+        .map(|k| {
+            let (x, y) = (k % CASES * cote + MARGE, k / CASES * cote + MARGE);
+            // Un point de plus de chaque côté : la lecture entre deux points y puise.
+            let (bas, haut) = (y - 1..=y + cote)
+                .flat_map(|j| &valeurs[j * GRAND + x - 1..=j * GRAND + x + cote])
+                .fold((i16::MAX, i16::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+            (base + pas * f32::from(bas), base + pas * f32::from(haut))
+        })
+        .collect();
+    // La mère, refaite d'ici : chaque point y est la somme de quatre.
+    let moitie = GRAND / 2;
+    let mut mere = vec![0i32; moitie * moitie];
+    for (j, ligne) in mere.chunks_exact_mut(moitie).enumerate() {
+        let haut = valeurs[2 * j * GRAND..][..GRAND].as_chunks::<2>().0;
+        let bas = valeurs[(2 * j + 1) * GRAND..][..GRAND].as_chunks::<2>().0;
+        for ((m, a), b) in ligne.iter_mut().zip(haut).zip(bas) {
+            *m = a.iter().chain(b).map(|&v| i32::from(v)).sum();
+        }
+    }
+    let mut par_case = vec![0i32; CASES * CASES];
+    for y in 0..COTE {
+        let v = &valeurs[(y + MARGE) * GRAND + MARGE..][..COTE];
+        // Un point tombe au quart entre deux points de la mère : il prend neuf seizièmes du plus proche, trois et trois, et un.
+        let m = (y + MARGE) / 2;
+        let autre = if (y + MARGE).is_multiple_of(2) {
+            m - 1
+        } else {
+            m + 1
+        };
+        let (pres, loin) = (&mere[m * moitie..][..moitie], &mere[autre * moitie..][..moitie]);
+        for (case, bout) in par_case[y / cote * CASES..][..CASES]
+            .iter_mut()
+            .zip((0..COTE).step_by(cote))
+        {
+            for (x, &ici) in v.iter().enumerate().skip(bout).take(cote) {
+                let n = (x + MARGE) / 2;
+                let o = if (x + MARGE).is_multiple_of(2) {
+                    n - 1
+                } else {
+                    n + 1
+                };
+                let relu = 9 * pres[n] + 3 * (pres[o] + loin[n]) + loin[o];
+                *case = (*case).max((64 * i32::from(ici) - relu).abs());
+            }
+        }
+    }
+    let mut details = [const { Vec::new() }; 5];
+    details[0] = par_case.iter().map(|&e| e as f32 / 64.0 * pas).collect();
+    for k in 1..details.len() {
+        let c = CASES >> k;
+        details[k] = (0..c * c)
+            .map(|i| {
+                let (x, y) = (2 * (i % c), 2 * (i / c));
+                let d = &details[k - 1];
+                d[y * 2 * c + x]
+                    .max(d[y * 2 * c + x + 1])
+                    .max(d[(y + 1) * 2 * c + x])
+                    .max(d[(y + 1) * 2 * c + x + 1])
+            })
+            .collect();
+    }
+    Resume { extremes, details }
 }
 
 pub fn decoder(nom: &str, nature: Nature, octets: &[u8]) -> Result<Tuile, ErreurContenu> {
@@ -323,11 +416,7 @@ fn hauteurs(nom: &str, octets: &[u8]) -> Result<Hauteurs, ErreurContenu> {
             m[i] = m[i].wrapping_add(m[i - GRAND]);
         }
     }
-    Ok(Hauteurs {
-        valeurs: m,
-        base,
-        pas,
-    })
+    Ok(Hauteurs::new(m, base, pas))
 }
 
 #[cfg(test)]
@@ -560,11 +649,7 @@ mod essais {
         let o = z.finish().unwrap();
         assert_eq!(
             decoder("x", Nature::Hauteurs, &o).unwrap(),
-            Tuile::Hauteurs(Hauteurs {
-                valeurs: voulu.clone(),
-                base: 0.0,
-                pas: 1.0
-            })
+            Tuile::Hauteurs(Hauteurs::new(voulu.clone(), 0.0, 1.0))
         );
         // La même avec sa base et son pas.
         let mut fin = vec![3];
@@ -573,17 +658,38 @@ mod essais {
         fin.extend(&o[1..]);
         assert_eq!(
             decoder("x", Nature::Hauteurs, &fin).unwrap(),
-            Tuile::Hauteurs(Hauteurs {
-                valeurs: voulu,
-                base: 1234.5,
-                pas: 0.02
-            })
+            Tuile::Hauteurs(Hauteurs::new(voulu, 1234.5, 0.02))
         );
         for pas in [0.0f32, -1.0, f32::NAN, f32::INFINITY] {
             fin[5..9].copy_from_slice(&pas.to_le_bytes());
             assert!(decoder("x", Nature::Hauteurs, &fin).is_err(), "{pas}");
         }
         assert!(decoder("x", Nature::Hauteurs, &[2]).is_err());
+    }
+
+    /// Une pente régulière n'apprend rien de plus que sa mère. Une dent d'un point s'y voit, dans sa case et ses carrés.
+    #[test]
+    fn detail_d_une_tuile() {
+        let mut v: Vec<i16> = (0..GRAND * GRAND)
+            .map(|i| (4 * (i % GRAND) + 8 * (i / GRAND)) as i16)
+            .collect();
+        let uni = Hauteurs::new(v.clone(), 0.0, 0.5).resume;
+        assert!(
+            uni.details.iter().flatten().all(|&d| d == 0.0),
+            "{:?}",
+            uni.details[4]
+        );
+        v[(MARGE + 40) * GRAND + MARGE + 100] += 64;
+        let dent = Hauteurs::new(v, 0.0, 0.5).resume.details;
+        // Neuf soixante-quatrièmes de la dent passent dans la mère, puis reviennent.
+        assert_eq!(dent[0][CASES + 3], 32.0 * (1.0 - 9.0 / 64.0));
+        assert!(
+            dent[0]
+                .iter()
+                .enumerate()
+                .all(|(i, &d)| i == CASES + 3 || d == 0.0)
+        );
+        assert_eq!([dent[1][1], dent[1][2], dent[4][0]], [27.5, 0.0, 27.5]);
     }
 
     #[test]

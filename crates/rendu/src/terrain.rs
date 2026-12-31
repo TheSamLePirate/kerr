@@ -2,10 +2,13 @@
 //!
 //! Chaque face du cube se découpe en quatre, encore et encore, tant que ses mailles sont trop grandes à l'image. Une
 //! parcelle ne dépend que de la distance : elle glisse vers la forme du niveau plus large avant de lui céder la place, donc
-//! rien ne saute (Strugar, « Continuous Distance-Dependent Level of Detail », 2009). Le relief se lit dans les tuiles, sur
-//! le GPU. Ce fichier ne connaît que l'ellipsoïde.
+//! rien ne saute (Strugar, « Continuous Distance-Dependent Level of Detail », 2009). Elle s'arrête plus tôt là où des mailles
+//! plus fines ne montreraient rien : une plaine, un lac (Ulrich, « Rendering Massive Terrains using Chunked Level of Detail
+//! Control », 2002). Une jupe ferme alors la fente d'une fraction de point entre deux voisines trop différentes. Le relief se
+//! lit dans les tuiles, sur le GPU. Ce fichier ne connaît que l'ellipsoïde et ce que chaque niveau ajoute.
 
 use kerr_contenu::tuiles::{Cle, NIVEAU_MAX};
+use kerr_mesures::math::racine;
 use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::CorpsVu;
 
@@ -21,6 +24,11 @@ const MAILLES: u32 = 32;
 const MAILLE_VUE: f64 = 4.0;
 /// Portée d'un niveau, en côtés de parcelle. Plus court, deux voisines pourraient différer de deux niveaux.
 const RAPPORT_MIN: f64 = 6.0;
+/// Relief qu'une parcelle peut ignorer, à l'image [points]. Une borne : elle additionne les plus grands écarts de chaque niveau.
+/// Vallée de Chamonix, contre tout le détail : un point sur dix mille change, et un quart des triangles en moins.
+const ERREUR: f64 = 1.0;
+/// Azimuts où l'on suit l'horizon que font les parcelles proches.
+const AZIMUTS: usize = 2048;
 /// Niveaux trop larges pour que seize points les décrivent.
 const PREMIER: u8 = 3;
 /// Une parcelle a seize mailles par tuile de relief et par point : ce niveau de plus suffit à montrer chaque point.
@@ -31,6 +39,8 @@ pub(crate) const RELIEF: (f64, f64) = (-450.0, 8_900.0);
 const RELIEF_VISIBLE: f64 = 0.35;
 const PLAN_PROCHE: f64 = 0.5;
 const OCTETS: usize = 16 * 16;
+/// Deux triangles par maille, et la jupe.
+const INDICES: u32 = 6 * MAILLES * (MAILLES + 4);
 /// Prises par point d'image : les crêtes se dessinent sans escalier.
 pub(crate) const PRISES: u32 = 4;
 pub(crate) const DISTANCE: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
@@ -56,6 +66,8 @@ struct Choix<'a> {
     altitudes: &'a Altitudes,
     /// Portée d'un niveau, en côtés de parcelle.
     rapport: f64,
+    /// Relief ignoré admis, à un mètre de la caméra [m].
+    tolere: f64,
     reference: f64,
     dernier: u8,
     sortie: &'a mut Vec<Parcelle>,
@@ -66,6 +78,7 @@ impl Choix<'_> {
         let pas = 2.0 / f64::from(1u32 << niveau);
         let mut points = [Vec3::NUL; 16];
         let mut proche = f64::INFINITY;
+        let c = cote(self.regard.rayons.0, niveau);
         for (k, p) in points.iter_mut().enumerate() {
             let s = (f64::from(colonne) + (k % 4) as f64 / 3.0) * pas - 1.0;
             let t = (f64::from(ligne) + (k / 4) as f64 / 3.0) * pas - 1.0;
@@ -73,18 +86,20 @@ impl Choix<'_> {
             *p = sur_l_ellipsoide(self.regard.rayons, n) - self.regard.camera;
             proche = proche.min((*p + n * self.reference).norme());
         }
-        let c = cote(self.regard.rayons.0, niveau);
-        if niveau >= PREMIER
-            && self
-                .regard
-                .distance(&points, self.bornes(niveau, face, ligne, colonne))
-                .is_none()
-        {
-            return;
+        let mut assez = false;
+        if niveau >= PREMIER {
+            let (cle, sous) = lieu(niveau, face, ligne, colonne);
+            let Some(distance) = self.regard.distance(&points, self.altitudes.bornes(cle)) else {
+                return;
+            };
+            // La corde d'une maille passe sous la sphère.
+            let maille = c / f64::from(MAILLES);
+            let ignore = self.altitudes.ignore(cle, sous) + maille * maille / (4.0 * self.regard.rayons.0);
+            assez = ignore < self.tolere * distance;
         }
         // Aucun lieu de la parcelle n'est à plus d'un quart de côté d'un des seize points.
         let proche = proche - 0.25 * c;
-        if niveau < PREMIER || (niveau < self.dernier && proche < self.rapport * 0.5 * c) {
+        if niveau < PREMIER || (!assez && niveau < self.dernier && proche < self.rapport * 0.5 * c) {
             for k in 0..4 {
                 self.descendre(niveau + 1, face, ligne * 2 + k / 2, colonne * 2 + k % 2);
             }
@@ -105,27 +120,30 @@ impl Choix<'_> {
             portee,
         });
     }
+}
 
-    fn bornes(&self, niveau: u8, face: u8, ligne: u32, colonne: u32) -> (f64, f64) {
-        // Plus fin que les tuiles : celles de la tuile qui la contient.
-        let k = niveau.saturating_sub(NIVEAU_MAX as u8);
-        self.altitudes.bornes(Cle {
-            niveau: niveau - k,
-            face,
-            ligne: (ligne >> k) as u16,
-            colonne: (colonne >> k) as u16,
-        })
-    }
+/// Tuile du lieu d'une parcelle, et de combien de niveaux elle lit les siennes plus large que lui.
+fn lieu(niveau: u8, face: u8, ligne: u32, colonne: u32) -> (Cle, u8) {
+    // Plus fin que les tuiles : la dernière qui la contient.
+    let k = niveau.saturating_sub(NIVEAU_MAX as u8);
+    let cle = Cle {
+        niveau: niveau - k,
+        face,
+        ligne: (ligne >> k) as u16,
+        colonne: (colonne >> k) as u16,
+    };
+    (cle, SOUS_LA_TUILE.saturating_sub(k))
 }
 
 /// Parcelles que cette image montre. Vide si le relief ne s'y verrait pas : la sphère suffit alors.
 ///
-/// `reference` : hauteur du sol sous la caméra [m]. `dernier` : niveau le plus fin des tuiles de relief.
+/// `reference` : hauteur du sol sous la caméra [m]. `dernier` : niveau le plus fin des tuiles de relief. `erreur` : relief ignoré
+/// admis [points].
 pub(crate) fn choisir(
     vu: &CorpsVu,
     p: &Projection,
     altitudes: &Altitudes,
-    dernier: u8,
+    (dernier, erreur): (u8, f64),
     sortie: &mut Vec<Parcelle>,
 ) -> f64 {
     sortie.clear();
@@ -139,6 +157,7 @@ pub(crate) fn choisir(
     let mut c = Choix {
         regard: &regard,
         altitudes,
+        tolere: erreur / p.focale,
         rapport: (p.focale / (f64::from(MAILLES) * MAILLE_VUE)).max(RAPPORT_MIN),
         reference,
         dernier: (dernier + SOUS_LA_TUILE).min(24),
@@ -147,7 +166,85 @@ pub(crate) fn choisir(
     for face in 0..6 {
         c.descendre(0, face, 0, 0);
     }
+    cacher(&regard, altitudes, sortie);
     reference
+}
+
+/// Retire les parcelles qu'un sol plus proche cache à coup sûr : leur plus haut point possible est sous l'horizon que font les
+/// plus bas points possibles des autres.
+fn cacher(regard: &Regard, altitudes: &Altitudes, parcelles: &mut Vec<Parcelle>) {
+    let haut = SousCamera::new(regard.camera, regard.rayons).verticale;
+    let Some(est) = Vec3::new(-haut.y, haut.x, 0.0).unitaire() else {
+        return;
+    };
+    let nord = haut.vectoriel(est);
+    // Un azimut sans trigonométrie, de 0 à 4 : il croît comme l'angle.
+    let azimut = |v: Vec3| {
+        let (x, y) = (v.scalaire(est), v.scalaire(nord));
+        let k = y / (x.abs() + y.abs()).max(1e-9);
+        if x >= 0.0 { 1.0 + k } else { 3.0 - k }
+    };
+    let pente = |v: Vec3| {
+        let h = v.scalaire(haut);
+        h / racine((v.scalaire(v) - h * h).max(1e-6))
+    };
+    let mut ordre: Vec<(f64, usize)> = parcelles
+        .iter()
+        .enumerate()
+        .map(|(i, q)| {
+            (
+                q.points.iter().map(|p| p.scalaire(*p)).fold(f64::MAX, f64::min),
+                i,
+            )
+        })
+        .collect();
+    ordre.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut horizon = vec![f64::MIN; AZIMUTS];
+    let mut cachees = vec![false; parcelles.len()];
+    for (proche2, i) in ordre {
+        let q = &parcelles[i];
+        let c = cote(regard.rayons.0, q.niveau);
+        // Trop près, ses seize points ne disent plus toute son étendue.
+        if proche2 < 4.0 * c * c {
+            continue;
+        }
+        let (bas, sommet) = altitudes.bornes(lieu(q.niveau, q.face, q.ligne, q.colonne).0);
+        let (mut a0, mut a1, mut sur, mut possible) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for p in &q.points {
+            let n = Vec3::new(
+                (p.x + regard.camera.x) / (regard.rayons.0 * regard.rayons.0),
+                (p.y + regard.camera.y) / (regard.rayons.0 * regard.rayons.0),
+                (p.z + regard.camera.z) / (regard.rayons.1 * regard.rayons.1),
+            )
+            .unitaire()
+            .unwrap_or(haut);
+            let pied = *p + n * bas;
+            let a = azimut(pied);
+            (a0, a1) = (a0.min(a), a1.max(a));
+            sur = sur.min(pente(pied));
+            possible = possible.max(pente(*p + n * sommet));
+        }
+        // À cheval sur l'azimut zéro : gardée, et elle ne cache rien.
+        if a1 - a0 > 2.0 {
+            continue;
+        }
+        let place = |a: f64| a * 0.25 * AZIMUTS as f64;
+        // Entre deux des seize points, la pente monte d'un centième au plus.
+        let possible = possible + 0.01 * possible.abs() + 1e-6;
+        let touches = place(a0).floor() as usize..=(place(a1).floor() as usize).min(AZIMUTS - 1);
+        if horizon[touches].iter().all(|h| *h > possible) {
+            cachees[i] = true;
+            continue;
+        }
+        let entiers = place(a0).ceil() as usize..(place(a1).floor() as usize).min(AZIMUTS);
+        if entiers.start < entiers.end {
+            for h in &mut horizon[entiers] {
+                *h = h.max(sur);
+            }
+        }
+    }
+    let mut k = cachees.into_iter();
+    parcelles.retain(|_| !k.next().unwrap_or(false));
 }
 
 /// Programme et mémoire du maillage, communs à toutes les scènes.
@@ -161,6 +258,8 @@ pub(crate) struct Terrain {
     parcelles: Vec<Parcelle>,
     /// Horizons vers le Soleil, une tuile à la fois.
     cuire: wgpu::RenderPipeline,
+    /// Le même, avec la part de ciel : une fois par tuile.
+    cuire_tout: wgpu::RenderPipeline,
     cuissons: wgpu::Buffer,
     g_cuissons: wgpu::BindGroup,
 }
@@ -168,6 +267,8 @@ pub(crate) struct Terrain {
 /// Une tuile dont l'horizon est à refaire : sa place, et ses niveaux de réduction où écrire.
 pub(crate) struct Cuisson {
     pub cle: Cle,
+    /// Sa part de ciel aussi.
+    pub tout: bool,
     pub vues: Vec<wgpu::TextureView>,
 }
 /// Horizons cuits en un envoi, au plus.
@@ -245,19 +346,23 @@ impl Terrain {
         });
         let m_horizon = module(p, "horizon", &[&commun, include_str!("shaders/horizon.wgsl")]);
         let d_cuissons = disposition(p, "cuissons", wgpu::ShaderStages::FRAGMENT, &[Lien::Stockage]);
-        let cuire = programme(
-            p,
-            &Dessin {
-                module: &m_horizon,
-                sommets: "couvrir_tuile",
-                points: "cuire_horizon",
-                dispositions: &[&d_cuissons, d_corps],
-                format: crate::tuiles::HORIZON,
-                melange: None,
-                bande: false,
-                cibles: 1,
-            },
-        );
+        let cuire = |points, masque| {
+            programme(
+                p,
+                &Dessin {
+                    module: &m_horizon,
+                    sommets: "couvrir_tuile",
+                    points,
+                    dispositions: &[&d_cuissons, d_corps],
+                    format: crate::tuiles::HORIZON,
+                    melange: None,
+                    bande: false,
+                    cibles: 1,
+                    masque,
+                    constantes: &[],
+                },
+            )
+        };
         let cuissons = p.tampon(&[0; 32 * CUISSONS_MAX], wgpu::BufferUsages::STORAGE);
         let c = MAILLES + 1;
         let indices: Vec<u8> = (0..MAILLES * MAILLES)
@@ -265,6 +370,18 @@ impl Terrain {
                 let a = i / MAILLES * c + i % MAILLES;
                 [a, a + 1, a + c, a + 1, a + c + 1, a + c]
             })
+            // La jupe : chaque point du bord, et le même plus bas, rangé après les autres.
+            .chain((0..4 * MAILLES).flat_map(|i| {
+                let (bord, k) = (i / MAILLES, i % MAILLES);
+                let point = |k: u32| match bord {
+                    0 => k,
+                    1 => MAILLES * c + k,
+                    2 => k * c,
+                    _ => k * c + MAILLES,
+                };
+                let (a, b) = (point(k), point(k + 1));
+                [a, b, a + c * c, b, b + c * c, a + c * c]
+            }))
             .flat_map(|i| (i as u16).to_le_bytes())
             .collect();
         let vue = p.tampon(&[0; 64], wgpu::BufferUsages::UNIFORM);
@@ -279,7 +396,8 @@ impl Terrain {
             parcelles: Vec::new(),
             g_cuissons: groupe(p, &d_cuissons, &[cuissons.as_entire_binding()]),
             cuissons,
-            cuire,
+            cuire: cuire("cuire_horizon", wgpu::ColorWrites::RED),
+            cuire_tout: cuire("cuire_tout", wgpu::ColorWrites::ALL),
         }
     }
 
@@ -315,13 +433,17 @@ impl Terrain {
                             depth_slice: None,
                             resolve_target: None,
                             ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                load: if t.tout {
+                                    wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                                } else {
+                                    wgpu::LoadOp::Load
+                                },
                                 store: wgpu::StoreOp::Store,
                             },
                         })],
                         ..Default::default()
                     });
-                    r.set_pipeline(&self.cuire);
+                    r.set_pipeline(if t.tout { &self.cuire_tout } else { &self.cuire });
                     r.set_bind_group(0, &self.g_cuissons, &[]);
                     r.set_bind_group(1, corps, &[]);
                     r.draw(0..3, k..k + 1);
@@ -340,7 +462,7 @@ impl Terrain {
         altitudes: &Altitudes,
         dernier: u8,
     ) -> usize {
-        let reference = choisir(vu, proj, altitudes, dernier, &mut self.parcelles);
+        let reference = choisir(vu, proj, altitudes, (dernier, ERREUR), &mut self.parcelles);
         let n = self.parcelles.len();
         if n == 0 {
             return 0;
@@ -391,7 +513,7 @@ impl Terrain {
         r.set_bind_group(0, &self.groupe, &[]);
         r.set_bind_group(1, corps, &[]);
         r.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        r.draw_indexed(0..6 * MAILLES * MAILLES, 0, 0..self.parcelles.len() as u32);
+        r.draw_indexed(0..INDICES, 0, 0..self.parcelles.len() as u32);
     }
 }
 
@@ -425,15 +547,12 @@ mod essais {
         };
         (vu, p)
     }
-    /// Sur un sol connu et plat : sans hauteurs, tout ce qui est proche pourrait être un sommet.
+    /// Sur un sol connu : sans hauteurs, tout ce qui est proche pourrait être un sommet.
     fn parcelles(vu: &CorpsVu, p: &Projection, dernier: u8) -> Vec<Parcelle> {
         use kerr_contenu::tuiles::{GRAND, Hauteurs};
         let mut a = Altitudes::new(RELIEF);
-        let plat = Hauteurs {
-            valeurs: vec![0; GRAND * GRAND],
-            base: 0.0,
-            pas: 1.0,
-        };
+        let mut plat = Hauteurs::new(vec![0; GRAND * GRAND], 0.0, 1.0);
+        plat.resume.details = plat.resume.details.map(|d| vec![f32::MAX / 8.0; d.len()]);
         for face in 0..6 {
             let c = Cle {
                 niveau: 0,
@@ -444,7 +563,8 @@ mod essais {
             a.noter(c, &plat);
         }
         let mut v = Vec::new();
-        choisir(vu, p, &a, dernier, &mut v);
+        // Sans tolérance : aucune ne s'arrête avant sa distance.
+        choisir(vu, p, &a, (dernier, 0.0), &mut v);
         v
     }
     /// Poids de Lagrange, comme `poids` dans `terrain.wgsl`, en simple précision.
@@ -482,7 +602,9 @@ mod essais {
             let h = kerr_mesures::math::exp(h * std::f64::consts::LN_10);
             let (vu, p) = vue(lon, lat, h, penche, 1304.0);
             let liste = parcelles(&vu, &p, 15);
-            prop_assert!(!liste.is_empty() && liste.len() < 3000, "{} parcelles", liste.len());
+            // Au-delà du bord de la Terre, il n'y a rien à montrer.
+            let devant = kerr_mesures::math::sin(penche) < WGS84.1 / (WGS84.0 + h);
+            prop_assert!((!devant || !liste.is_empty()) && liste.len() < 3000, "{} parcelles", liste.len());
             for q in liste.iter().step_by(liste.len() / 40 + 1) {
                 let pas = 2.0 / f64::from(1u32 << q.niveau);
                 for &(u, v) in &lieux {
@@ -532,5 +654,120 @@ mod essais {
                 }
             }
         }
+    }
+
+    /// Des montagnes tirées au hasard : toute parcelle retirée est bien cachée. De son plus haut point possible à la caméra, le
+    /// rayon passe sous le plus bas sol possible.
+    #[test]
+    fn seul_le_cache_est_retire() {
+        use kerr_contenu::tuiles::{COTE, GRAND, Hauteurs, MARGE};
+        use kerr_mesures::math::{cos, sin};
+        let lon: f64 = 0.12;
+        let (lat, mut retirees): (f64, usize) = (0.8, 0);
+        for graine in 0..6u32 {
+            let n0 = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+            let mut a = Altitudes::new(RELIEF);
+            // Des chaînes sur des tuiles de 78 km, partout où l'on regarde.
+            let bosse = |cle: Cle, x: usize, y: usize| {
+                let k = f64::from(cle.colonne) + x as f64 / COTE as f64;
+                let l = f64::from(cle.ligne) + y as f64 / COTE as f64;
+                let phase = f64::from(graine);
+                (1400.0 * (sin(k * 23.0 + phase) + sin(l * 31.0 + 2.0 * phase)) + 1500.0) as i16
+            };
+            for cle in autour(n0, 8, 2) {
+                let v = (0..GRAND * GRAND)
+                    .map(|i| {
+                        bosse(
+                            cle,
+                            (i % GRAND).max(MARGE) - MARGE,
+                            (i / GRAND).max(MARGE) - MARGE,
+                        )
+                    })
+                    .collect();
+                a.noter(cle, &Hauteurs::new(v, 0.0, 1.0));
+            }
+            let h = a.sous(n0) + 300.0;
+            let (vu, p) = vue(lon, lat, h, 1.5, 900.0);
+            let regard = Regard::new(&vu, &p).unwrap();
+            let mut gardees = Vec::new();
+            choisir(&vu, &p, &a, (8, ERREUR), &mut gardees);
+            let mut toutes = Vec::new();
+            let mut c = Choix {
+                regard: &regard,
+                altitudes: &a,
+                rapport: (p.focale / (f64::from(MAILLES) * MAILLE_VUE)).max(RAPPORT_MIN),
+                tolere: ERREUR / p.focale,
+                reference: a.sous(SousCamera::new(regard.camera, regard.rayons).verticale),
+                dernier: 12,
+                sortie: &mut toutes,
+            };
+            for face in 0..6 {
+                c.descendre(0, face, 0, 0);
+            }
+            for q in toutes.iter().filter(|q| !gardees.contains(q)) {
+                retirees += 1;
+                let sommet = a.bornes(lieu(q.niveau, q.face, q.ligne, q.colonne).0).1;
+                for x in &q.points {
+                    let n = (*x + regard.camera).unitaire().unwrap();
+                    let v = *x + n * sommet;
+                    let cache = (1..4000).any(|k| {
+                        let ici = v * (f64::from(k) / 4000.0) + regard.camera;
+                        let e = 1.0
+                            / racine(
+                                (ici.x * ici.x + ici.y * ici.y) / (WGS84.0 * WGS84.0)
+                                    + ici.z * ici.z / (WGS84.1 * WGS84.1),
+                            );
+                        let altitude = ici.norme() * (1.0 - e);
+                        let m = Vec3::new(ici.x, ici.y, ici.z * WGS84.0 * WGS84.0 / (WGS84.1 * WGS84.1))
+                            .unitaire()
+                            .unwrap();
+                        altitude < a.bornes(tuile_de(m, 12)).0
+                    });
+                    assert!(
+                        cache,
+                        "graine {graine} : une parcelle visible retirée, niveau {}",
+                        q.niveau
+                    );
+                }
+            }
+        }
+        assert!(
+            retirees > 50,
+            "{retirees} parcelles retirées : rien n'est éprouvé"
+        );
+    }
+    /// Tuile d'un lieu.
+    fn tuile_de(n: Vec3, niveau: u8) -> Cle {
+        let cote = 1u16 << niveau;
+        let (mut mieux, mut pres) = (None, f64::MIN);
+        // La face dont le milieu est le plus proche, puis sa case par dichotomie sur les deux axes.
+        for face in 0..6 {
+            let k = direction(face, 0.0, 0.0).scalaire(n);
+            if k > pres {
+                (pres, mieux) = (k, Some(face));
+            }
+        }
+        let face = mieux.unwrap();
+        let m = direction(face, 0.0, 0.0);
+        let axe = |a: Vec3| {
+            let u = (a - m * a.scalaire(m)).unitaire().unwrap();
+            n.scalaire(u) / n.scalaire(m)
+        };
+        let (s, t) = (axe(direction(face, 1.0, 0.0)), axe(direction(face, 0.0, 1.0)));
+        let place = |x: f64| (((x * 0.5 + 0.5) * f64::from(cote)) as u16).min(cote - 1);
+        Cle {
+            niveau,
+            face,
+            ligne: place(t),
+            colonne: place(s),
+        }
+    }
+    fn autour(n: Vec3, niveau: u8, rayon: u16) -> Vec<Cle> {
+        let c = tuile_de(n, niveau);
+        (c.ligne - rayon..=c.ligne + rayon)
+            .flat_map(|ligne| {
+                (c.colonne - rayon..=c.colonne + rayon).map(move |colonne| Cle { ligne, colonne, ..c })
+            })
+            .collect()
     }
 }

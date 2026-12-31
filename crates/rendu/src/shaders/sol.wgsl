@@ -8,11 +8,13 @@ struct ReliefIci {
     pente: vec2f,
     // Hauteur du relief dans la direction du Soleil [rad]. Négative : à chercher.
     horizon: f32,
+    // Part de ciel vue. Négative : à déduire de la pente.
+    ciel: f32,
     // Plus petit écart qui ait un sens entre deux hauteurs [rad].
     maille: f32,
 };
 // Pente et horizon lus dans une même tuile, en une seule recherche de place.
-fn lire_tuile_relief(p: PlaceTuile, uv: vec2f, couche: i32, echelle: f32, b: Base, largeur: f32) -> vec3f {
+fn lire_tuile_relief(p: PlaceTuile, uv: vec2f, couche: i32, echelle: f32, b: Base, largeur: f32) -> vec4f {
     let maille = 0.5 * PI / TUILE_GRANDE / echelle;
     let pas = max(largeur, maille);
     let niveau = max(log2(largeur / maille), 0.0);
@@ -21,8 +23,8 @@ fn lire_tuile_relief(p: PlaceTuile, uv: vec2f, couche: i32, echelle: f32, b: Bas
     let k = index_tuiles[2].couches[couche].z * corps.a.x / (2.0 * pas);
     let dx = textureSampleLevel(pile_relief, carte, uv + x, couche, niveau).r - textureSampleLevel(pile_relief, carte, uv - x, couche, niveau).r;
     let dy = textureSampleLevel(pile_relief, carte, uv + y, couche, niveau).r - textureSampleLevel(pile_relief, carte, uv - y, couche, niveau).r;
-    let e = textureSampleLevel(horizons, carte, uv, couche, niveau).r;
-    return vec3f(vec2f(dx, dy) * k, e * e * HORIZON_MAX);
+    let e = textureSampleLevel(horizons, carte, uv, couche, niveau).rg;
+    return vec4f(vec2f(dx, dy) * k, e.x * e.x * HORIZON_MAX, e.y);
 }
 fn relief_ici(l: Lieu, n: vec3f, b: Base, largeur: f32) -> ReliefIci {
     let part = corps.fines[2].z * (1.0 - smoothstep(0.6, 1.0, largeur / maille()));
@@ -34,15 +36,16 @@ fn relief_ici(l: Lieu, n: vec3f, b: Base, largeur: f32) -> ReliefIci {
                 f = mix(lire_tuile_relief(p, p.b, p.couche.y, p.echelle.y, b, largeur), f, p.part);
             }
             if part < 1.0 {
-                f = vec3f(mix(pente_mesuree(n, b, max(largeur, maille())), f.xy, part), f.z);
+                f = vec4f(mix(pente_mesuree(n, b, max(largeur, maille())), f.xy, part), f.zw);
             }
-            return ReliefIci(f.xy, f.z, 0.5 * PI / TUILE_GRANDE / p.echelle.x);
+            return ReliefIci(f.xy, f.z, f.w, 0.5 * PI / TUILE_GRANDE / p.echelle.x);
         }
     }
-    return ReliefIci(pente_mesuree(n, b, max(largeur, maille())), -1.0, maille());
+    return ReliefIci(pente_mesuree(n, b, max(largeur, maille())), -1.0, -1.0, maille());
 }
 
-// `s` : abscisse du sol, `t` : sa distance à la caméra. `ombre_lue` : ombre des nuages déjà calculée pour la première source. Négative : à calculer ici.
+// `s` : abscisse du sol, `t` : sa distance à la caméra. `ombre_lue` : ombre des nuages
+// déjà calculée, pour l'astre qui éclaire ce lieu. Négative : à calculer ici.
 fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
     let e = empreinte(r, s, n);
     let q = prises(n, e);
@@ -59,7 +62,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
     }
     let largeur = sqrt(length(e.x) * length(e.y));
     var bosse = n;
-    var ici = ReliefIci(vec2f(0.0), -1.0, 1.0);
+    var ici = ReliefIci(vec2f(0.0), -1.0, -1.0, 1.0);
     if effet(RELIEF) {
         let b = base_locale(n);
         ici = relief_ici(lieu, n, b, largeur);
@@ -83,7 +86,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
             continue;
         }
         var ombre = ombre_lue;
-        if ombre < 0.0 || j > 0 {
+        if TRAJETS && (ombre < 0.0 || (j > 0 && hauteur_soleil > -0.12)) {
             ombre = ombre_nuages(p, u, mu, largeur);
         }
         let cache = select(1.0, eclipse(p), j == 0);
@@ -99,9 +102,10 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
                 frappe *= ombre_relief(n * (1.0 + h + 0.3 * largeur), u, l.direction.w, largeur, ici.maille, vec2f(0.0, EVEREST * corps.a.x));
             }
         }
-        // Un versant voit moins de ciel, et un peu du sol d'en face.
-        let ouvert = 0.5 + 0.5 * dot(bosse, n);
-        total += couleur / PI * (direct * frappe + diffus * ouvert);
+        // Un versant ou un fond de vallée voit moins de ciel. Le sol d'en face, de même couleur, lui renvoie le reste.
+        let ouvert = select(0.5 + 0.5 * dot(bosse, n), ici.ciel, ici.ciel >= 0.0);
+        let renvoi = couleur * ((1.0 - ouvert) * (direct * max(mu, 0.0) + diffus));
+        total += couleur / PI * (direct * frappe + diffus * ouvert + renvoi);
         if mer > 0.0 && effet(REFLETS) {
             // Reflet sur les pentes de vagues de Cox et Munk, Fresnel de l'eau.
             let m = normalize(vue + u);

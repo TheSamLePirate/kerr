@@ -30,6 +30,23 @@ struct Exposition {
 // Distance de la caméra au sol en triangles, en espace unité. Zéro : pas de sol.
 @group(0) @binding(2) var sol_vu: texture_multisampled_2d<f32>;
 
+// Cadrage du volume d'air. Espace unité. `aerien_lire.wgsl`.
+struct Aerien {
+    // Verticale sous la caméra. w : hauteur de l'horizon [rad], négative.
+    haut: vec4f,
+    // Vers l'avant, à plat. w : demi-ouverture en azimut.
+    devant: vec4f,
+    // Vers le côté, à plat. w : un si le volume sert. Sinon chaque point fait son trajet, avec -w fois plus de pas.
+    cote: vec4f,
+    // Étendue sous l'horizon, au-dessus, distance à l'horizon, distance au centre.
+    bornes: vec4f,
+};
+// Lumière que l'air ajoute, brume de la première source sans sa phase, part qui passe.
+@group(0) @binding(3) var volume_air: texture_3d<f32>;
+@group(0) @binding(4) var volume_brume: texture_3d<f32>;
+@group(0) @binding(5) var volume_passe: texture_3d<f32>;
+@group(0) @binding(6) var<uniform> aerien: Aerien;
+
 // Effets que le joueur allume ou éteint. Mêmes rangs que `Effets::bits`.
 const NUAGES = 1u;
 const OMBRES_NUAGES = 2u;

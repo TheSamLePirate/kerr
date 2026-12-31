@@ -813,6 +813,107 @@ fn chaque_effet_s_eteint() {
     assert!(fautes.is_empty(), "{fautes:?}");
 }
 
+/// L'air lu dans son volume est celui que chaque point calculerait seul, avec bien plus de pas : du ras du sol à l'orbite,
+/// de jour, au crépuscule et sous la Lune.
+#[test]
+fn l_air_du_volume_est_le_meme() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    b.moteur.effets.nuages = false;
+    let jour = date(2026, 6, 21, 8, 0);
+    let soir = date(2026, 6, 21, 15, 50);
+    let nuit = date(2026, 6, 29, 21, 0);
+    let mut fautes = Vec::new();
+    for (altitude, haut, champ) in [
+        (300.0, 90.0, 70.0),
+        (1_700.0, 80.0, 60.0),
+        (1_700.0, 150.0, 90.0),
+        (10_000.0, 86.0, 60.0),
+        (10_000.0, 87.0, 6.0),
+        (60_000.0, 80.0, 60.0),
+        (99_000.0, 80.0, 30.0),
+        (101_000.0, 80.0, 30.0),
+        (220_000.0, 70.0, 60.0),
+        (400_000.0, 71.0, 8.0),
+    ] {
+        for (nom, t) in [("jour", jour), ("soir", soir), ("nuit", nuit)] {
+            let mut p = point("terre", "terre", (-20.0, -5.0), 6_378_000.0 + altitude, champ);
+            p.solidaire = true;
+            p.ecart.1 = Radians::depuis_degres(haut);
+            let c = b.cliche(&p, t);
+            let volume = b.rendre(&c).1;
+            b.moteur.effets.air_par_point = 16;
+            let juste = b.rendre(&c).1;
+            // Le trajet d'origine, vingt pas au plus : ce que le volume remplace.
+            b.moteur.effets.air_par_point = 1;
+            let avant = comparer(&b.rendre(&c).1, &juste);
+            b.moteur.effets.air_par_point = 0;
+            let (ecart, loin) = comparer(&volume, &juste);
+            println!(
+                "{altitude:>9} m {haut:>4}° champ {champ:>3} {nom} : {ecart:.3} niveau, {:.3} % au-delà de 8. Point par point : {:.3}, {:.3} %",
+                100.0 * loin,
+                avant.0,
+                100.0 * avant.1
+            );
+            if ecart > 0.6 || loin > 0.001 {
+                fautes.push((altitude, haut, nom, ecart, loin));
+            }
+            if let Ok(d) = std::env::var("KERR_AIR") {
+                for (sorte, o) in [("volume", &volume), ("juste", &juste)] {
+                    ecrire_png(
+                        &std::path::Path::new(&d).join(format!("air-{altitude}-{champ}-{nom}-{sorte}.png")),
+                        o,
+                    );
+                }
+            }
+        }
+    }
+    b.moteur.effets = depart;
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// Chaque allure du programme de la Terre a perdu ce qui ne sert pas à sa vue, et rien d'autre : l'image est celle du programme
+/// entier. Des montagnes devant l'horizon, une crête sous un nuage, la Lune seule, et de l'orbite.
+#[test]
+fn les_programmes_allegent_sans_rien_changer() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let (matin, nuit) = (date(2026, 6, 21, 7, 30), date(2026, 6, 29, 23, 0));
+    let mut fautes = Vec::new();
+    for (nom, (lon, lat), distance, haut, t) in [
+        ("montagnes", (6.868, 45.9), 6_369_700.0, 84.0, matin),
+        ("montagnes sous la Lune", (6.868, 45.9), 6_369_700.0, 84.0, nuit),
+        ("avion", (6.9, 45.4), 6_379_000.0, 80.0, matin),
+        ("orbite", (6.9, 44.5), 6_588_000.0, 60.0, matin),
+        ("orbite, nuit", (6.9, 44.5), 6_588_000.0, 60.0, nuit),
+    ] {
+        let mut p = point("terre", "terre", (lon, lat), distance, 60.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(haut);
+        let c = b.cliche(&p, t);
+        let allege = b.rendre(&c).1;
+        b.moteur.effets.air_par_point = 16;
+        let entier = b.rendre(&c).1;
+        b.moteur.effets = depart;
+        let (ecart, loin) = comparer(&allege, &entier);
+        println!("{nom} : {ecart:.3} niveau, {:.3} % au-delà de 8", 100.0 * loin);
+        if ecart > 0.6 || loin > 0.005 {
+            fautes.push((nom, ecart, loin));
+            if let Ok(d) = std::env::var("KERR_AIR") {
+                ecrire_png(
+                    &std::path::Path::new(&d).join(format!("allure-{nom}-allege.png")),
+                    &allege,
+                );
+                ecrire_png(
+                    &std::path::Path::new(&d).join(format!("allure-{nom}-entier.png")),
+                    &entier,
+                );
+            }
+        }
+    }
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
 /// Moyenne par carrés de dix points : le grain se moyenne, un nuage manqué se voit.
 fn carres(l: &[[f32; 3]]) -> Vec<f64> {
     let (largeur, cote) = (TAILLE.0 as usize, 10);
@@ -1493,7 +1594,14 @@ fn une_tuile_au_metre_est_a_sa_place() {
                     }
                 }
                 let l = b.rendre(&c).0;
-                vues.push((est, l[(TAILLE.1 / 2 * TAILLE.0 + TAILLE.0 / 2) as usize]));
+                // Les quatre points autour du centre : leur moyenne y est.
+                let (x, y) = ((TAILLE.0 / 2) as usize, (TAILLE.1 / 2) as usize);
+                let quatre = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)]
+                    .map(|(x, y)| l[y * TAILLE.0 as usize + x]);
+                vues.push((
+                    est,
+                    [0, 1, 2].map(|k| quatre.iter().map(|p| p[k]).sum::<f32>() / 4.0),
+                ));
             }
             b.gpu = vraie;
             vues
@@ -1503,7 +1611,6 @@ fn une_tuile_au_metre_est_a_sa_place() {
         for (decale, pire) in [(0.0, &mut pire), (3.0, &mut pire_decale)] {
             let mut ici = 0f64;
             for ((est, vu), (_, plat)) in lire(Some(lon + decale / 6_378_137.0)).iter().zip(&uni) {
-                // Un point voisin du centre : au plus six dixièmes de mètre, selon la hauteur du sol.
                 let attendu = motif(
                     Vec3::new(cos(lon + est / 6_378_137.0), sin(lon + est / 6_378_137.0), 0.0),
                     Some(lon),
@@ -1520,7 +1627,8 @@ fn une_tuile_au_metre_est_a_sa_place() {
     }
     b.moteur.effets = effets;
     println!("écart de couleur {pire:.4}, décalé de trois mètres {pire_decale:.4}");
-    // Six centièmes par mètre : un point et demi au plus.
-    assert!(pire < 0.06, "{pire}");
-    assert!(pire_decale > 0.12, "{pire_decale}");
+    // Six centièmes par mètre de décalage. La compression des tuiles en ajoute sept : le vert, égal partout sur cette ligne, y
+    // varie d'autant.
+    assert!(pire < 0.10, "{pire}");
+    assert!(pire_decale > 0.18, "{pire_decale}");
 }

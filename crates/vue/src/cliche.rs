@@ -2,8 +2,9 @@
 //!
 //! Les positions restent en double précision et partent de la caméra. Le moteur les convertit au dernier moment.
 
+use kerr_mesures::math::racine;
 use kerr_mesures::repere::{Matrice3, Vec3};
-use kerr_mesures::temps::{Instant, Tai};
+use kerr_mesures::temps::{Duree, Instant, Tai};
 use kerr_mesures::unite::VITESSE_LUMIERE;
 use kerr_monde::ephemeride::{Corps, aberration};
 use kerr_monde::systeme::Systeme;
@@ -36,7 +37,7 @@ pub struct Cliche {
 pub struct CorpsVu {
     /// De la caméra au centre apparent [m], axes inertiels, temps de trajet et aberration compris.
     pub vers: Vec3,
-    /// Des axes inertiels à ceux du corps, au départ de la lumière.
+    /// Des axes inertiels à ceux du corps, au départ de la lumière du lieu le plus proche.
     pub axes: Matrice3,
     /// Demi-axes équatorial et polaire [m].
     pub rayons: (f64, f64),
@@ -65,7 +66,13 @@ impl Cliche {
         let e = systeme.ephemeride();
         let tdb = t.vers_tt().vers_tdb();
         let apparent = |vers: Vec3| match vers.unitaire() {
-            Some(u) => aberration(u, camera.vitesse) * vers.norme(),
+            // Dans le repère de la caméra, la distance change avec la direction (facteur Doppler). Sans elle, la Terre, qui avance de
+            // 640 m pendant que sa lumière arrive, serait plus basse ou plus haute sous une caméra qui avance avec elle.
+            Some(u) => {
+                let b = camera.vitesse.v * (1.0 / VITESSE_LUMIERE);
+                let doppler = (1.0 + u.scalaire(b)) / racine(1.0 - b.scalaire(b));
+                aberration(u, camera.vitesse) * (vers.norme() * doppler)
+            }
             None => vers,
         };
         let mut corps = Vec::with_capacity(systeme.astres().len());
@@ -80,10 +87,14 @@ impl Cliche {
                     e.vue(b.corps, ici, v.depart)?.vers.v
                 });
             }
+            let rayon = a.figure.demi_grand_axe().0;
+            // On voit la surface, pas le centre. Sur Terre, ces 21 ms de trajet en trop décaleraient le sol de dix mètres.
+            let avance = Duree::depuis_secondes(rayon.min(v.vers.v.norme()) / VITESSE_LUMIERE);
+            let depart = v.depart - tdb + avance.unwrap_or(Duree::ZERO);
             corps.push(CorpsVu {
                 vers: apparent(v.vers.v),
-                axes: a.rotation.matrice(t + (v.depart - tdb)),
-                rayons: (a.figure.demi_grand_axe().0, a.figure.demi_petit_axe().0),
+                axes: a.rotation.matrice(t + depart),
+                rayons: (rayon, a.figure.demi_petit_axe().0),
                 voisins,
             });
         }
@@ -100,7 +111,7 @@ impl Cliche {
             let cosinus = -vers.scalaire(soleil) / (d * soleil.norme());
             planetes.push(PlaneteVue {
                 corps: p,
-                direction: apparent(vers) * (1.0 / d),
+                direction: apparent(vers).unitaire().unwrap_or(Vec3::NUL),
                 distance: d,
                 distance_soleil: soleil.norme(),
                 phase: kerr_mesures::math::acos(cosinus.clamp(-1.0, 1.0)),
