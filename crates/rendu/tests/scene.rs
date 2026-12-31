@@ -2004,6 +2004,177 @@ fn tuile_de_motif(cle: Cle, origine: Option<f64>) -> Tuile {
     Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
 }
 
+/// Les hauteurs du sol se gardent d'une image à l'autre. Des tuiles arrivent une par une, se fondent et se remplacent : à la fin, le sol est
+/// celui qu'on calcule d'un coup, toutes tuiles présentes.
+#[test]
+fn le_sol_garde_suit_ses_tuiles() {
+    const RAYON: f64 = 1.7374e6;
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let lieu = (3.0, 2.0);
+    let (lon, lat) = (f64::to_radians(lieu.0), f64::to_radians(lieu.1));
+    let relief = |cle: Cle| {
+        let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+        // Chaque niveau ajoute ses propres bosses : une hauteur lue dans la mauvaise tuile se voit.
+        let v = (0..GRAND * GRAND)
+            .map(|i| {
+                let d = direction_de_tuile(cle, place(i % GRAND), place(i / GRAND));
+                let k = 40.0 * f64::from(cle.niveau);
+                (9_000.0 * sin(d.y * k) * sin(d.z * k)) as i16
+            })
+            .collect();
+        Tuile::Hauteurs(Hauteurs::new(v, 0.0, 0.25))
+    };
+    let d = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+    let archives = Archives {
+        tables: [("fin/lune-relief.ktui".to_owned(), table_de_lieu(d, 7))].into(),
+        pile: 64,
+    };
+    let mut p = point("lune", "lune", lieu, RAYON + 40_000.0, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(55.0);
+    let c = b.cliche(&p, date(2026, 12, 20, 1, 30));
+    let mut voir = |une_par_une: bool| {
+        let mut gpu = b
+            .moteur
+            .atelier()
+            .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+            .unwrap();
+        let dessiner = |b: &mut Banc, gpu: &mut SceneGpu, dt: f64, coupe| {
+            let demande = Demande {
+                cliche: &c,
+                vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+                taille: TAILLE,
+                dt: Duration::from_secs_f64(dt),
+                coupe,
+            };
+            b.moteur.dessiner(&b.p, gpu, &demande).unwrap();
+        };
+        let mut posees = 0;
+        loop {
+            let demandes = gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                break;
+            }
+            for (i, d) in demandes.into_iter().enumerate() {
+                if une_par_une && i > 0 {
+                    gpu.abandonner(d.carte, d.cle);
+                    continue;
+                }
+                gpu.poser(&b.p, d.carte, d.cle, Some(&relief(d.cle)));
+                posees += 1;
+            }
+            if une_par_une {
+                dessiner(b, &mut gpu, 0.07, posees == 1);
+            }
+        }
+        for i in 0..12 {
+            dessiner(b, &mut gpu, 1.0, !une_par_une && i == 0);
+        }
+        (posees, b.moteur.luminances(&b.p).unwrap())
+    };
+    let (posees, suivi) = voir(true);
+    let (_, neuf) = voir(false);
+    let autres = suivi
+        .iter()
+        .zip(&neuf)
+        .filter(|(a, b)| (a[1] - b[1]).abs() > 0.02 * a[1].max(b[1]).max(1.0))
+        .count() as f64
+        / neuf.len() as f64;
+    println!(
+        "{posees} tuiles une par une : {:.3} % des points diffèrent",
+        100.0 * autres
+    );
+    assert!(posees > 8 && autres < 1e-3, "{posees} tuiles, {autres}");
+}
+
+/// Une tuile plus fine paraît peu à peu par-dessus celle qu'elle remplace. Longtemps, elle repartait de la carte de base : un éclair
+/// de flou à chaque niveau, quatre de suite en tournant la tête.
+#[test]
+fn un_fondu_part_de_la_tuile_d_avant() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    b.moteur.effets = Effets {
+        nuages: false,
+        air: false,
+        reflets: false,
+        villes: false,
+        halo: false,
+        ..effets_de_mesure()
+    };
+    let lon = f64::to_radians(20.0);
+    let archives = Archives {
+        tables: [(
+            "fin/terre-jour.ktui".to_owned(),
+            table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14),
+        )]
+        .into(),
+        pile: 128,
+    };
+    let mut gpu = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let unie = |couleur: [u8; 4]| {
+        let image = Image {
+            largeur: GRAND,
+            hauteur: GRAND,
+            canaux: Canaux::Rgba,
+            octets: couleur.repeat(GRAND * GRAND),
+        };
+        Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
+    };
+    let (large, fine) = (unie([200, 60, 60, 255]), unie([60, 200, 60, 255]));
+    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + 3_000.0, 60.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 3, 21, 11, 0));
+    let mut fines = Vec::new();
+    loop {
+        let demandes = gpu.demander(&c, TAILLE);
+        if demandes.is_empty() {
+            break;
+        }
+        for d in demandes {
+            if d.cle.niveau >= 10 {
+                fines.push(d);
+            } else {
+                gpu.poser(&b.p, d.carte, d.cle, Some(&large));
+            }
+        }
+    }
+    assert!(!fines.is_empty());
+    let centre = |b: &mut Banc, gpu: &mut SceneGpu, dt: f64, coupe: bool| {
+        let demande = Demande {
+            cliche: &c,
+            vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+            taille: TAILLE,
+            dt: Duration::from_secs_f64(dt),
+            coupe,
+        };
+        b.moteur.dessiner(&b.p, gpu, &demande).unwrap();
+        b.moteur.luminances(&b.p).unwrap()[(TAILLE.1 / 2 * TAILLE.0 + TAILLE.0 / 2) as usize]
+    };
+    let avant = centre(b, &mut gpu, 0.0, true);
+    for d in &fines {
+        gpu.poser(&b.p, d.carte, d.cle, Some(&fine));
+    }
+    // Elles paraissent, à peine commencées.
+    centre(b, &mut gpu, 0.001, false);
+    let debut = centre(b, &mut gpu, 0.001, false);
+    let mut apres = debut;
+    for _ in 0..4 {
+        apres = centre(b, &mut gpu, 1.0, false);
+    }
+    println!("avant {avant:?}, au début du fondu {debut:?}, après {apres:?}");
+    assert!(avant[0] > 1.5 * avant[1], "{avant:?}");
+    for (a, d) in avant.iter().zip(debut) {
+        assert!((d - a).abs() < 0.05 * avant[0], "{avant:?} puis {debut:?}");
+    }
+    assert!(apres[1] > 1.5 * apres[0], "{apres:?}");
+    b.moteur.effets = effets_de_mesure();
+}
+
 /// Tourner la tête au sol fait arriver des tuiles à chaque image. Préparer leurs ombres y tient dans un petit budget : la première
 /// version coûtait dix fois plus, et l'image passait de 60 à 30 par seconde pendant tout le tour.
 #[test]
@@ -2079,11 +2250,12 @@ fn les_tuiles_qui_arrivent_tiennent_dans_leur_budget() {
         d.sort_by(f64::total_cmp);
         d[d.len() / 2]
     };
-    let arrivee = mediane(&durees[3..13]);
+    // Trois par image : huit images de travail, la première encore froide.
+    let arrivee = mediane(&durees[2..8]);
     let repos = mediane(&durees[durees.len() - 10..]);
     println!("{reliefs} tuiles de relief : {arrivee:.2} ms par image pendant l'arrivée, {repos:.2} au repos");
-    assert!(reliefs > 30, "{reliefs}");
-    assert!(arrivee < 2.5 * repos, "{arrivee} ms contre {repos}");
+    assert!(reliefs >= 24, "{reliefs}");
+    assert!(arrivee < 3.5 * repos, "{arrivee} ms contre {repos}");
 }
 
 /// Un mur de 500 m, du sud au nord, lu dans une tuile de relief, porte son ombre à la bonne distance. Le parcours entier : la

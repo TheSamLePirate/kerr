@@ -39,8 +39,9 @@ use crate::reglages::{self, Reglages};
 const FICHIER: &str = "partie.kerr";
 /// Cadence la plus haute, décidée par Sam.
 const IMAGES_MAX: f64 = 120.0;
-/// Tuiles copiées sur le GPU par image, au plus : quatre pèsent moins de 1,5 Mio.
-const TUILES_PAR_IMAGE: usize = 4;
+/// Tuiles copiées sur le GPU par image, au plus : une milliseconde de processeur sur Mac mini M1. À quatre, la couleur du sol
+/// restait trois fois trop floue pendant un tour sur soi-même.
+const TUILES_PAR_IMAGE: usize = 8;
 /// Au-delà, le programme a été suspendu : la partie ne saute pas d'autant.
 const TROU: Duree = Duree::secondes(1);
 /// Essais pour retrouver la carte graphique après une perte, et pause entre deux.

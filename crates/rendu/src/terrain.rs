@@ -7,7 +7,7 @@
 //! Control », 2002). Une jupe ferme alors la fente d'une fraction de point entre deux voisines trop différentes. Le relief se
 //! lit dans les tuiles, sur le GPU. Ce fichier ne connaît que l'ellipsoïde et ce que chaque niveau ajoute.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use kerr_contenu::tuiles::{Cle, NIVEAU_MAX};
 use kerr_mesures::math::racine;
@@ -265,6 +265,42 @@ pub(crate) fn choisir(
     }
     cacher(&regard, sortie);
     reference
+}
+
+/// Lieux que l'image montre, d'après ses parcelles.
+pub(crate) struct Visibles {
+    parcelles: HashSet<(u8, u8, u32, u32)>,
+    /// Tout ce qui contient une parcelle, elle comprise.
+    dessus: HashSet<(u8, u8, u32, u32)>,
+}
+impl Visibles {
+    /// Vrai si l'image montre un bout de cette tuile.
+    pub fn contient(&self, c: Cle) -> bool {
+        let cle = |c: Cle| (c.niveau, c.face, c.ligne.into(), c.colonne.into());
+        self.dessus.contains(&cle(c))
+            || std::iter::successors(c.mere(), |c| c.mere()).any(|m| self.parcelles.contains(&cle(m)))
+    }
+}
+
+/// `None` : le relief ne se verrait pas, rien n'en cache un autre.
+pub(crate) fn visibles(vu: &CorpsVu, p: &Projection, altitudes: &Altitudes, dernier: u8) -> Option<Visibles> {
+    let mut parcelles = Vec::new();
+    choisir(vu, p, altitudes, (dernier, ERREUR), None, &mut parcelles);
+    if parcelles.is_empty() {
+        return None;
+    }
+    let mut v = Visibles {
+        parcelles: HashSet::with_capacity(parcelles.len()),
+        dessus: HashSet::with_capacity(2 * parcelles.len()),
+    };
+    for q in &parcelles {
+        let mut c = (q.niveau, q.face, q.ligne, q.colonne);
+        v.parcelles.insert(c);
+        while v.dessus.insert(c) && c.0 > 0 {
+            c = (c.0 - 1, c.1, c.2 / 2, c.3 / 2);
+        }
+    }
+    Some(v)
 }
 
 /// Retire les parcelles qu'un sol plus proche cache à coup sûr : leur plus haut point possible est sous l'horizon que font les
@@ -944,7 +980,7 @@ mod essais {
         use kerr_contenu::tuiles::{COTE, GRAND, Hauteurs, MARGE};
         use kerr_mesures::math::{cos, sin};
         let lon: f64 = 0.12;
-        let (lat, mut retirees): (f64, usize) = (0.8, 0);
+        let (lat, mut retirees, mut ecartees): (f64, usize, usize) = (0.8, 0, 0);
         for essai in 0..48u32 {
             let graine = essai % 6;
             let n0 = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
@@ -995,6 +1031,16 @@ mod essais {
             for face in 0..6 {
                 c.descendre((0, face, 0, 0), a.partout);
             }
+            // Les tuiles suivent : aucune parcelle montrée n'y perd la sienne, ni celles qui la contiennent.
+            let v = visibles(&vu, &p, &a, 8).unwrap();
+            for q in &gardees {
+                let c = lieu(q.niveau, q.face, q.ligne, q.colonne).0;
+                assert!(
+                    std::iter::successors(Some(c), |c| c.mere()).all(|m| v.contient(m)),
+                    "{q:?}"
+                );
+            }
+            ecartees += autour(n0, 8, 2).iter().filter(|c| !v.contient(**c)).count();
             for q in toutes.iter().filter(|q| !gardees.contains(q)) {
                 retirees += 1;
                 let sommet = a.bornes(lieu(q.niveau, q.face, q.ligne, q.colonne).0).1;
@@ -1026,6 +1072,7 @@ mod essais {
             retirees > 50,
             "{retirees} parcelles retirées : rien n'est éprouvé"
         );
+        assert!(ecartees > 20, "{ecartees} tuiles écartées : rien n'est éprouvé");
     }
     /// Tuile d'un lieu.
     fn tuile_de(n: Vec3, niveau: u8) -> Cle {

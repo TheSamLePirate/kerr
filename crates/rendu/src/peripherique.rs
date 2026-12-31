@@ -124,6 +124,8 @@ const REQUISES: wgpu::Features =
 fn socle() -> wgpu::Limits {
     wgpu::Limits {
         max_sampled_textures_per_shader_stage: 40,
+        // Deux fois le minimum de la norme : Metal et Direct3D 12 en tiennent 2 048.
+        max_texture_array_layers: crate::tuiles::PILE_MAX,
         ..wgpu::Limits::default()
     }
 }

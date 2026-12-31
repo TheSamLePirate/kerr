@@ -11,14 +11,17 @@
 //!
 //! Film : film=<images> et fin-longitude, fin-latitude, fin-distance, fin-haut, fin-droite, fin-cap, fin-champ. La sortie est alors une
 //! suite d'images brutes RGBA, à donner à ffmpeg. En attendant l'outil vidéo de J04.
+//! rythme=<images par seconde> : les tuiles arrivent comme dans le jeu, en retard et quelques-unes par image, et le flou qui en
+//! résulte se mesure. Sans lui, chaque image attend toutes les siennes, à soixante par seconde.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
 use kerr_contenu::scene::Scene;
+use kerr_contenu::tuiles::Tuile;
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
@@ -26,6 +29,7 @@ use kerr_mesures::temps::{DateUtc, Duree};
 use kerr_rendu::cartes::{Finesse, Pret, taches};
 use kerr_rendu::moteur::{Archives, Demande, Effets, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, Peripherique};
+use kerr_rendu::tuiles::DemandeTuile;
 use kerr_vue::cliche::Cliche;
 use kerr_vue::point::Point;
 
@@ -88,6 +92,7 @@ fn executer(args: &[String]) -> Resultat<()> {
     let mut sol = None;
     // Film : images calculées en mouvement, de la pose donnée à celle des clés `fin-…`.
     let mut film = 0u32;
+    let mut rythme = None;
     let mut fin = std::collections::BTreeMap::new();
     let mut effets = Effets::default();
     for (k, v) in cles {
@@ -143,6 +148,7 @@ fn executer(args: &[String]) -> Resultat<()> {
             "haut" => p.ecart.1 = degres()?,
             "cap" => p.cap = degres()?,
             "film" => film = v.parse()?,
+            "rythme" => rythme = Some(v.parse::<f64>()?).filter(|r| *r >= 1.0),
             "fin-longitude" | "fin-latitude" | "fin-distance" | "fin-haut" | "fin-droite" | "fin-champ"
             | "fin-cap" => {
                 fin.insert(&k[4..], v.parse::<f64>()?);
@@ -256,6 +262,8 @@ fn executer(args: &[String]) -> Resultat<()> {
         let depart = p.clone();
         let mut flux = std::io::BufWriter::new(std::fs::File::create(sortie)?);
         let mut pire = Vec::new();
+        let mut en_route = VecDeque::new();
+        let (mut retards, mut processeur) = (Vec::new(), Vec::new());
         for i in 0..film {
             let part = f64::from(i) / f64::from((film - 1).max(1));
             // Départ et arrivée en douceur.
@@ -284,10 +292,26 @@ fn executer(args: &[String]) -> Resultat<()> {
             }
             let camera = p.camera(&systeme, t).map_err(|e| format!("{e:?}"))?;
             let cliche = Cliche::prendre(&systeme, &camera, p.correction, t).map_err(|e| format!("{e:?}"))?;
-            garnir(&gpu, &mut s, &cliche, taille, &racine)?;
+            if rythme.is_some() && i > 0 {
+                let arrivees = arriver(&mut en_route, i);
+                let avant = horloge.maintenant();
+                for (d, t) in &arrivees {
+                    s.poser(&gpu, d.carte, d.cle, t.as_ref());
+                }
+                let demandes = s.demander(&cliche, taille);
+                processeur.push(Duree::en_secondes(horloge.maintenant() - avant) * 1e3);
+                en_route.extend(
+                    lire_tuiles(&racine, demandes)?
+                        .into_iter()
+                        .map(|(d, t)| (i, d, t)),
+                );
+                retards.push(s.retards());
+            } else {
+                garnir(&gpu, &mut s, &cliche, taille, &racine)?;
+            }
             let suivante = Demande {
                 cliche: &cliche,
-                dt: Duration::from_micros(16_667),
+                dt: Duration::from_secs_f64(1.0 / rythme.unwrap_or(60.0)),
                 coupe: i == 0,
                 ..demande
             };
@@ -307,6 +331,23 @@ fn executer(args: &[String]) -> Resultat<()> {
                 "film de {film} images, {:.2} ms médiane, {:.2} au pire (image {})",
                 m.0, p.0, p.1
             );
+        }
+        // Après le premier dixième du film, le temps que le retard s'installe.
+        retards.drain(..retards.len() / 10);
+        let milieu = |mut v: Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            (
+                v.get(v.len() / 2).copied().unwrap_or(0.0),
+                v.last().copied().unwrap_or(0.0),
+            )
+        };
+        for carte in 0..retards.first().map_or(0, Vec::len) {
+            let (m, pire) = milieu(retards.iter().map(|r| r[carte]).collect());
+            println!("tuiles {carte} : {m:.2} niveau manquant en médiane, {pire:.2} au pire");
+        }
+        if !processeur.is_empty() {
+            let (m, pire) = milieu(processeur);
+            println!("poser et choisir les tuiles : {m:.2} ms de processeur en médiane, {pire:.2} au pire");
         }
         println!("{sortie} en {:.2} s, {}x{} en rgba", depuis(), taille.0, taille.1);
         return Ok(());
@@ -329,6 +370,41 @@ fn executer(args: &[String]) -> Resultat<()> {
 }
 
 /// Lit les tuiles que cette vue demande, jusqu'à la dernière.
+type Lue = (DemandeTuile, Option<Tuile>);
+
+/// Tuiles posées par une image du jeu, au plus. La même que dans `application.rs`.
+const PAR_IMAGE: usize = 8;
+/// Images entre une demande et son arrivée : lue, décodée, puis prise au début d'une image.
+const DELAI: u32 = 2;
+
+/// Tuiles que le jeu recevrait à l'image `i`.
+fn arriver(en_route: &mut VecDeque<(u32, DemandeTuile, Option<Tuile>)>, i: u32) -> Vec<Lue> {
+    let mut o = Vec::new();
+    while o.len() < PAR_IMAGE && en_route.front().is_some_and(|t| t.0 + DELAI <= i) {
+        o.extend(en_route.pop_front().map(|(_, d, t)| (d, t)));
+    }
+    o
+}
+
+/// Lit des tuiles, toutes à la fois.
+fn lire_tuiles(racine: &std::path::Path, demandes: Vec<DemandeTuile>) -> Resultat<Vec<Lue>> {
+    let lues = std::thread::scope(|e| {
+        let fils: Vec<_> = demandes
+            .iter()
+            .map(|d| e.spawn(|| kerr_hote::contenus::tuile(racine, &d.archive, d.place, d.nature)))
+            .collect();
+        fils.into_iter().map(|f| f.join().ok()).collect::<Vec<_>>()
+    });
+    demandes
+        .into_iter()
+        .zip(lues)
+        .map(|(d, t)| {
+            let t = t.ok_or("une tuile a paniqué")?.map_err(|e| e.to_string())?;
+            Ok((d, Some(t)))
+        })
+        .collect()
+}
+
 fn garnir(
     gpu: &Peripherique,
     s: &mut SceneGpu,
@@ -347,16 +423,8 @@ fn garnir(
             return Err("les tuiles se redemandent sans fin".into());
         }
         tuiles += demandes.len();
-        let lues = std::thread::scope(|e| {
-            let fils: Vec<_> = demandes
-                .iter()
-                .map(|d| e.spawn(|| kerr_hote::contenus::tuile(racine, &d.archive, d.place, d.nature)))
-                .collect();
-            fils.into_iter().map(|f| f.join().ok()).collect::<Vec<_>>()
-        });
-        for (d, t) in demandes.iter().zip(lues) {
-            let t = t.ok_or("une tuile a paniqué")?.map_err(|e| e.to_string())?;
-            s.poser(gpu, d.carte, d.cle, Some(&t));
+        for (d, t) in lire_tuiles(racine, demandes)? {
+            s.poser(gpu, d.carte, d.cle, t.as_ref());
         }
     }
 }
