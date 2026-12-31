@@ -124,6 +124,8 @@ struct Application {
     explication: (String, String),
     /// Fichier à écrire, avec ou sans les textes.
     photo: Option<(String, bool)>,
+    /// Images en cours d'écriture, chacune sur son fil.
+    photos: Vec<std::thread::JoinHandle<Result<String, String>>>,
     erreur: Option<String>,
     /// Dernière partie écrite pendant cette séance.
     sauvee: Option<Vec<u8>>,
@@ -176,6 +178,7 @@ pub fn executer(options: Options) -> Result<(), String> {
         endurance: None,
         explication: (String::new(), String::new()),
         photo: None,
+        photos: Vec::new(),
         erreur: None,
         sauvee: None,
         reprises: 0,
@@ -937,18 +940,20 @@ impl Application {
             }
             None => g.moteur.vider(&g.p, &vue)?,
         }
-        let mut photo = None;
+        let mut faute = None;
         if let (Some((f, textes)), Some(s)) = (self.photo.take(), &mut g.scene) {
             let textes = textes.then_some((&mut g.plume, &page));
-            let r = photographier(&g.p, &mut g.moteur, s, &demande, g.surface.format(), textes, &f);
-            // Le nom suffit à l'écran : un chemin entier en déborde.
-            let court = Path::new(&f)
-                .file_name()
-                .map_or(f.clone(), |n| n.to_string_lossy().into_owned());
-            photo = Some(
-                r.map(|()| format!("Image : {court}"))
-                    .map_err(|e| format!("Image non enregistrée : {e}")),
-            );
+            let r = photographier(&g.p, &mut g.moteur, s, &demande, g.surface.format(), textes);
+            match r {
+                Ok(o) => self.photos.push(std::thread::spawn(move || {
+                    // Le nom suffit à l'écran : un chemin entier en déborde.
+                    let court = Path::new(&f)
+                        .file_name()
+                        .map_or(f.clone(), |n| n.to_string_lossy().into_owned());
+                    enregistrer(&o, taille, &f).map(|()| court)
+                })),
+                Err(e) => faute = Some(format!("Image non enregistrée : {e}")),
+            }
         }
         g.plume.poser(&g.p, &page, &vue, taille)?;
         let index = g.p.queue.submit([]);
@@ -991,12 +996,27 @@ impl Application {
             self.depart = Some(fin);
         }
         self.cliche = Some(cliche);
-        match photo {
-            Some(Ok(t)) => self.dire(t),
-            Some(Err(e)) => self.echouer(e),
-            None => {}
+        if let Some(e) = faute {
+            self.echouer(e);
         }
+        self.recevoir_photos(false);
         Ok(())
+    }
+
+    /// Annonce les images écrites. `toutes` : attend aussi celles qui ne le sont pas encore.
+    fn recevoir_photos(&mut self, toutes: bool) {
+        let (finies, reste) = self
+            .photos
+            .drain(..)
+            .partition(|f: &std::thread::JoinHandle<_>| toutes || f.is_finished());
+        self.photos = reste;
+        for f in finies {
+            match f.join() {
+                Ok(Ok(court)) => self.dire(format!("Image : {court}")),
+                Ok(Err(e)) => self.echouer(format!("Image non enregistrée : {e}")),
+                Err(_) => self.echouer("Image non enregistrée : l'écriture s'est arrêtée"),
+            }
+        }
     }
 
     /// Attend le moment de l'image suivante : un rythme régulier, jamais plus rapide que voulu.
@@ -1029,6 +1049,8 @@ impl Application {
     }
 
     fn fermer(&mut self) {
+        // Une image demandée juste avant de quitter finit de s'écrire.
+        self.recevoir_photos(true);
         if self.non_montrees > 0 {
             println!(
                 "{} images dessinées fenêtre cachée, hors mesures",
@@ -1080,8 +1102,7 @@ fn photographier(
     d: &Demande<'_>,
     format: wgpu::TextureFormat,
     textes: Option<(&mut Plume, &Page)>,
-    fichier: &str,
-) -> Result<(), String> {
+) -> Result<Vec<u8>, String> {
     let t = p.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("photo"),
         size: wgpu::Extent3d {
@@ -1113,14 +1134,19 @@ fn photographier(
             x.swap(0, 2);
         }
     }
+    Ok(o)
+}
+
+/// Compresse et écrit une image déjà lue : plusieurs centaines de millisecondes, donc jamais sur le fil qui dessine.
+fn enregistrer(o: &[u8], taille: (u32, u32), fichier: &str) -> Result<(), String> {
     let mut png = Vec::new();
-    let mut e = png::Encoder::new(&mut png, d.taille.0, d.taille.1);
+    let mut e = png::Encoder::new(&mut png, taille.0, taille.1);
     e.set_color(png::ColorType::Rgba);
     e.set_depth(png::BitDepth::Eight);
     e.set_source_srgb(png::SrgbRenderingIntent::RelativeColorimetric);
     e.write_header()
         .and_then(|mut w| {
-            w.write_image_data(&o)?;
+            w.write_image_data(o)?;
             w.finish()
         })
         .map_err(|e| e.to_string())?;

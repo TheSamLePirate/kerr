@@ -15,6 +15,7 @@ astre = 301
 demi-grand-axe = 1737400.0
 aplatissement = 0.0
 rotation = "lune"
+altitude-min = 15000.0
 
 [corps.apparence]
 genre = "roche"

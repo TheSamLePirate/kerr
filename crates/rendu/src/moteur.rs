@@ -263,6 +263,8 @@ pub struct Effets {
     pub pas_nuages: u32,
     /// Volume calculé pour chaque point de l'image, au lieu d'un sur quatre.
     pub nuages_pleins: bool,
+    /// Petits cratères inventés sous la finesse des données lunaires.
+    pub detail_lune: bool,
     pub ombres_nuages: bool,
     pub ombres_relief: bool,
     pub air: bool,
@@ -284,6 +286,7 @@ impl Default for Effets {
             nuages: true,
             pas_nuages: 20,
             nuages_pleins: false,
+            detail_lune: true,
             ombres_nuages: true,
             ombres_relief: true,
             air: true,
@@ -309,6 +312,7 @@ impl Effets {
             self.reflets,
             self.relief,
             self.nuages_pleins,
+            self.detail_lune,
         ]
         .iter()
         .enumerate()
@@ -552,7 +556,8 @@ impl Moteur {
             "roche",
             points,
             &[
-                Uniforme, Filtre, Image, Image, Uniforme, Uniforme, Grille, Pile, Grille, Pile,
+                Uniforme, Filtre, Image, Image, Uniforme, Uniforme, Grille, Pile, Grille, Pile, Volume,
+                Filtre,
             ],
         );
         let d_terre = disposition(
@@ -1227,6 +1232,8 @@ impl Atelier {
                             image(&vues_couleur.1),
                             image(&vues_relief.0),
                             image(&vues_relief.1),
+                            image(&self.bruit),
+                            filtre(&self.repete),
                         ],
                     );
                     let genre = Genre::Roche {

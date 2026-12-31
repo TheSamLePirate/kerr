@@ -12,6 +12,9 @@ pub struct Astre {
     pub corps: Corps,
     pub figure: Figure,
     pub rotation: Rotation,
+    /// Marge gardée au-dessus du plus grand rayon : au-delà du relief et de l'air, et pas plus bas que ce que les données
+    /// supportent [m].
+    pub altitude_min: f64,
 }
 
 /// Immuable et partagé : changer de scène en construit un autre.

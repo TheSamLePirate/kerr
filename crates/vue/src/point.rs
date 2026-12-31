@@ -9,9 +9,6 @@ use kerr_mesures::temps::{Instant, Tai};
 use kerr_monde::ephemeride::ErreurEphemeride;
 use kerr_monde::systeme::Systeme;
 
-/// Marge au-dessus du plus grand rayon du corps : la caméra reste hors du relief et de l'air.
-/// Les images livrées ont 2 km de détail, elles ne supportent pas d'être vues de plus près.
-pub const ALTITUDE_MIN: f64 = 100_000.0;
 pub const DISTANCE_MAX: f64 = 1.0e13;
 pub const CHAMP_MIN: f64 = 1.0e-4;
 pub const CHAMP_MAX: f64 = 2.1;
@@ -67,9 +64,10 @@ impl Point {
     /// Ramène chaque valeur dans ses bornes. Une valeur non finie reprend celle de `secours`.
     pub fn borner(&mut self, systeme: &Systeme, secours: &Self) {
         let fini = |v: f64, s: f64| if v.is_finite() { v } else { s };
-        let rayon = systeme
-            .rang(&self.ancre)
-            .map_or(0.0, |i| systeme.astres()[i].figure.demi_grand_axe().0);
+        let plancher = systeme.rang(&self.ancre).map_or(0.0, |i| {
+            let a = &systeme.astres()[i];
+            a.figure.demi_grand_axe().0 + a.altitude_min
+        });
         let r = |v: Radians, s: Radians| Radians(fini(v.0, s.0));
         self.longitude = centrer(r(self.longitude, secours.longitude));
         self.latitude = Radians(
@@ -78,7 +76,7 @@ impl Point {
                 .clamp(-LATITUDE_MAX, LATITUDE_MAX),
         );
         let d = fini(self.distance.0, secours.distance.0);
-        self.distance = Metres(d.clamp(rayon + ALTITUDE_MIN, DISTANCE_MAX));
+        self.distance = Metres(d.clamp(plancher, DISTANCE_MAX));
         self.champ = Radians(r(self.champ, secours.champ).0.clamp(CHAMP_MIN, CHAMP_MAX));
         let e = |v: Radians, s: Radians| Radians(r(v, s).0.clamp(-FRAC_PI_2, FRAC_PI_2));
         self.ecart = (e(self.ecart.0, secours.ecart.0), e(self.ecart.1, secours.ecart.1));

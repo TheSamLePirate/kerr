@@ -158,8 +158,14 @@ pub fn decoder(nom: &str, nature: Nature, octets: &[u8]) -> Result<Tuile, Erreur
     Ok(Tuile::Texture(comprimer_tuile(i, codage, NIVEAUX)))
 }
 
+/// Deux écritures : au pas de deux mètres, différences sur la ligne ; ou, après un octet 2, au pas d'un mètre,
+/// différences avec la gauche et le dessus. Un flux zlib ne commence jamais par 2.
 fn hauteurs(nom: &str, octets: &[u8]) -> Result<Vec<i16>, ErreurContenu> {
     const N: usize = GRAND * GRAND;
+    let (fines, octets) = match octets {
+        [2, suite @ ..] => (true, suite),
+        _ => (false, octets),
+    };
     let mut plans = Vec::with_capacity(2 * N + 1);
     let lu = flate2::read::ZlibDecoder::new(octets)
         .take(2 * N as u64 + 1)
@@ -178,9 +184,13 @@ fn hauteurs(nom: &str, octets: &[u8]) -> Result<Vec<i16>, ErreurContenu> {
         let mut v = 0i16;
         m.extend(b.iter().zip(h).map(|(&b, &h)| {
             v = v.wrapping_add(i16::from_le_bytes([b, h]));
-            // Pas de deux mètres.
-            v.saturating_mul(2)
+            if fines { v } else { v.saturating_mul(2) }
         }));
+    }
+    if fines {
+        for i in GRAND..N {
+            m[i] = m[i].wrapping_add(m[i - GRAND]);
+        }
     }
     Ok(m)
 }
@@ -323,6 +333,30 @@ mod essais {
         for n in [0, 10, TETE, TETE + 30, bon.len() - 1] {
             assert!(lire(&bon[..n]).is_err(), "{n}");
         }
+    }
+
+    #[test]
+    fn hauteurs_au_metre() {
+        let voulu: Vec<i16> = (0..GRAND * GRAND)
+            .map(|i| ((i % GRAND) as i32 * 37 - (i / GRAND) as i32 * 53 + (i * i % 91) as i32) as i16)
+            .collect();
+        let lu = |x: usize, y: usize| voulu[y * GRAND + x];
+        let mut plans = vec![0u8; 2 * GRAND * GRAND];
+        for (i, _) in voulu.iter().enumerate() {
+            let (x, y) = (i % GRAND, i / GRAND);
+            // Différence avec la gauche, puis la même au-dessus retirée.
+            let gauche = |y: usize| lu(x, y).wrapping_sub(if x > 0 { lu(x - 1, y) } else { 0 });
+            let d = gauche(y).wrapping_sub(if y > 0 { gauche(y - 1) } else { 0 });
+            [plans[i], plans[GRAND * GRAND + i]] = d.to_le_bytes();
+        }
+        let mut z = flate2::write::ZlibEncoder::new(vec![2], flate2::Compression::fast());
+        z.write_all(&plans).unwrap();
+        let o = z.finish().unwrap();
+        assert_eq!(
+            decoder("x", Nature::Hauteurs, &o).unwrap(),
+            Tuile::Hauteurs(voulu)
+        );
+        assert!(decoder("x", Nature::Hauteurs, &[2]).is_err());
     }
 
     #[test]

@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Lune de près, captures sans blocage, fabrique lunaire
+
+- **Descente jusqu'à 15 km** au-dessus de la Lune, au lieu de 100 : juste au-dessus du plus haut sommet. Chaque corps dit sa marge dans la scène (`altitude-min`).
+- **Détail sous les données** : petits cratères de tous âges et ondulations du sol, inventés mais fixes à leur place, avec leur pente et leur ombre. Réglage « Petits cratères ajoutés ». Coût à 20 km d'altitude : 2,2 ms sur M1 Max, GPU bridé par la chaleur ce soir-là. Le premier essai coûtait 8 ms et laissait passer de la lumière dans les ombres.
+- **Captures d'écran** compressées et écrites sur un autre fil. Une image demandée juste avant de quitter finit de s'écrire.
+- **Textes** cernés de sombre, lisibles sur un nuage en plein soleil. **Ombres des nuages** plus franches.
+- **Hauteurs au mètre** : nouvelle écriture des tuiles de relief, l'ancienne se lit toujours.
+- **Fabrique de la Lune fine** lancée sur GitHub : relief SLDEM2015 et LOLA à 167 m par point, couleur WAC_EMP à 83 m. Résultat à regarder avant de l'adopter.
+
 ## 2026-12-31 · J03 · Nuages en volume, réglages de l'image, scènes de validation
 
 - **Nuages en volume** : couche de 1 à 11 km parcourue pas à pas. La carte satellite dit où, un bruit en trois dimensions dit la forme. Le Soleil s'affaiblit en les traversant, la lumière rebondit quatre fois au plus (Wrenninge, 2013). Le ciel éclaire les sommets, le sol les bases.

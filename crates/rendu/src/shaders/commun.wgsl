@@ -35,6 +35,7 @@ const VILLES = 16u;
 const REFLETS = 32u;
 const RELIEF = 64u;
 const NUAGES_PLEINS = 128u;
+const DETAIL_LUNE = 256u;
 fn effet(bit: u32) -> bool {
     return (u32(image.haut.w) & bit) != 0u;
 }

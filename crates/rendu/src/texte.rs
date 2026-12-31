@@ -340,21 +340,31 @@ impl Plume {
                 couleur,
             } => {
                 let (mut x, y) = (x.round(), y.round());
+                // Toutes les ombres d'abord : celle d'une lettre ne passe pas sur sa voisine.
+                let (mut ombres, mut lettres) = (Vec::new(), Vec::new());
                 for c in texte.chars() {
                     if let Some(k) = self.case(p, *police, c, *corps) {
-                        signes.push(Signe {
+                        let signe = |(dx, dy): (f32, f32), couleur: Couleur| Signe {
                             place: [
-                                x + k.decalage.0,
-                                y + k.decalage.1,
+                                x + k.decalage.0 + dx,
+                                y + k.decalage.1 + dy,
                                 k.largeur as f32,
                                 k.hauteur as f32,
                             ],
                             source: [k.x as f32, k.y as f32, k.largeur as f32, k.hauteur as f32],
-                            couleur: *couleur,
-                        });
+                            couleur,
+                        };
+                        // Un liseré sombre : le texte se lit aussi sur un nuage en plein soleil.
+                        let d = (*corps / 20.0).round().max(1.0);
+                        for ecart in [(-d, 0.0), (d, 0.0), (0.0, -d), (0.0, d), (d, d)] {
+                            ombres.push(signe(ecart, [0.0, 0.0, 0.0, 0.30 * couleur[3]]));
+                        }
+                        lettres.push(signe((0.0, 0.0), *couleur));
                     }
                     x += self.police(*police).metrics(c, *corps).advance_width.round();
                 }
+                signes.append(&mut ombres);
+                signes.append(&mut lettres);
             }
         }
     }

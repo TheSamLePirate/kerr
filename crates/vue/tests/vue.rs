@@ -12,10 +12,12 @@ use kerr_monde::orientation::Rotation;
 use kerr_monde::systeme::{Astre, Systeme};
 use kerr_vue::cliche::Cliche;
 use kerr_vue::pilote::{Geste, Pilote};
-use kerr_vue::point::{ALTITUDE_MIN, CHAMP_MAX, Camera, ErreurVue, LATITUDE_MAX, Point};
+use kerr_vue::point::{CHAMP_MAX, Camera, ErreurVue, LATITUDE_MAX, Point};
 use proptest::prelude::*;
 
 const FICHIER: &[u8] = include_bytes!("../../../contenu/ephemerides/de440-1972-2149.keph");
+
+const ALTITUDE_MIN: f64 = 100_000.0;
 
 fn nom(t: &str) -> Nom {
     Nom::new(t).unwrap()
@@ -27,6 +29,7 @@ fn systeme() -> Systeme {
         corps,
         figure,
         rotation,
+        altitude_min: ALTITUDE_MIN,
     };
     let astres = vec![
         astre("k:terre", Corps::TERRE, WGS84, Rotation::Terre),

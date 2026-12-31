@@ -49,6 +49,7 @@ pub struct CorpsScene {
     pub astre: Corps,
     pub figure: Figure,
     pub rotation: Rotation,
+    pub altitude_min: f64,
     pub apparence: Apparence,
 }
 
@@ -228,6 +229,7 @@ impl Scene {
             corps: c.astre,
             figure: c.figure,
             rotation: c.rotation,
+            altitude_min: c.altitude_min,
         });
         Systeme::new(ephemeride, astres.collect()).or_else(|e| erreur(f, format!("{e:?}")))
     }
@@ -348,6 +350,9 @@ fn lire_nom(c: &Cles<'_>, cle: &str) -> Result<Nom, ErreurContenu> {
     }
 }
 
+/// Altitude minimale d'un corps qui n'en dit rien [m].
+const ALTITUDE_MIN: f64 = 100_000.0;
+
 fn lire_corps(c: Cles<'_>) -> Result<CorpsScene, ErreurContenu> {
     let figure = Figure::new(
         Metres(c.reel("demi-grand-axe", 1.0..=1e10)?),
@@ -370,6 +375,10 @@ fn lire_corps(c: Cles<'_>) -> Result<CorpsScene, ErreurContenu> {
         titre: c.texte("titre")?.to_owned(),
         astre: Corps(astre),
         figure,
+        altitude_min: match c.valeur("altitude-min") {
+            Some(_) => c.reel("altitude-min", 1.0..=1e9)?,
+            None => ALTITUDE_MIN,
+        },
         rotation,
         apparence: lire_apparence(c.table("apparence")?)?,
     };

@@ -15,6 +15,8 @@
 @group(1) @binding(7) var pile_couleur: texture_2d_array<f32>;
 @group(1) @binding(8) var grille_relief: texture_2d_array<u32>;
 @group(1) @binding(9) var pile_relief: texture_2d_array<f32>;
+@group(1) @binding(10) var bruit: texture_3d<f32>;
+@group(1) @binding(11) var repete: sampler;
 
 fn maille() -> f32 {
     return 2.0 * PI / f32(textureDimensions(relief).x);
@@ -22,6 +24,101 @@ fn maille() -> f32 {
 
 fn hauteur_de_base(n: vec3f, largeur: f32) -> f32 {
     return textureSampleLevel(relief, carte, place_equirect(n), max(log2(largeur / maille()), 0.0)).r * corps.a.x;
+}
+
+// Petits cratères sous la finesse des données. Ils sont inventés, mais accrochés au lieu : le même sol revient au retour.
+//
+// Chaque maille d'une grille en trois dimensions porte au plus un cratère, tout entier dans la maille : une seule lecture
+// par taille, sans voisines. La surface coupe la maille où elle veut, ce qui varie encore les rayons.
+const CRATERE_GROS = 420.0;
+fn semer(p: vec3i) -> vec4f {
+    var h = vec4u(bitcast<vec3u>(p), 1u) * vec4u(1597334677u, 3812015801u, 2798796415u, 1979697957u);
+    var x = h.x ^ h.y ^ h.z ^ h.w;
+    var o: vec4f;
+    for (var i = 0; i < 4; i++) {
+        x ^= x >> 15u;
+        x *= 2246822519u;
+        x ^= x >> 13u;
+        x *= 3266489917u;
+        x ^= x >> 16u;
+        o[i] = f32(x & 65535u) / 65535.0;
+    }
+    return o;
+}
+// Plus grand écart que ces cratères ajoutent au sol [m].
+const CRATERE_HAUT = 60.0;
+// Finesse des données les plus fines [rad].
+fn maille_fine() -> f32 {
+    return 0.5 * PI / TUILE / exp2(corps.fines[1].y);
+}
+fn cratere_utile(largeur: f32) -> bool {
+    return effet(DETAIL_LUNE) && corps.fines[1].z > 0.0 && largeur < 0.5 * maille_fine();
+}
+// Une période du bruit vaut 16 mailles des données. Pente typique : quelques degrés, comme le régolithe.
+fn ondulations(n: vec3f, largeur: f32) -> vec4f {
+    var somme = vec4f(0.0);
+    var tours = 1.0 / (16.0 * maille_fine());
+    for (var i = 0; i < 2; i++) {
+        let niveau = log2(largeur * tours * 64.0) + 0.5;
+        if niveau > 4.0 {
+            break;
+        }
+        let e = exp2(max(niveau, 0.0)) / 64.0;
+        let p = n * tours + f32(i) * 0.37;
+        let l = max(niveau, 0.0);
+        let h = textureSampleLevel(bruit, repete, p, l).r;
+        let d = vec3f(
+            textureSampleLevel(bruit, repete, p + vec3f(e, 0.0, 0.0), l).r,
+            textureSampleLevel(bruit, repete, p + vec3f(0.0, e, 0.0), l).r,
+            textureSampleLevel(bruit, repete, p + vec3f(0.0, 0.0, e), l).r,
+        ) - h;
+        let force = 0.0065;
+        somme += vec4f(d / e * force, h * force / tours);
+        tours *= 9.3;
+    }
+    return somme;
+}
+
+// Pente (xyz) et hauteur [rayons] (w). `largeur` : finesse de l'image [rad].
+fn crateres(n: vec3f, largeur: f32) -> vec4f {
+    if !cratere_utile(largeur) {
+        return vec4f(0.0);
+    }
+    let tour = mat3x3f(vec3f(0.36, -0.8, 0.48), vec3f(0.48, 0.6, 0.64), vec3f(-0.8, 0.0, 0.6));
+    var axes = mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+    var somme = vec4f(0.0);
+    var cote = min(CRATERE_GROS * corps.a.x, 2.5 * maille_fine());
+    for (var i = 0; i < 9; i++) {
+        let vu = 1.0 - smoothstep(0.10, 0.25, largeur / cote);
+        if vu <= 0.0 {
+            break;
+        }
+        let g = axes * n / cote;
+        let c = floor(g);
+        let s = semer(vec3i(c) + vec3i(i * 131));
+        // Rayon en part de maille. Bord compris, le cratère tient dans la sienne.
+        let r = mix(0.10, 0.34, s.w);
+        let vers = g - c - (0.5 + (s.xyz - 0.5) * (1.0 - 2.9 * r));
+        let d = length(vers);
+        let x = d / r;
+        if x < 1.45 {
+            // Jeune et creux, ou vieux et comblé : la profondeur va d'un cinquième du diamètre à presque rien.
+            let age = fract(s.w * 71.3 + s.x * 13.7);
+            let creux = vu * 0.40 * r * cote * mix(0.05, 0.9, pow(age, 3.5));
+            let bord = 0.20 * exp(-14.0 * (x - 1.02) * (x - 1.02));
+            let fin = 1.0 - smoothstep(1.2, 1.45, x);
+            let dedans = x < 1.0 && x > 0.28;
+            somme.w += creux * (select(0.0, max(x * x - 1.0, -0.92), x < 1.0) + bord * fin);
+            let pente = select(0.0, 2.0 * x, dedans) - 28.0 * (x - 1.02) * bord * fin;
+            somme += vec4f(vers * axes * (creux * pente / (max(d, 1e-4) * r * cote)), 0.0);
+        }
+        cote *= 0.47;
+        // Les mailles d'une taille ne s'alignent pas sur celles d'une autre.
+        axes = tour * axes;
+    }
+    // Entre les cratères, un sol remué de longue date : ondulations douces, jusqu'à la finesse de l'image.
+    somme += ondulations(n, largeur);
+    return somme;
 }
 
 // Hauteur [rayons] vue avec cette finesse [rad]. La carte de base n'est lue que si une tuile ne la remplace pas toute.
@@ -85,7 +182,11 @@ fn parcourir(r: Rayon) -> Contact {
         let l = length(p);
         let largeur = point_a(r, s);
         let h = hauteur(p / l, largeur);
-        let ecart = (r.b2 - 1.0 + s * s) / (l + 1.0) - h;
+        var ecart = (r.b2 - 1.0 + s * s) / (l + 1.0) - h;
+        // De plus loin, ces quelques mètres ne déplacent pas le sol d'un point : la pente et l'ombre suffisent.
+        if largeur < 3.0 * corps.a.x && ecart < CRATERE_HAUT * corps.a.x {
+            ecart -= crateres(p / l, largeur).w;
+        }
         if ecart <= 0.0 {
             // Sécante entre les deux derniers points.
             let t = clamp(ecart_avant / max(ecart_avant - ecart, 1e-12), 0.0, 1.0);
@@ -127,6 +228,23 @@ fn ombre(p: vec3f, u: vec3f, taille: f32, largeur: f32, maille_locale: f32) -> f
         s += max(libre * 0.8, max(depart, s * 0.06));
     }
     return smoothstep(-taille, taille, angle);
+}
+
+// Ombre portée par les petits cratères, sur quelques centaines de mètres : l'autre s'occupe du relief mesuré.
+fn ombre_crateres(p: vec3f, n: vec3f, u: vec3f, taille: f32, largeur: f32) -> f32 {
+    let mu = dot(n, u);
+    if !cratere_utile(largeur) || mu > 0.7 {
+        return 1.0;
+    }
+    let ici = crateres(n, largeur).w;
+    var s = 1.5 * largeur;
+    var angle = 1.0;
+    for (var i = 0; i < 9; i++) {
+        let q = normalize(p + u * s);
+        angle = min(angle, (s * mu + ici - crateres(q, largeur + 0.08 * s).w) / s);
+        s *= 1.55;
+    }
+    return smoothstep(-taille, taille + 0.02, angle);
 }
 
 fn table_phase(g: f32) -> f32 {
@@ -183,7 +301,13 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let b = base_locale(n);
     let gx = (hauteur(normalize(n + b.est * pas), pas) - hauteur(normalize(n - b.est * pas), pas)) / (2.0 * pas);
     let gy = (hauteur(normalize(n + b.nord * pas), pas) - hauteur(normalize(n - b.nord * pas), pas)) / (2.0 * pas);
-    let m = normalize(n - b.est * gx - b.nord * gy);
+    var pente = vec2f(gx, gy);
+    if cratere_utile(largeur) {
+        // La pente des données se mesure à leur finesse, celle des petits cratères se calcule.
+        let k = crateres(n, largeur).xyz;
+        pente += vec2f(dot(k, b.est), dot(k, b.nord));
+    }
+    let m = normalize(n - b.est * pente.x - b.nord * pente.y);
 
     let vue = -r.d;
     var total = vec3f(0.0);
@@ -207,6 +331,9 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
         // Le clair de Terre est dix mille fois plus faible que le Soleil : ses ombres ne se voient que la nuit.
         if effet(OMBRES_RELIEF) && corps.b.x > 0.0 && dot(n, u) < 0.85 && (j == 0 || dot(n, corps.lumieres[0].direction.xyz) < 0.0) {
             lumiere *= ombre(p + n * (largeur * 0.5), u, source.direction.w, largeur, fine);
+            if j == 0 && lumiere.g > 0.0 {
+                lumiere *= ombre_crateres(p, n, u, source.direction.w, largeur);
+            }
         }
         if j == 0 {
             lumiere *= eclairee(p);

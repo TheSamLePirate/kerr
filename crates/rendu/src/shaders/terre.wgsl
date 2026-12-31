@@ -375,7 +375,7 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
         let ombre = ombre_nuages(p, n, u, mu, q, largeur);
         let cache = select(1.0, eclipse(p), j == 0);
         let direct = l.eclairement.rgb * vers_source(1.0, mu, l.direction.w) * (ombre * cache);
-        let diffus = l.eclairement.rgb * eclairement_ciel(1.0, mu) * (mix(0.35, 1.0, ombre) * cache);
+        let diffus = l.eclairement.rgb * eclairement_ciel(1.0, mu) * (mix(0.22, 1.0, ombre) * cache);
         let frappe = max(dot(bosse, u), 0.0) * smoothstep(-0.01, 0.02, mu);
         total += couleur / PI * (direct * frappe + diffus);
         if mer > 0.0 && effet(REFLETS) {

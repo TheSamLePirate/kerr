@@ -37,7 +37,7 @@ enum Genre {
     Dose(fn(&mut Effets) -> &mut f32, f32, f32),
 }
 
-const LIGNES: [Ligne; 15] = [
+const LIGNES: [Ligne; 16] = [
     Ligne {
         cle: "niveau",
         nom: "Niveau",
@@ -77,6 +77,11 @@ const LIGNES: [Ligne; 15] = [
         cle: "ombres-relief",
         nom: "Ombres du relief lunaire",
         genre: Genre::Oui(|e| &mut e.ombres_relief),
+    },
+    Ligne {
+        cle: "detail-lune",
+        nom: "Petits cratères ajoutés",
+        genre: Genre::Oui(|e| &mut e.detail_lune),
     },
     Ligne {
         cle: "air",

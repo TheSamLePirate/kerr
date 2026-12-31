@@ -48,6 +48,8 @@ astre = 301
 demi-grand-axe = 1737400.0
 aplatissement = 0.0
 rotation = "lune"
+# Au-dessus du plus haut sommet, 10,8 km. Le relief fin et les petits cratères supportent d'être vus de là.
+altitude-min = 15000.0
 
 [corps.apparence]
 genre = "roche"

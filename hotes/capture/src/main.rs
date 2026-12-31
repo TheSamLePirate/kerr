@@ -5,7 +5,7 @@
 //! Clés : taille=1920x1080, contenu=<dossier>, finesse=haute|moyenne|basse, adaptateur=logiciel, date=<UTC>,
 //! ancre, cible, longitude, latitude, distance, champ, droite, haut, correction, solidaire=oui|non,
 //! pas-nuages=<pas du volume, 0 : plats>,
-//! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-relief, air, villes, reflets,
+//! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-relief, detail-lune, air, villes, reflets,
 //! relief, halo>, nuages-pleins=oui, contraste=1.25, couleur=1.15.
 
 use std::collections::BTreeMap;
@@ -112,6 +112,7 @@ fn executer(args: &[String]) -> Resultat<()> {
                         "villes" => &mut effets.villes,
                         "reflets" => &mut effets.reflets,
                         "relief" => &mut effets.relief,
+                        "detail-lune" => &mut effets.detail_lune,
                         "halo" => &mut effets.halo,
                         _ => return Err(format!("effet inconnu : {e}").into()),
                     } = false;
