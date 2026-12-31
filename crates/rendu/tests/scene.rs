@@ -136,6 +136,11 @@ impl Banc {
         self.p.fiche().logiciel
     }
 
+    /// Pas d'un volume calculé de référence. Quatre cents bloquent un rendu logiciel au point d'expirer.
+    fn dense(&self) -> u32 {
+        if self.lent() { 90 } else { 400 }
+    }
+
     fn cliche(&self, p: &Point, t: Instant<Tai>) -> Cliche {
         let c = p.camera(&self.systeme, t).unwrap();
         Cliche::prendre(&self.systeme, &c, p.correction, t).unwrap()
@@ -850,7 +855,7 @@ fn les_sauts_ne_ratent_aucun_nuage() {
     for (nom, p, t) in vues.into_iter().take(combien) {
         let c = b.cliche(&p, t);
         let vite = carres(&b.rendre(&c).0);
-        b.moteur.effets.pas_nuages = 400;
+        b.moteur.effets.pas_nuages = b.dense();
         let dense = carres(&b.rendre(&c).0);
         // Témoin fautif : si peu de pas que des nuages manquent.
         b.moteur.effets.pas_nuages = 5;
@@ -1082,7 +1087,7 @@ fn les_nuages_tiennent_en_mouvement() {
             let c = b.cliche(&trajet(40.0), t);
             let pose = b.rendre(&c).0;
             b.moteur.effets.maille_nuages = 1;
-            b.moteur.effets.pas_nuages = 400;
+            b.moteur.effets.pas_nuages = b.dense();
             let dense = b.rendre(&c).0;
             // Témoin fautif : l'image vue dix pas plus tôt, comme si l'histoire ne suivait pas.
             let c = b.cliche(&trajet(30.0), t);
@@ -1134,7 +1139,7 @@ fn nappe_et_volume_ont_le_meme_eclat() {
         let volume = b.rendre(&c).0;
         b.moteur.effets.pas_nuages = 0;
         let nappe = b.rendre(&c).0;
-        b.moteur.effets.pas_nuages = 400;
+        b.moteur.effets.pas_nuages = b.dense();
         let dense = moyenne(&b.rendre(&c).0);
         b.moteur.effets.nuages = false;
         let sol = moyenne(&b.rendre(&c).0);
