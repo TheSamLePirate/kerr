@@ -13,6 +13,7 @@ tail -n +2 FINES.tsv | {
   while IFS="$tab" read -r nom octets attendu _ _ _ _ publication; do
     if [ $# -gt 0 ]; then case " $* " in *" $nom "*) ;; *) continue ;; esac; fi
     if [ -f "fin/$nom" ] && [ "$(somme "fin/$nom")" = "$attendu" ]; then echo "✓ $nom déjà là"; continue; fi
+    if [ "$publication" = "à publier" ]; then echo "· $nom : pas encore publié, la scène garde ses cartes"; continue; fi
     echo "↓ $nom, $((octets / 1048576)) Mio"
     if ! curl -fL --retry 3 --progress-bar -C - -o "fin/.$nom.partiel" "$depot/$publication/$nom"; then
       echo "✗ $nom : transfert interrompu, relancer pour reprendre" >&2; echec=1; continue
