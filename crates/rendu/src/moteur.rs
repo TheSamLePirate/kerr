@@ -34,6 +34,8 @@ use crate::tuiles::{Archive, DemandeTuile, Fines, index_vide, pile_absente, sans
 
 const UNITE_ASTRONOMIQUE: f64 = 149_597_870_700.0;
 pub(crate) const LUMIERE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Image développée avant son agrandissement. Dix bits : elle passe encore par un calcul.
+const DEVELOPPEE: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 /// Part de la lumière que l'optique disperse hors du point visé.
 const DISPERSION: f64 = 0.03;
 const NIVEAUX_HALO: u32 = 7;
@@ -523,6 +525,8 @@ pub struct Effets {
     /// Développement de l'image. Un : neutre.
     pub contraste: f32,
     pub couleur: f32,
+    /// Côté de l'image calculée, en part de celui de l'écran, d'un demi à un. Plus petite, elle s'agrandit en suivant les contours.
+    pub definition: f32,
 }
 
 impl Default for Effets {
@@ -545,11 +549,19 @@ impl Default for Effets {
             halo: true,
             contraste: 1.25,
             couleur: 1.15,
+            definition: 1.0,
         }
     }
 }
 
 impl Effets {
+    /// Taille de l'image calculée pour un écran de cette taille.
+    pub fn taille(&self, ecran: (u32, u32)) -> (u32, u32) {
+        let part = f64::from(self.definition.clamp(0.5, 1.0));
+        let cote = |n: u32| ((f64::from(n) * part).round() as u32).max(1);
+        (cote(ecran.0), cote(ecran.1))
+    }
+
     /// Rangs lus par `commun.wgsl`.
     fn bits(&self) -> u32 {
         [
@@ -633,6 +645,11 @@ pub struct Moteur {
     halo_reduire: wgpu::RenderPipeline,
     halo_agrandir: wgpu::RenderPipeline,
     sortie: wgpu::RenderPipeline,
+    /// La même, dans une image plus petite que l'écran, puis son agrandissement.
+    developper: wgpu::RenderPipeline,
+    agrandir: wgpu::RenderPipeline,
+    d_agrandir: wgpu::BindGroupLayout,
+    r_agrandir: wgpu::Buffer,
     compter: wgpu::ComputePipeline,
     adapter: wgpu::ComputePipeline,
     casiers: wgpu::Buffer,
@@ -784,6 +801,8 @@ struct Cible {
     g_reduire: Vec<wgpu::BindGroup>,
     g_agrandir: Vec<wgpu::BindGroup>,
     g_sortie: wgpu::BindGroup,
+    /// Image développée, et de quoi l'agrandir. Rien quand elle a la taille de l'écran.
+    developpee: Option<(wgpu::TextureView, wgpu::BindGroup)>,
 }
 
 enum Genre {
@@ -1011,7 +1030,23 @@ impl Moteur {
         );
         let m_mesure = module(p, "mesure", &[include_str!("shaders/mesure.wgsl")]);
         let m_halo = module(p, "halo", &[include_str!("shaders/halo.wgsl")]);
-        let m_sortie = module(p, "sortie", &[include_str!("shaders/sortie.wgsl")]);
+        let m_sortie = module(
+            p,
+            "sortie",
+            &[
+                include_str!("shaders/bruit.wgsl"),
+                include_str!("shaders/sortie.wgsl"),
+            ],
+        );
+        let m_agrandir = module(
+            p,
+            "agrandir",
+            &[
+                include_str!("shaders/bruit.wgsl"),
+                include_str!("shaders/agrandir.wgsl"),
+            ],
+        );
+        let d_agrandir = disposition(p, "agrandir", points, &[Image, Uniforme]);
 
         // Le canal alpha garde la part de ciel encore visible.
         let couvrir = melange((F::One, F::OneMinusSrcAlpha), (F::Zero, F::OneMinusSrcAlpha));
@@ -1172,6 +1207,26 @@ impl Moteur {
                 false,
             ),
             sortie: dessin(&m_sortie, "ecran", "afficher", &[&d_sortie], None, format, false),
+            developper: dessin(
+                &m_sortie,
+                "ecran",
+                "ranger",
+                &[&d_sortie],
+                None,
+                DEVELOPPEE,
+                false,
+            ),
+            agrandir: dessin(
+                &m_agrandir,
+                "ecran",
+                "agrandir",
+                &[&d_agrandir],
+                None,
+                format,
+                false,
+            ),
+            d_agrandir,
+            r_agrandir: vide(16, wgpu::BufferUsages::UNIFORM),
             compter: calcul("compter"),
             adapter: calcul("adapter"),
             casiers: vide(176 * 4, wgpu::BufferUsages::STORAGE),
@@ -1237,17 +1292,18 @@ impl Moteur {
         &self.atelier
     }
 
-    fn preparer_cible(&mut self, p: &Peripherique, taille: (u32, u32)) {
+    /// `agrandie` : l'image est plus petite que l'écran.
+    fn preparer_cible(&mut self, p: &Peripherique, taille: (u32, u32), agrandie: bool) {
         let echelle = self.effets.maille_nuages.clamp(1, 4);
         if self
             .cible
             .as_ref()
-            .is_some_and(|c| c.taille == taille && c.echelle == echelle)
+            .is_some_and(|c| c.taille == taille && c.echelle == echelle && c.developpee.is_some() == agrandie)
         {
             return;
         }
         self.precedente = None;
-        let texture = |l: u32, h: u32| {
+        let texture_en = |format: wgpu::TextureFormat, l: u32, h: u32| {
             p.device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some("lumière"),
@@ -1259,7 +1315,7 @@ impl Moteur {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    format: LUMIERE,
+                    format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::COPY_SRC,
@@ -1268,7 +1324,17 @@ impl Moteur {
                 })
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
+        let texture = |l, h| texture_en(LUMIERE, l, h);
         let lumiere = texture(taille.0, taille.1);
+        let developpee = agrandie.then(|| {
+            let v = texture_en(DEVELOPPEE, taille.0, taille.1);
+            let g = groupe(
+                p,
+                &self.d_agrandir,
+                &[image(&v), self.r_agrandir.as_entire_binding()],
+            );
+            (v, g)
+        });
         let prises = |format, usage| {
             p.device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -1339,6 +1405,7 @@ impl Moteur {
                     self.etat.as_entire_binding(),
                 ],
             ),
+            developpee,
             appliquee: p.tampon(&[0; 16], wgpu::BufferUsages::COPY_SRC),
             taille,
             g_volume: histoire.each_ref().map(|h| {
@@ -1401,8 +1468,11 @@ impl Moteur {
     }
 
     fn encoder(&mut self, p: &Peripherique, scene: &mut SceneGpu, d: &Demande<'_>) {
-        let taille = (d.taille.0.max(1), d.taille.1.max(1));
-        self.preparer_cible(p, taille);
+        let ecran = (d.taille.0.max(1), d.taille.1.max(1));
+        let taille = self.effets.taille(ecran);
+        self.preparer_cible(p, taille, taille != ecran);
+        let [a, b, c, e] = [taille.0, taille.1, ecran.0, ecran.1].map(f64::from);
+        p.queue.write_buffer(&self.r_agrandir, 0, &octets(&[a, b, c, e]));
         let proj = Projection::new(d.cliche, taille.0, taille.1);
         let lots = scene.preparer(p, d.cliche, &proj);
         // Une tuile entre dans la grille avant sa cuisson, qui la relit, et le tout avant le premier dessin.
@@ -1621,7 +1691,9 @@ impl Moteur {
             d.cliche.correction,
             f64::from(u8::from(immediat)),
             // Points comptés : un sur quatre.
-            f64::from(d.taille.0.div_ceil(2)) * f64::from(d.taille.1.div_ceil(2)),
+            self.cible.as_ref().map_or(1.0, |c| {
+                f64::from(c.taille.0.div_ceil(2)) * f64::from(c.taille.1.div_ceil(2))
+            }),
         ];
         p.queue.write_buffer(&self.reglage, 0, &octets(&v));
     }
@@ -2022,9 +2094,23 @@ impl Moteur {
 
     fn sortir(&self, e: &mut wgpu::CommandEncoder, vers: &wgpu::TextureView) {
         let Some(c) = &self.cible else { return };
-        let mut r = self.passe(e, 3, (true, true), vers, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
-        r.set_pipeline(&self.sortie);
-        r.set_bind_group(0, &c.g_sortie, &[]);
+        let noir = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
+        let Some((developpee, g_agrandir)) = &c.developpee else {
+            let mut r = self.passe(e, 3, (true, true), vers, noir);
+            r.set_pipeline(&self.sortie);
+            r.set_bind_group(0, &c.g_sortie, &[]);
+            r.draw(0..3, 0..1);
+            return;
+        };
+        {
+            let mut r = self.passe(e, 3, (true, false), developpee, noir);
+            r.set_pipeline(&self.developper);
+            r.set_bind_group(0, &c.g_sortie, &[]);
+            r.draw(0..3, 0..1);
+        }
+        let mut r = self.passe(e, 3, (false, true), vers, noir);
+        r.set_pipeline(&self.agrandir);
+        r.set_bind_group(0, g_agrandir, &[]);
         r.draw(0..3, 0..1);
     }
 

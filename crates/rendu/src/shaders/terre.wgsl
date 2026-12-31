@@ -370,13 +370,34 @@ fn montee(p: vec3f, d: vec3f) -> vec3f {
     return textureSampleLevel(transmission, lisse, place_transmission(air, l, -dot(p, d) / l), 0.0).rgb;
 }
 
-// Nuages accumulés en ce point, s'il est assez proche pour les montrer en volume.
+// Nuages accumulés en ce point, devant le ciel ou devant le sol. Un point à cheval sur une crête n'a que ceux de sa première prise :
+// l'autre côté se lit chez ses voisins. Sans cela, la montagne se découpait en escalier sur les nuages.
+fn volume_devant(place: vec2f, ciel: bool) -> vec4f {
+    let ici = vec2i(place);
+    let seul = textureLoad(volume_plein, ici, 0);
+    if corps.aplati.w <= 0.0 || (prise_du_sol(place, 0) <= 0.0) == ciel {
+        return seul;
+    }
+    var somme = vec4f(0.0);
+    var poids = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let e = vec2i(i % 3, i / 3) - 1;
+        let p = clamp(place + vec2f(e), vec2f(0.0), image.taille.xy - 1.0);
+        if (prise_du_sol(p, 0) <= 0.0) == ciel {
+            let w = 1.0 / f32(dot(e, e));
+            somme += w * textureLoad(volume_plein, vec2i(p), 0);
+            poids += w;
+        }
+    }
+    return select(seul, somme / max(poids, 1e-3), poids > 0.0);
+}
+// Ceux du ciel, si ce point est assez proche pour les montrer en volume.
 fn volume_de(r: Rayon, s: f32, place: vec2f) -> vec4f {
     if !effet(NUAGES) || image.arriere.w <= 0.0 {
         return vec4f(0.0, 0.0, 0.0, 1.0);
     }
     let part = 1.0 - smoothstep(0.6 * VOLUME_MAX, 0.95 * VOLUME_MAX, point_a(r, s));
-    let v = textureLoad(volume_plein, vec2i(place), 0);
+    let v = volume_devant(place, true);
     return mix(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(v.rgb * UNITE_VOLUME, v.a), part);
 }
 
@@ -456,7 +477,7 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
             dessus = air_entre(r, entree, ici, 8, ici);
         }
         if part > 0.0 {
-            volume = textureLoad(volume_plein, vec2i(place.xy), 0);
+            volume = volume_devant(place.xy, false);
             volume = vec4f(volume.rgb * UNITE_VOLUME, volume.a);
         }
         var plate = Nappe(vec3f(0.0), 1.0);

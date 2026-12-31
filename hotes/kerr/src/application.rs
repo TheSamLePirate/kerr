@@ -956,7 +956,7 @@ impl Application {
                     for t in c.tuiles(TUILES_PAR_IMAGE) {
                         s.poser(&g.p, t.carte, t.cle, t.tuile.as_ref());
                     }
-                    for d in s.demander(&cliche, taille) {
+                    for d in s.demander(&cliche, g.moteur.effets.taille(taille)) {
                         let (carte, cle) = (d.carte, d.cle);
                         if !c.demander(d) {
                             s.abandonner(carte, cle);

@@ -163,6 +163,10 @@ impl Banc {
 
     /// Charge les cartes de nuages en pleine finesse, et rend la scène d'avant.
     fn nuages_fins(&mut self) -> SceneGpu {
+        self.nuages_fins_et(&Archives::default())
+    }
+
+    fn nuages_fins_et(&mut self, archives: &Archives) -> SceneGpu {
         let mut prets = self.prets.clone();
         let taches: Vec<_> = taches(&self.scene)
             .into_iter()
@@ -181,12 +185,7 @@ impl Banc {
         let fine = self
             .moteur
             .atelier()
-            .charger(
-                &self.p,
-                &self.scene,
-                &|f| prets.get(f).cloned(),
-                &Archives::default(),
-            )
+            .charger(&self.p, &self.scene, &|f| prets.get(f).cloned(), archives)
             .unwrap();
         std::mem::replace(&mut self.gpu, fine)
     }
@@ -1068,6 +1067,185 @@ fn chaque_effet_s_eteint() {
         }
     }
     assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// Une crête se dessine sans marches, devant un autre sol comme devant les nuages. Le juge : la même vue calculée bien plus grande,
+/// puis réduite. Défauts remis : la Lune ne gardait qu'un des deux sols, la Terre collait les nuages d'un seul côté.
+#[test]
+fn les_cretes_n_ont_pas_de_marches() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let direction = |(lon, lat): (f64, f64)| {
+        let (lon, lat) = (lon.to_radians(), lat.to_radians());
+        Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat))
+    };
+    let (sur_la_lune, sur_terre) = ((3.0, 2.0), (6.87, 41.0));
+    let archives = Archives {
+        tables: [
+            (
+                "fin/lune-relief.ktui".to_owned(),
+                table_de_lieu(direction(sur_la_lune), 7),
+            ),
+            (
+                "fin/terre-relief.ktui".to_owned(),
+                table_de_lieu(direction(sur_terre), 9),
+            ),
+        ]
+        .into(),
+        pile: 128,
+    };
+    let fines = b.nuages_fins_et(&archives);
+    // Des collines en damier, de mille mètres.
+    let collines = |cle: Cle, serre: f64| {
+        let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+        let v = (0..GRAND * GRAND)
+            .map(|i| {
+                let d = direction_de_tuile(cle, place(i % GRAND), place(i / GRAND));
+                (1_000.0 * (1.0 + sin(d.y * serre) * sin(d.z * serre))) as i16
+            })
+            .collect();
+        Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0))
+    };
+    // Sans les ombres ni les petits cratères : leurs bords ont leurs propres prises.
+    b.moteur.effets.ombres_relief = false;
+    b.moteur.effets.ombres_nuages = false;
+    b.moteur.effets.detail_lune = false;
+    b.moteur.effets.detail_sol = false;
+    b.moteur.effets.halo = false;
+    let fois = if b.lent() { 2 } else { 4 };
+    let grande = b.p.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: TAILLE.0 * fois,
+            height: TAILLE.1 * fois,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: b.image.format(),
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let (l, h, n) = (TAILLE.0 as usize, TAILLE.1 as usize, fois as usize);
+    let mut lus = Vec::new();
+    // Des crêtes l'une devant l'autre sur la Lune, des crêtes devant les nuages sur Terre.
+    for (corps, lieu, sol, haut, champ, serre, t) in [
+        (
+            "lune",
+            sur_la_lune,
+            1_500.0,
+            85.0,
+            20.0,
+            900.0,
+            date(2026, 12, 18, 1, 30),
+        ),
+        (
+            "terre",
+            sur_terre,
+            300.0,
+            92.0,
+            38.0,
+            1_500.0,
+            date(2026, 10, 2, 8, 30),
+        ),
+    ] {
+        let rayon = if corps == "lune" { 1.75e6 } else { 6.39e6 };
+        let mut p = point(corps, corps, lieu, rayon, champ);
+        p.solidaire = true;
+        let rang = b
+            .systeme
+            .rang(&Nom::new(&format!("kerr:{corps}")).unwrap())
+            .unwrap();
+        // On descend en regardant le sol, puis on lève les yeux.
+        for etape in 0..5 {
+            p.ecart.1 = Radians::depuis_degres(if etape < 4 { 0.0 } else { haut });
+            let c = b.cliche(&p, t);
+            loop {
+                let demandes = b.gpu.demander(&c, TAILLE);
+                if demandes.is_empty() {
+                    break;
+                }
+                for d in demandes {
+                    b.gpu.poser(&b.p, d.carte, d.cle, Some(&collines(d.cle, serre)));
+                }
+            }
+            p.distance.0 -= b.gpu.survol(&c, rang).unwrap() - sol;
+        }
+        let c = b.cliche(&p, t);
+        let mut petite = b.rendre(&c).0;
+        let mut large = b.dessiner(&c, true, &grande).0;
+        for _ in 0..12 {
+            large = b.dessiner(&c, false, &grande).0;
+        }
+        b.rendre(&c);
+        for _ in 0..12 {
+            petite = b.suivre(&c, false).0;
+        }
+        let juste: Vec<f64> = (0..l * h)
+            .map(|k| {
+                let (x, y) = (k % l * n, k / l * n);
+                (0..n * n)
+                    .map(|j| f64::from(large[(y + j / n) * l * n + x + j % n][1]))
+                    .sum::<f64>()
+                    / (n * n) as f64
+            })
+            .collect();
+        // Aux bords francs seulement, unis de part et d'autre : de combien le point s'écarte du juste, en part du contraste.
+        // Le bord d'un sol sur le ciel noir se juge ailleurs.
+        let (mut faute, mut contraste, mut bords) = (0.0, 0.0, 0);
+        for y in 2..h - 2 {
+            for x in 0..l {
+                let k = y * l + x;
+                let (a, z) = (juste[k - l], juste[k + l]);
+                let d = (a - z).abs();
+                let uni = (juste[k - 2 * l] - a).abs().max((juste[k + 2 * l] - z).abs()) < 0.1 * d;
+                if uni && d > 0.3 * a.max(z) && a.min(z) > 0.02 * a.max(z) {
+                    faute += (f64::from(petite[k][1]) - juste[k]).abs();
+                    contraste += d;
+                    bords += 1;
+                }
+            }
+        }
+        if let Ok(d) = std::env::var("KERR_VOIR") {
+            std::fs::write(format!("{d}/{corps}.rgba"), b.suivre(&c, false).1).unwrap();
+        }
+        println!("{corps} : {bords} points de bord, faute {:.4}", faute / contraste);
+        lus.push((bords, faute / contraste));
+    }
+    b.gpu = fines;
+    // Mesuré : 0,143 et 0,102. Défauts remis : 0,220 et 0,234.
+    assert!(lus.iter().all(|v| v.0 > 100), "{lus:?}");
+    assert!(lus[0].1 < 0.16 && lus[1].1 < 0.125, "{lus:?}");
+}
+
+/// Une image calculée plus petite puis agrandie reste la même image : même clarté, même cadrage, aucun liseré. Et revenir à la
+/// définition pleine rend l'image pleine.
+#[test]
+fn l_image_agrandie_reste_la_meme() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let p = Point {
+        solidaire: true,
+        ..point("lune", "lune", (-11.0, -43.0), 1.94e6, 35.0)
+    };
+    let c = b.cliche(&p, date(2027, 1, 17, 1, 0));
+    let clarte = |i: &[u8]| i.iter().map(|v| f64::from(*v)).sum::<f64>() / i.len() as f64;
+    let pleine = b.rendre(&c).1;
+    let mut avant = 0.0;
+    for part in [0.75, 0.5] {
+        b.moteur.effets.definition = part;
+        let agrandie = b.rendre(&c).1;
+        let ecart = comparer(&pleine, &agrandie).0;
+        let (a, z) = (clarte(&pleine), clarte(&agrandie));
+        println!("définition {part} : écart {ecart:.2} niveau, clarté {a:.2} et {z:.2}");
+        assert!(ecart > avant && ecart < 1.5, "{part} : {ecart}");
+        assert!((a - z).abs() < 0.8, "{part} : {a} et {z}");
+        avant = ecart;
+    }
+    b.moteur.effets.definition = 1.0;
+    assert!(comparer(&pleine, &b.rendre(&c).1).0 < 0.05);
 }
 
 /// L'air lu dans son volume est celui que chaque point calculerait seul, avec bien plus de pas : du ras du sol à l'orbite,

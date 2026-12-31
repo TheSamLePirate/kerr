@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Crêtes sans marches, définition au choix
+
+- **Marches d'escalier sur les crêtes.** Le maillage donne quatre prises par point, mais deux endroits n'en gardaient qu'une. Sur la Lune, un point à cheval sur une crête et le sol derrière prenait la seule couleur du plus proche. Sur Terre, il collait à tout le point les nuages d'un seul côté : une montagne sombre se découpait sur le ciel, avec des points bleus. Chaque côté prend maintenant ce qui lui revient, lu chez le voisin qui le montre (principe de SRAA, NVIDIA 2011). Rien n'est redessiné.
+- **Preuve.** `les_cretes_n_ont_pas_de_marches` compare aux mêmes vues calculées quatre fois plus grandes. Écart aux bords, en part du contraste : Lune 0,143, Terre 0,102. Défauts remis : 0,220 et 0,234. Temps inchangé sur M1 Max, à la mesure près.
+- **Réglage « Définition de l'image »**, de 50 à 100 %. L'image se calcule plus petite, puis s'agrandit en suivant les contours : EASU, de FidelityFX Super Resolution 1 (AMD, MIT). Choisi parce qu'il tient en une passe sur M1 et Direct3D 12, sans vecteurs de mouvement ; MetalFX n'existe que sur Mac. Textes et instruments restent à la définition de l'écran. **100 % par défaut**, sans changer un point : la baisser est une décision de Sam.
+- **Mesures, M1 Max, 3 024 × 1 890, image entière, au plus court**, à 100, 75, 66 et 50 %. Chamonix, à hauteur d'homme : 32,6 ms, 24,3, 20,0, 14,9. Tycho debout : 14,5, 12,6, 10,9, 8,6. Écart moyen à l'image pleine sur l'essai : 0,27 niveau à 75 %, 0,46 à 50 %.
+- **Essayé sans gain** : couper `nuager` par des branches selon l'altitude.
+- **Limites.** À 50 %, les petits cratères lointains disparaissent et les crêtes s'épaississent. Une crête à moins de 3 % de distance de ce qu'elle cache garde ses marches.
+
 ## 2026-12-31 · J03 · Seconde relecture indépendante : ne pas clore, sept constats, tous repris
 
 Relecture de `e496d70` par un autre agent, sans mes conclusions. Chaque constat est reproduit avant d'être corrigé, et son défaut remis fait échouer l'essai.

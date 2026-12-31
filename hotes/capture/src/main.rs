@@ -7,7 +7,8 @@
 //! sol=<hauteur au-dessus du sol sous la caméra, en mètres : remplace la distance>,
 //! pas-nuages=<pas du volume, 0 : plats>,
 //! sans=<effets éteints, séparés par des virgules : etoiles, nuages, ombres-nuages, ombres-air, ombres-relief, detail-lune, detail-sol, air, villes, reflets,
-//! relief, halo>, maille-nuages=1 à 4, contraste=1.25, couleur=1.15.
+//! relief, halo>, maille-nuages=1 à 4, contraste=1.25, couleur=1.15,
+//! definition=0.5 à 1 : part du côté de l'image réellement calculée, le reste est agrandi.
 //!
 //! Film : film=<images> et fin-longitude, fin-latitude, fin-distance, fin-haut, fin-droite, fin-cap, fin-champ. La sortie est alors une
 //! suite d'images brutes RGBA, à donner à ffmpeg. En attendant l'outil vidéo de J04.
@@ -117,6 +118,7 @@ fn executer(args: &[String]) -> Resultat<()> {
             "contraste" => effets.contraste = v.parse()?,
             "couleur" => effets.couleur = v.parse()?,
             "maille-nuages" => effets.maille_nuages = v.parse()?,
+            "definition" => effets.definition = v.parse()?,
             "sans" => {
                 for e in v.split(',') {
                     *match e {

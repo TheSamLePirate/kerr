@@ -12,6 +12,8 @@ Les données de `contenu/` ont leur origine et leur licence dans [`contenu/ORIGI
 
 **Diffusion multiple de l'air** (`crates/rendu/src/shaders/tables.wgsl`) : écrite d'après l'article de Sébastien Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique*, 2020. Paramétrage des tables d'après Éric Bruneton et Fabrice Neyret, 2008.
 
+**Agrandissement de l'image** (`crates/rendu/src/shaders/agrandir.wgsl`) : adapté d'EASU, de [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR), licence MIT, © 2021 Advanced Micro Devices, Inc. Même texte de licence MIT que ci-dessous.
+
 **Formes et lumière des nuages** (`crates/rendu/src/formes.rs`, `shaders/nuages.wgsl`, `pres.wgsl`, `lueur.wgsl`) : visibilité du Soleil rangée dans un volume, lumière rebondie en trois ordres et bourgeons, adaptés de `sat-clouds-lab` (Sam, 2026) et de [cloud-lab](https://github.com/lovisdotio/cloud-lab), licence MIT, © Lovis Odin.
 
 **Nuages du 2 octobre 2026** (`contenu/terre/nuages`) : produits VIIRS de NOAA-20 et NOAA-21, [données ouvertes de la NOAA](https://registry.opendata.aws/noaa-jpss/), dérivées et moyennées. La NOAA n'approuve pas ce programme.

@@ -47,11 +47,16 @@ enum Genre {
     Dose(fn(&mut Effets) -> &mut f32, f32, f32),
 }
 
-const LIGNES: [Ligne; 18] = [
+const LIGNES: [Ligne; 19] = [
     Ligne {
         cle: "niveau",
         nom: "Niveau",
         genre: Genre::Niveau,
+    },
+    Ligne {
+        cle: "definition",
+        nom: "Définition de l'image",
+        genre: Genre::Dose(|e| &mut e.definition, 0.5, 1.0),
     },
     Ligne {
         cle: "etoiles",
@@ -183,7 +188,7 @@ impl Reglages {
             .collect()
     }
 
-    /// Niveau dont on ne s'est pas écarté. Étoiles, contraste et couleur sont affaire de goût : ils ne comptent pas.
+    /// Niveau dont on ne s'est pas écarté. Étoiles, contraste et couleur sont affaire de goût, la définition d'écran : ils ne comptent pas.
     fn niveau(&self) -> Option<usize> {
         (0..NIVEAUX.len()).find(|&i| {
             let n = niveau(i);
@@ -191,6 +196,7 @@ impl Reglages {
                 etoiles: n.etoiles,
                 contraste: n.contraste,
                 couleur: n.couleur,
+                definition: n.definition,
                 ..self.effets
             } == n
         })
@@ -239,6 +245,7 @@ impl Reglages {
             etoiles: self.effets.etoiles,
             contraste: self.effets.contraste,
             couleur: self.effets.couleur,
+            definition: self.effets.definition,
             ..niveau(n)
         };
     }

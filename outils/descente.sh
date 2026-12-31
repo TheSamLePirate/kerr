@@ -1,6 +1,6 @@
 #!/bin/sh
 # De l'orbite au sol et retour, dans la vraie fenêtre : un seul trajet, sans coupure, mesuré par altitude. 80 s.
-#   sh outils/descente.sh <programme kerr> <dossier de sortie> [longitude latitude] [date] [terre|lune] [taille]
+#   sh outils/descente.sh <programme kerr> <dossier de sortie> [longitude latitude] [date] [terre|lune] [taille] [définition]
 #   Tycho, sur la Lune : … -11.36 -43.31 2027-01-17T01:00:00Z lune
 # Avec les archives du Mont-Blanc (contenu/telecharger.sh), le sol y va jusqu'au mètre. Ailleurs, jusqu'à la carte.
 set -eu
@@ -15,6 +15,8 @@ date=${5:-2026-10-02T08:30:00Z}
 astre=${6:-terre}
 # La vraie fenêtre d'un MacBook Pro 14 pouces : 3024x1890.
 taille=${7:-1920x1080}
+# Part du côté de l'image réellement calculée, de 0.5 à 1. Le reste est agrandi.
+definition=${8:-1}
 if [ "$astre" = lune ]; then
   haut="Le relief et ses ombres se précisent. Aucun saut de lumière ni de forme."
   milieu="Les petits cratères apparaissent sans surgir."
@@ -30,6 +32,7 @@ glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i
 {
   echo "titre Descente de l'orbite jusqu'au sol, puis retour"
   echo "0 etape On se place au-dessus du lieu | L'astre tourne sans à-coup jusqu'au lieu."
+  echo "0 effet definition $definition"
   echo "0 date $date"
   echo "0 aller kerr:$astre"
   echo "5 lieu $longitude $latitude"

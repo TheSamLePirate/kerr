@@ -116,6 +116,36 @@ fn lire_ancien(place: vec2f) -> vec3f {
     return s / (m.x * m.y + m.x * a.y + a.x * m.y + e.x * m.y + m.x * e.y);
 }
 
+// Une crête devant un autre sol : ce point d'image couvre les deux. La couleur rangée est celle du plus proche. L'autre se lit chez le
+// voisin qui le montre, et compte pour la part de ses prises. Rien à redessiner.
+fn deux_sols(ici: vec2i) -> vec3f {
+    let c = textureLoad(ancien, ici, 0).rgb;
+    var t: vec4f;
+    var proche = 1e9;
+    for (var k = 0; k < 4; k++) {
+        t[k] = textureLoad(sol_vu, ici, k).r;
+        proche = min(proche, select(1e9, t[k], t[k] > 0.0));
+    }
+    let vus = select(vec4f(0.0), vec4f(1.0), t > vec4f(0.0));
+    let autres = vus * select(vec4f(0.0), vec4f(1.0), t >= vec4f(1.03 * proche));
+    let n = dot(autres, vec4f(1.0));
+    if n < 0.5 {
+        return c;
+    }
+    let loin = dot(t, autres) / n;
+    var derriere = c;
+    var pire = 0.5 * (loin - proche);
+    for (var i = 0; i < 9; i++) {
+        let v = textureLoad(ancien, clamp(ici + vec2i(i % 3, i / 3) - 1, vec2i(0), vec2i(image.taille.xy) - 1), 0);
+        let ecart = abs(relire_distance(v.a) - loin);
+        if v.a > 0.0 && ecart < pire {
+            pire = ecart;
+            derriere = v.rgb;
+        }
+    }
+    return mix(c, derriere, n / dot(vus, vec4f(1.0)));
+}
+
 // Pose ce sol dans l'image, avec ses bords.
 @fragment
 fn poser_lisse(@builtin(position) place: vec4f) -> @location(0) vec4f {
@@ -123,5 +153,5 @@ fn poser_lisse(@builtin(position) place: vec4f) -> @location(0) vec4f {
     if part <= 0.0 {
         discard;
     }
-    return vec4f(exposer(textureLoad(ancien, vec2i(place.xy), 0).rgb) * part, part);
+    return vec4f(exposer(deux_sols(vec2i(place.xy))) * part, part);
 }
