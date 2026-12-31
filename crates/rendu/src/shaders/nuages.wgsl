@@ -915,24 +915,23 @@ fn marcher_loin(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, b:
             // Une autre nappe, au-dessus ou au-dessous : ne pas l'enjamber.
             borne = min(borne, max(0.8 * k.autre / raide, fin_ici));
             let hasard = (0.7 + 0.6 * graine) * hate;
-            var vers_bord = hasard;
-            saut = borne;
+            saut = borne * hasard;
             var dehors = k.c < 0.008;
             if !dehors {
+                // Tirage au sort et hâte n'allongent que la recherche : jamais au-delà du bord connu. Un saut tiré un peu long passait
+                // par-dessus une nappe mince, et le sol se voyait au travers en une trame de points.
+                let entree = (0.1 + 0.4 * graine) * fin_ici;
                 if k.h >= k.sommet {
-                    saut = select(borne, min(borne, (k.h - k.sommet) * m / -vertical + (0.1 + 0.4 * graine) * fin_ici), vertical < 0.0);
-                    vers_bord = select(hasard, 1.0, saut < borne);
+                    saut = select(saut, min(saut, (k.h - k.sommet) * m / -vertical + entree), vertical < 0.0);
                     dehors = true;
                 } else if k.h <= k.base {
-                    saut = select(borne, min(borne, (k.base - k.h) * m / vertical + (0.1 + 0.4 * graine) * fin_ici), vertical > 0.0);
-                    vers_bord = select(hasard, 1.0, saut < borne);
+                    saut = select(saut, min(saut, (k.base - k.h) * m / vertical + entree), vertical > 0.0);
                     dehors = true;
                 } else {
-                    saut = max(k.libre, min(borne, max(1.2 * fin_ici, 0.3 * mince * smoothstep(60.0 * m, 400.0 * m, largeur))));
+                    saut = hasard * max(k.libre, min(borne, max(1.2 * fin_ici, 0.3 * mince * smoothstep(60.0 * m, 400.0 * m, largeur))));
                 }
             }
-            // Tirage au sort et hâte ne raccourcissent que la recherche : un saut calculé jusqu'à un bord reste exact.
-            saut = min(saut * vers_bord, jusqu_au_plein(retour, (*e).s));
+            saut = min(saut, jusqu_au_plein(retour, (*e).s));
             retour.dehors = k.bord;
             (*e).s += saut;
             dedans = 0.0;
