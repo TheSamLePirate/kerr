@@ -6,13 +6,16 @@ on:
     inputs:
       lots:
         description: "Étapes de plan.txt, un lot par machine"
-        default: '["ecran sonde images dxdiag scene", "ref2 visite fixe", "ref3 endurance retrait"]'
+        default: >-
+          [{"os": "windows-2022", "etapes": "ecran sonde ref2"}, {"os": "windows-2022", "etapes": "images"},
+          {"os": "windows-latest", "etapes": "images scene dxdiag"}, {"os": "windows-2022", "etapes": "visite endurance"},
+          {"os": "windows-2022", "etapes": "ref3 retrait fixe"}]
 permissions:
   contents: read
 jobs:
   seance:
-    # Même Windows que la machine louée.
-    runs-on: windows-2022
+    # windows-2022 : même système que la machine louée. windows-latest : même WARP que la CI ordinaire.
+    runs-on: ${{ matrix.lot.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -44,7 +47,7 @@ jobs:
       - name: Séance
         shell: powershell
         env:
-          LOT: ${{ matrix.lot }}
+          LOT: ${{ matrix.lot.etapes }}
         run: |
           $ErrorActionPreference = 'Continue'
           $w = "$PWD\scripts\outils\windows"

@@ -252,6 +252,13 @@ public static class Ecrans {
   // 0 : réussi. Devient l'écran principal.
   public static int Choisir(string nom, uint l, uint h, uint hz) {
     var m = Neuf(); m.L = l; m.H = h; m.Hz = hz; m.Bits = 32; m.Champs = 0x20 | 0x40000 | 0x80000 | 0x100000 | 0x400000;
+    // Les autres passent à droite : Windows refuse sans le dire deux écrans à l'origine.
+    int x = (int)l;
+    foreach (var e in Lister()) if (e.Nom != nom && (e.Etat & 1) != 0) {
+      var o = Neuf(); if (!EnumDisplaySettingsExW(e.Nom, -1, ref o, 0)) continue;
+      o.X = x; o.Y = 0; o.Champs = 0x20; x += (int)o.L;
+      ChangeDisplaySettingsExW(e.Nom, ref o, IntPtr.Zero, 0x10000001, IntPtr.Zero);
+    }
     int r = ChangeDisplaySettingsExW(nom, ref m, IntPtr.Zero, 0x10000001 | 0x10, IntPtr.Zero);
     return r != 0 ? r : Appliquer(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
   }
