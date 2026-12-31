@@ -150,13 +150,8 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre: f32) -> vec3f {
             total += mer * (direct * smoothstep(0.0, 0.02, mu) * eclat + diffus / PI * fv);
         }
     }
-    let soir = 1.0 - smoothstep(-0.10, 0.05, hauteur_soleil);
-    if !effet(VILLES) || soir <= 0.0 {
-        return total;
+    if effet(VILLES) && soir(hauteur_soleil) > 0.0 {
+        total += lumiere_des_villes(lire_cube(nuit, n, q).r, hauteur_soleil);
     }
-    // Sodium en périphérie, diodes plus blanches dans les centres denses. Éteintes le jour.
-    let code = lire_cube(nuit, n, q).r;
-    let villes = select(pow((code + 0.055) / 1.055, 2.4), code / 12.92, code <= 0.04045);
-    total += mix(vec3f(1.55, 0.88, 0.32), vec3f(1.2, 0.97, 0.72), sqrt(villes)) * (villes * soir * corps.a.z);
     return total;
 }

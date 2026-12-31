@@ -648,8 +648,9 @@ struct Marche {
     s: f32,
     place: f32,
     poids: f32,
-    // Ce que les colonnes vues laissent passer en désordre.
+    // Ce que les colonnes vues laissent passer en désordre, et leur épaisseur optique, multipliée par cette part.
     trouble: f32,
+    epaisseur: f32,
     u: vec3f,
     mu: f32,
     direct: vec3f,
@@ -743,6 +744,12 @@ fn avancer(e: ptr<function, Marche>, extinction: f32, pas: f32) -> f32 {
     (*e).passe *= etape;
     (*e).s += pas;
     return vu;
+}
+// Ce qu'une colonne ne renvoie pas la traverse, en désordre.
+fn troubler(e: ptr<function, Marche>, k: Goutte, vu: f32, vertical: f32) {
+    let part = vu * (1.0 - min(renvoi(k.tau / (0.35 + max(-vertical, 0.12))) / couvre(k.tau), 1.0));
+    (*e).trouble += part;
+    (*e).epaisseur += part * k.tau;
 }
 // Croissance des pas dans un nuage : près de la caméra, l'intérieur se lit, ils grandissent moins vite.
 fn croissance(largeur: f32) -> f32 {
@@ -848,7 +855,9 @@ fn marcher_pres(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, b:
         dedans += 1.0;
         // Dans un nuage dense, ce qu'on voit vient du premier libre parcours, pas du milieu du pas.
         let vu_a = (*e).s + min(0.5 * pas, 0.7 / k.extinction);
-        noter(o, vu_a, k, avancer(e, k.extinction, pas), 4.0 * fin);
+        let vu = avancer(e, k.extinction, pas);
+        noter(o, vu_a, k, vu, 4.0 * fin);
+        troubler(e, k, vu, dot(r.d, normalize(p)));
         if serre < 1.0 {
             // Une image de contrôle éclaire chaque point, sans carnet.
             eclairer_notes(e, o, r, true);
@@ -966,7 +975,7 @@ fn marcher_loin(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, b:
         if serre < 1.0 {
             eclairer_notes(e, o, r, false);
         }
-        (*e).trouble += vu * (1.0 - min(renvoi(k.tau / (0.35 + max(-vertical, 0.12))) / couvre(k.tau), 1.0));
+        troubler(e, k, vu, vertical);
     }
 }
 
@@ -990,8 +999,13 @@ fn eclairer_notes(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, 
     (*o).combien = 0;
 }
 
+// Niveau d'un cube de ce côté où un point couvre cette largeur [rayons].
+fn niveau_flou(cote: u32, largeur: f32) -> f32 {
+    return max(log2(largeur * f32(cote)), 0.0);
+}
+
 fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volume {
-    var e = Marche(vec3f(0.0), 1.0, a, 0.0, 0.0, 0.0, vec3f(0.0), 0.0, vec3f(0.0), vec3f(0.0), -1.0e9);
+    var e = Marche(vec3f(0.0), 1.0, a, 0.0, 0.0, 0.0, 0.0, vec3f(0.0), 0.0, vec3f(0.0), vec3f(0.0), -1.0e9);
     // Au-delà du budget courant, les pas se resserrent d'autant : une image de contrôle va plus fin, pas plus loin.
     let serre = min(20.0 / image.arriere.w, 1.0);
     TIRAGE = 0.9 * graine;
@@ -1007,10 +1021,21 @@ fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volu
     v.lumiere = e.lumiere;
     // De près, un nuage cache le sol. De loin, sa lumière et celle du sol se mêlent dans un même point.
     v.passe = max((e.passe - RESTE) / (1.0 - RESTE), 0.0);
-    if touche_le_sol(r) {
-        v.passe = min(v.passe + e.trouble, 1.0);
-    }
     v.s = select(0.5 * (a + b), e.place / max(e.poids, 1e-6), e.poids > 1e-4);
+    if e.trouble > 0.0 && touche_le_sol(r) {
+        // Chaque point du nuage reçoit la lumière du sol sur une largeur égale à sa hauteur. Un point d'image aussi large garde le sol
+        // tel quel. Plus fin, il n'en voit que la moyenne : les quais d'un port se lisaient à travers une nappe épaisse.
+        let p = r.q + r.d * v.s;
+        let flou = max(altitude(p), 500.0) * corps.a.x;
+        let net = smoothstep(0.25, 1.0, point_a(r, v.s) / flou);
+        v.passe = min(v.passe + net * e.trouble, 1.0);
+        // Ce sol-là n'est éclairé que par ce que la même colonne laisse passer. Ses villes brillent d'elles-mêmes.
+        let n = normale(p);
+        let recue = (e.direct * max(e.mu, 0.0) / PI + e.ciel) * (1.0 - renvoi(e.epaisseur / e.trouble / (0.35 + max(e.mu, 0.0))));
+        let couleur = textureSampleLevel(jour, carte, n, niveau_flou(textureDimensions(jour).x, flou)).rgb;
+        let code = textureSampleLevel(nuit, carte, n, niveau_flou(textureDimensions(nuit).x, flou)).r;
+        v.lumiere += (1.0 - net) * e.trouble * (couleur * recue + lumiere_des_villes(code, dot(n, corps.lumieres[0].direction.xyz)));
+    }
     return v;
 }
 
