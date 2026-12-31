@@ -1173,6 +1173,39 @@ fn les_nuages_tiennent_en_mouvement() {
     assert!(fautes.is_empty(), "{fautes:?}");
 }
 
+/// Une trouée d'un point ou deux entre deux nuages, à l'horizon, garde la lumière du ciel. Ramener vers le voisinage la
+/// transparence sans la lumière en faisait un point noir.
+#[test]
+fn aucune_trouee_ne_devient_noire() {
+    let mut b = banc();
+    if b.lent() {
+        return;
+    }
+    let depart = b.moteur.effets;
+    let mut p = point("terre", "terre", (30.4, -4.6), 6.3835e6, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(82.0);
+    let c = b.cliche(&p, date(2026, 6, 21, 14, 0));
+    let reunies = b.rendre(&c).0;
+    b.moteur.effets.maille_nuages = 1;
+    let pleine = b.rendre(&c).0;
+    b.moteur.effets = depart;
+    let (l, h) = (TAILLE.0 as usize, TAILLE.1 as usize);
+    let mut noirs = 0;
+    for y in 1..h - 1 {
+        for x in 1..l - 1 {
+            let autour = (0..9).map(|k| pleine[(y + k / 3 - 1) * l + x + k % 3 - 1][1]);
+            let plus_sombre = autour.fold(f32::MAX, f32::min);
+            noirs += usize::from(reunies[y * l + x][1] < 0.6 * plus_sombre);
+        }
+    }
+    println!("points noirs : {noirs}");
+    assert!(
+        noirs == 0,
+        "{noirs} points plus sombres que tout ce qui les entoure"
+    );
+}
+
 /// De loin une nappe, de près un volume : au raccord, la même lumière. Le fondu cacherait sinon un changement d'éclat.
 #[test]
 fn nappe_et_volume_ont_le_meme_eclat() {

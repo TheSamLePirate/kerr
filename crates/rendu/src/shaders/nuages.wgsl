@@ -796,21 +796,28 @@ fn ombre_pres(p: vec3f, u: vec3f, mu: f32, largeur: f32) -> vec2f {
         return vec2f(1.0, 0.0);
     }
     let haut = (proches[2].haut.w - altitude(p)) * m / mu;
-    // Le Soleil a un disque : plus le nuage est haut, plus le bord de son ombre est doux.
-    let sol = min(largeur, 3.0e-5);
-    var s = bas;
-    var tau = 0.0;
-    for (var i = 0; i < 24 && s < haut && tau < 9.0; i++) {
-        let g = goutte_pres(p + u * s, max(sol, 0.0093 * s));
-        if g.extinction <= 0.0 {
-            s += max(g.libre, 60.0 * m);
-        } else {
-            let pas = 90.0 * m;
-            tau += g.extinction * pas;
-            s += pas;
-        }
+    let km = 0.001 / m;
+    // La profondeur du nuage est déjà rangée dans la lumière des volumes : ne reste à chercher que son bord.
+    let fond = lumiere_sous(tau_lueur(relire_pres(p + u * bas, u, clamp(log2(largeur / (62.0 * m)), 0.0, 3.0)).v.r));
+    if fond > 0.995 {
+        return vec2f(1.0, part);
     }
-    return vec2f(lumiere_sous(tau), part);
+    var s = bas;
+    var couvert = 0.0;
+    for (var i = 0; i < 32 && s < haut && couvert < 1.0; i++) {
+        let q = p + u * s;
+        let lu = lire_forme(q);
+        // Le Soleil a un disque : plus le nuage est haut, plus le bord de son ombre est doux. Et jamais plus net que l'image.
+        let bord = max(2.0 * largeur, 0.0093 * s) * km;
+        if vide_ici(lu.f, lu.garde) {
+            s += max(libre_pres(lu.f, bord) / km, 60.0 * m);
+            continue;
+        }
+        let d = finir(lu.f, q * km, bord, lu.garde).y;
+        couvert = max(couvert, smoothstep(-0.5 * bord, 0.5 * bord, d));
+        s += max(franchir(d, lu.f.z, bord) / km, 45.0 * m);
+    }
+    return vec2f(mix(1.0, fond, couvert), part);
 }
 
 // Part de la lumière qui atteint le sol à travers les nuages, vers la source u.

@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Ombres douces des nuages, et plus un point noir à l'horizon
+
+- **Ombres au sol.** Leur bord tout ou rien faisait un escalier, et leur profondeur, comptée par pas de 90 m, un moutonnement. La profondeur était déjà rangée dans le volume de lumière : elle s'y relit. Le trajet vers le Soleil ne cherche plus que le bord, avec la pénombre du disque solaire et jamais plus fin que l'image. Le cœur d'un nuage épais fait maintenant une ombre vraiment sombre. Même temps de calcul.
+- **Points noirs.** Une trouée d'un point ou deux entre deux nuages, vers l'horizon, devenait noire. L'accumulation ramenait l'image précédente vers ses voisins canal par canal : la transparence se refermait, sans rendre la lumière. Les quatre canaux reviennent maintenant ensemble. À l'arrêt, l'histoire garde aussi plus de liberté.
+- **Fausse piste.** Le budget de pas, quoique épuisé sur ces rayons, n'y était pour rien : doublé ou terminé en moyenne, l'écart à une référence fine reste le même. Rien n'a été ajouté.
+- **Preuve.** `aucune_trouee_ne_devient_noire` : 47 points noirs avec l'ancien code, 0 avec le nouveau. Contre une image de référence à 400 pas, vue d'avion : 0,82 % de points faux avant ce lot et le précédent, 0,21 % après.
+
 ## 2026-12-31 · J03 · Fissures dans les nuages proches
 
 - **Défaut.** Des traits sombres et nets coupaient les bords des cumulus, vus du sol et d'avion. Les volumes proches rangeaient dans un même nombre la distance au bord et le vide sûr, avec un saut de valeur entre les deux. Le mélange entre cases voisines en faisait un bond de plusieurs centaines de mètres, par-dessus la lisière.
