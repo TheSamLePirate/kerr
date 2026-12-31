@@ -11,6 +11,19 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Essayé sans gain** : couper `nuager` par des branches selon l'altitude.
 - **Limites.** À 50 %, les petits cratères lointains disparaissent et les crêtes s'épaississent. Une crête à moins de 3 % de distance de ce qu'elle cache garde ses marches.
 
+## 2026-12-31 · J03 · Un sol qui ne porte que ce qui sert
+
+- **Trouvé en mesurant, Mac mini M1.** Une branche jamais prise coûte par sa seule présence dans le programme : la retirer rapporte, l'alléger ne rapporte rien. D'où des programmes de la Terre choisis à chaque image : quand tout le sol visible a ses tuiles, sans la carte de base ; quand aucune tuile de relief ne se fond, sans le fondu.
+- **Le second sol, derrière une crête**, ne se dessine plus que sur les carrés de huit points qui en montrent un (`cretes.rs`). Il se calculait sur tout l'écran.
+- **Une lecture au lieu de plusieurs** pour le masque de la mer au sol (`lire_large`) et pour le grain avec sa pente (`bruit::avec_pentes`).
+- **Mesures, Mac mini M1, 1 920 × 1 080, `outils/tour.sh`, médianes de 90 images, même tête avant et après.** Immobile 31,3 → 26,6 ms ; lentement 29,4 → 25,3 ; vite 36,7 → 33,2 ; vite sans nuages 26,0 → 22,4 ; immobile sans nuages 20,0 → 15,6. Le tour rapide est au ras des 33,3 ms, pas en dessous : 32,6 et 33,2 selon le passage. Le surcoût du tour monte à 6,6 ms, sur 7 permis.
+- **Défaut trouvé avant la livraison.** Le programme sans carte de base servait aussi quand une archive n'a pas de tuile à un endroit : la mer unie n'y est pas écrite, et 148 des 384 tuiles larges du relief manquent. De la forêt devenait de la mer. Dix vues comparées ne l'avaient pas montré. `le_sol_couvert_garde_son_image` compare au programme entier, au milieu d'un lieu et à cheval sur son bord ; défaut remis, il échoue.
+- **Même image ?** Sur dix vues et un tour rapide, trois niveaux d'écart au plus, sauf dix-sept points d'une crête (quinze niveaux au pire), et sauf là où le grain inventé habille le sol (Himalaya, Var) : 0,3 à 0,4 niveau en moyenne, 34 au pire sur des points isolés, parce que la pente du grain est lue au lieu d'être calculée par différences.
+- **Essai rejeté.** Trier toute l'image en carrés, plein sol d'un côté, ciel de l'autre : 2,4 ms de plus.
+- **Coût au premier lancement.** Six programmes de plus. La toute première fois sur un M1, les créer tous prend 14,9 s contre 11,3 ; ensuite 0,29 s contre 0,27, macOS les garde. Les créer en parallèle ramène à 7,3 s, mesuré, pas encore fait.
+- **Récolte** (`recolter.py`). Le service de l'IGN dit « couche inconnue » quand il refuse un débit : c'est maintenant un refus avec pause, pas une absence. Un arrêt à l'heure dite se voit.
+- **Limites.** Direct3D 12 par la CI seulement, sans mesure de vitesse. Rien n'a été rejoué dans l'application.
+
 ## 2026-12-31 · J03 · Seconde relecture indépendante : ne pas clore, sept constats, tous repris
 
 Relecture de `e496d70` par un autre agent, sans mes conclusions. Chaque constat est reproduit avant d'être corrigé, et son défaut remis fait échouer l'essai.

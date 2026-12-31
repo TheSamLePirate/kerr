@@ -39,3 +39,5 @@ struct Formes {
 @group(1) @binding(25) var bruit: texture_3d<f32>;
 // Plus bas et plus haut sommet des nuages autour de chaque point. `bornes.rs`.
 @group(1) @binding(26) var nappes: texture_cube<f32>;
+// Première composante de `bruit`, et sa différence avec le point suivant dans les trois sens.
+@group(1) @binding(27) var bruit_du_sol: texture_3d<f32>;

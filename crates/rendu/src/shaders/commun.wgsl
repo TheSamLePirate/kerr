@@ -46,6 +46,8 @@ struct Aerien {
 @group(0) @binding(4) var volume_brume: texture_3d<f32>;
 @group(0) @binding(5) var volume_passe: texture_3d<f32>;
 @group(0) @binding(6) var<uniform> aerien: Aerien;
+// Carrés qui bordent une crête : colonne, ligne. `cretes.wgsl` les trouve.
+@group(0) @binding(7) var<storage, read> cretes: array<u32>;
 
 // Effets que le joueur allume ou éteint. Mêmes rangs que `Effets::bits`.
 const NUAGES = 1u;

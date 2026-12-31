@@ -193,6 +193,23 @@ fn borner(g: vec2f, autre: vec2f, echelle: f32) -> vec2f {
     return g * min(1.0, place / max(long, 1e-9));
 }
 
+// Une carte bien plus large que le point d'image : sa tuile la plus fine, une seule lecture. La part, en y, est nulle s'il faut
+// passer par `lire_fine`. Au sol, le masque de la mer a un point tous les 305 m et coûtait autant que la photo.
+fn lire_large(rang: u32, pile: texture_2d_array<f32>, s: sampler, l: Lieu, largeur: f32, reglage: vec4f) -> vec2f {
+    let niveau = u32(max(reglage.y, 0.0));
+    if reglage.z < 1.0 || largeur * TUILE * exp2(reglage.y) > 0.25 * 0.5 * PI {
+        return vec2f(0.0);
+    }
+    let ici = ranger(l, niveau);
+    let c = chercher(rang, l.face, ici.tuile, niveau);
+    let couche = (c >> 8u) & 511u;
+    // Dernier bit faux : aucune tuile, ou un niveau qui manque.
+    if (c >> 31u) == 0u || index_tuiles[rang].couches[couche].x < 1.0 {
+        return vec2f(0.0);
+    }
+    return vec2f(textureSampleLevel(pile, s, (ici.dans * TUILE + TUILE_MARGE) / TUILE_GRANDE, couche, 0.0).r, 1.0);
+}
+
 // Côté d'un point de la dernière tuile lue par `lire_fine` [rad]. Zéro : aucune.
 var<private> POINT_LU: f32 = 0.0;
 // Couleur fine en rgb, sa part en a. ex et ey : empreinte du point d'image.

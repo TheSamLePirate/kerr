@@ -11,7 +11,7 @@ dessus, l'image est la donnée elle-même. Demandée autrement, chaque point sau
 Service partagé : six connexions au plus. Sur un refus, une minute d'arrêt ou plus, puis trois. Au troisième, tout s'arrête.
 Relief LiDAR HD et BD ORTHO, © IGN, Licence Ouverte 2.0.
 """
-import concurrent.futures as cf, math, os, pathlib, sys, threading, time, urllib.error, urllib.request, zlib
+import collections, concurrent.futures as cf, math, os, pathlib, sys, threading, time, urllib.error, urllib.request, zlib
 import numpy as np
 
 TRAVAIL = pathlib.Path(sys.argv[1])
@@ -23,6 +23,8 @@ BLOC = 1024
 LIDAR, PHOTO = "IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.WGS84G", "ORTHOIMAGERY.ORTHOPHOTOS"
 
 verrou, refus, pause = threading.Lock(), [0], [0.0]
+# Ce que dit le service quand il n'a rien : à lire, pour ne pas prendre un refus pour un trou.
+raisons = collections.Counter()
 places = threading.Semaphore(6)
 
 
@@ -37,9 +39,15 @@ def demander(url):
                 r = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "fetch/1.0"}), timeout=60)
                 return r.read(), r.headers.get("Content-Type", "")
             except urllib.error.HTTPError as e:
-                if e.code in (400, 404):
+                corps = e.read(4000).decode("utf-8", "replace")
+                # Trop de demandes à la fois : le service de relief ne dit pas 429, il dit que sa couche n'existe pas. Une panne passagère
+                # (502, 504) demande la même pause.
+                debit = e.code in (429, 502, 503, 504) or e.code == 400 and "LayerNotDefined" in corps
+                if e.code in (400, 404) and not debit:
+                    with verrou:
+                        raisons[(e.code, " ".join(corps.split())[-160:])] += 1
                     return None
-                if e.code not in (429, 503):
+                if not debit:
                     raise
                 with verrou:
                     if time.time() > pause[0]:
@@ -122,3 +130,7 @@ if __name__ == "__main__":
             if faites % 200 == 0:
                 print(faites, "reçues", octets >> 20, "Mio", flush=True)
     print(QUOI, NIVEAU, faites, "reçues,", manquantes, "absentes,", refus[0], "refus,", octets >> 20, "Mio", flush=True)
+    if faites + manquantes < len(reste):
+        print("ARRÊT À L'HEURE DITE :", len(reste) - faites - manquantes, "restent, à relancer", flush=True)
+    for (code, texte), n in raisons.most_common(3):
+        print(n, "fois", code, texte)
