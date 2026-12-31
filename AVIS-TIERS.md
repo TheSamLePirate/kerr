@@ -14,6 +14,8 @@ Les données de `contenu/` ont leur origine et leur licence dans [`contenu/ORIGI
 
 **Bibliothèques Rust liées au programme** : leurs avis sont réunis dans `LICENCES-TIERS.txt`, livré avec chaque paquet et écrit par `kerr-controle licences`.
 
+**DirectX Shader Compiler** (versions Windows seulement) : © Microsoft Corporation et les auteurs de LLVM, sous licence [University of Illinois / NCSA](https://github.com/microsoft/DirectXShaderCompiler/blob/main/LICENSE.TXT). Compilé par le projet [mach-dxcompiler](https://github.com/hexops/mach-dxcompiler) et contenu dans le programme.
+
 **Catalogue d'étoiles** (`contenu/ciel/etoiles.keto`) : base HYG 4.1 de David Nash, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Le fichier dérivé, converti et trié par éclat, est sous la même licence.
 
 Texte de la licence de BakingLab :

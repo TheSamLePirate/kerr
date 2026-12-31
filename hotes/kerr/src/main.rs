@@ -22,6 +22,8 @@ mod mesures;
 #[cfg(any(target_os = "macos", windows))]
 mod parcours;
 #[cfg(any(target_os = "macos", windows))]
+mod pertes;
+#[cfg(any(target_os = "macos", windows))]
 mod reglages;
 
 #[cfg(any(target_os = "macos", windows))]

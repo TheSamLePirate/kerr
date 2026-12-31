@@ -31,7 +31,7 @@ pollster = "=1.0.3"
 # Metal et Direct3D 12 seulement (docs/DECISIONS.md, D-015).
 kerr-vue = { path = "crates/vue" }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
-wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "metal", "dx12", "counters"] }
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "metal", "dx12", "static-dxc", "counters"] }
 # Contenus : manifestes, reliefs compressés, photographies. Tous en Rust pur.
 flate2 = { version = "=1.2.0", default-features = false, features = ["rust_backend"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }

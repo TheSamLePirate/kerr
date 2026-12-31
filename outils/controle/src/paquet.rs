@@ -59,6 +59,13 @@ pub fn faire(racine: &Path, scenes: &str, programme: &Path, dossier: &Path) -> R
         copier(&racine.join(t), &dossier.join(t))?;
     }
     // Le programme dit pour quel système il est fait par son nom.
+    let lu = std::fs::read(programme).map_err(|e| vec![e.to_string()])?;
+    if let Some(d) = bibliotheque_absente(&lu) {
+        return Err(vec![format!(
+            "{} demande {d}, absente d'un Windows neuf",
+            programme.display()
+        )]);
+    }
     let cible = if nom.to_string_lossy().ends_with(".exe") {
         "x86_64-pc-windows-msvc"
     } else {
@@ -91,4 +98,42 @@ pub fn faire(racine: &Path, scenes: &str, programme: &Path, dossier: &Path) -> R
         archives.len(),
         octets >> 20
     ))
+}
+
+/// Bibliothèque de Visual C++ que ce programme demande. Son nom est écrit en clair dans la table des importations.
+fn bibliotheque_absente(programme: &[u8]) -> Option<&'static str> {
+    ["VCRUNTIME140", "MSVCP140"].into_iter().find(|d| {
+        programme
+            .windows(d.len())
+            .enumerate()
+            .any(|(i, m)| m.eq_ignore_ascii_case(d.as_bytes()) && fin_de_nom(&programme[i + d.len()..]))
+    })
+}
+
+/// « .dll », ou « _1.dll » pour la seconde partie de la même bibliothèque.
+fn fin_de_nom(suite: &[u8]) -> bool {
+    let s = suite.strip_prefix(b"_1").unwrap_or(suite);
+    s.get(..4).is_some_and(|s| s.eq_ignore_ascii_case(b".dll"))
+}
+
+#[cfg(test)]
+mod essais {
+    use super::bibliotheque_absente;
+
+    #[test]
+    fn une_bibliotheque_absente_de_windows_est_vue() {
+        assert_eq!(bibliotheque_absente(b"KERNEL32.dll\0d3d12.dll\0"), None);
+        assert_eq!(
+            bibliotheque_absente(b"message sur VCRUNTIME140 sans fichier"),
+            None
+        );
+        assert_eq!(
+            bibliotheque_absente(b"..\0VCRUNTIME140.dll\0"),
+            Some("VCRUNTIME140")
+        );
+        assert_eq!(
+            bibliotheque_absente(b"..\0vcruntime140_1.dll\0"),
+            Some("VCRUNTIME140")
+        );
+    }
 }

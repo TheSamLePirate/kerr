@@ -33,6 +33,7 @@ use crate::interface::{self, Bandeau, Contexte, chrono};
 use crate::lancement::Options;
 use crate::mesures::{Image, Mesures};
 use crate::parcours::Etape;
+use crate::pertes::Pertes;
 use crate::reglages::{self, Reglages};
 
 const FICHIER: &str = "partie.kerr";
@@ -42,6 +43,9 @@ const IMAGES_MAX: f64 = 120.0;
 const TUILES_PAR_IMAGE: usize = 4;
 /// Au-delà, le programme a été suspendu : la partie ne saute pas d'autant.
 const TROU: Duree = Duree::secondes(1);
+/// Essais pour retrouver la carte graphique après une perte, et pause entre deux.
+const ATTENTES_CARTE: u32 = 8;
+const PAUSE_CARTE: Duration = Duration::from_millis(750);
 
 struct Gpu {
     fenetre: Arc<Window>,
@@ -131,6 +135,10 @@ struct Application {
     sauvee: Option<Vec<u8>>,
     /// Reprises après une perte du GPU, et leur nombre au moment où le test en a provoqué une.
     reprises: u32,
+    /// Dernières pertes du GPU.
+    pertes: Pertes,
+    /// Une vraie carte graphique a déjà servi.
+    materiel: bool,
     perte_attendue: Option<u32>,
 }
 
@@ -182,6 +190,8 @@ pub fn executer(options: Options) -> Result<(), String> {
         erreur: None,
         sauvee: None,
         reprises: 0,
+        pertes: Pertes::default(),
+        materiel: false,
         perte_attendue: None,
         options,
     };
@@ -258,14 +268,31 @@ impl Application {
 
     fn preparer_gpu(&mut self, fenetre: Arc<Window>) -> Result<(), String> {
         let t = fenetre.inner_size();
-        let (p, surface) = Surface::ouvrir(
-            Arc::clone(&fenetre),
-            Adaptateur::Materiel,
-            (t.width, t.height),
-            self.options.avance,
-        )
-        .map_err(|e| e.to_string())?;
+        let ouvrir = || {
+            Surface::ouvrir(
+                Arc::clone(&fenetre),
+                Adaptateur::Materiel,
+                (t.width, t.height),
+                self.options.avance,
+            )
+            .map_err(|e| e.to_string())
+        };
+        let mut ouvert = ouvrir()?;
+        // Une carte que Windows redémarre manque quelques secondes : le rendu logiciel prendrait sa place pour de bon.
+        for _ in 0..ATTENTES_CARTE {
+            if !self.materiel || !ouvert.0.fiche().logiciel {
+                break;
+            }
+            drop(ouvert);
+            std::thread::sleep(PAUSE_CARTE);
+            ouvert = ouvrir()?;
+        }
+        let (p, surface) = ouvert;
         println!("{}", p.fiche());
+        if self.materiel && p.fiche().logiciel {
+            println!("carte graphique absente : rendu par le processeur, bien plus lent");
+        }
+        self.materiel |= !p.fiche().logiciel;
         let hz = fenetre
             .current_monitor()
             .and_then(|m| m.refresh_rate_millihertz());
@@ -1084,7 +1111,14 @@ impl Application {
             (ErreurGpu::Perdu(d), Some(f)) => {
                 println!("périphérique perdu ({d}), reprise");
                 self.reprises += 1;
-                self.preparer_gpu(f)
+                if self.pertes.noter(self.horloge.maintenant()) {
+                    self.preparer_gpu(f)
+                } else {
+                    Err(format!(
+                        "la carte graphique s'arrête sans cesse ({d}). Mettre son pilote à jour, ou baisser la qualité \
+                         de l'image"
+                    ))
+                }
             }
             (e, _) => Err(e.to_string()),
         };

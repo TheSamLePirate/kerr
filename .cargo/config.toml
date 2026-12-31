@@ -1,0 +1,3 @@
+# Un Windows neuf n'a pas les bibliothèques de Visual C++ : le programme les contient.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

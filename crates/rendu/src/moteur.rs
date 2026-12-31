@@ -30,7 +30,7 @@ const NIVEAUX_HALO: u32 = 7;
 /// Poids du niveau plus large à chaque agrandissement du halo.
 const LARGEUR_HALO: f64 = 0.65;
 /// Essais d'exposition d'une image isolée : la première mesure peut partir d'une image noire ou saturée.
-const REPRISES: usize = 3;
+const REPRISES: usize = 4;
 /// Exposition de départ : plein soleil.
 const DEPART: f32 = 5.0e-5;
 const TAILLE_ETOILE: usize = 48;
@@ -41,7 +41,8 @@ const DISQUE: (f64, f64) = (2.0, 4.0);
 
 fn module(p: &Peripherique, nom: &str, sources: &[&str]) -> wgpu::ShaderModule {
     p.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(nom),
+        // Direct3D prend ce nom pour celui d'un fichier et refuse les accents.
+        label: nom.is_ascii().then_some(nom),
         source: wgpu::ShaderSource::Wgsl(sources.concat().into()),
     })
 }
@@ -581,7 +582,7 @@ impl Moteur {
 
         let m_etoile = module(
             p,
-            "étoile",
+            "etoile",
             &[constantes, commun, corps, include_str!("shaders/etoile.wgsl")],
         );
         let m_roche = module(
