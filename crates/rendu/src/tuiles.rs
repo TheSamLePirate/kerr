@@ -15,7 +15,7 @@ use kerr_vue::cliche::CorpsVu;
 use crate::cartes::copier_niveau;
 use crate::geometrie::Projection;
 use crate::peripherique::Peripherique;
-use crate::regard::{Altitudes, Regard, direction};
+use crate::regard::{Altitudes, Regard};
 use crate::terrain::Visibles;
 
 /// Tuiles en mémoire par carte. Neuf bits de l'index les désignent.
@@ -33,8 +33,8 @@ const FONDU_PRESSE: f32 = 0.1;
 /// Horizons cuits par image, au plus : 1,8 ms chacun sur Mac mini M1. Le reste attend : une tuile ne se montre qu'une fois le sien
 /// prêt. Un tour sur soi-même au sol en demande une centaine.
 const CUISSONS: usize = 3;
-/// Écart d'azimut du Soleil au-delà duquel un horizon se recuit [rad].
-const AZIMUT: f64 = 0.02;
+/// Le Soleil a tourné de tant : l'horizon se recuit [rad]. `horizon.wgsl` compte une fois et demie plus.
+const TOURNE: f64 = 0.02;
 /// Tuiles demandées en même temps par carte : assez pour occuper les fils, trop peu pour décoder du périmé.
 const EN_ROUTE_MAX: usize = 12;
 /// Cases de l'index. Huit fois plus que de tuiles : une recherche tombe juste du premier coup, ou presque.
@@ -70,7 +70,7 @@ struct Presente {
     /// Celle qui était à l'écran quand elle a paru, et qu'elle remplace peu à peu. Une intermédiaire arrivée en même temps n'y était
     /// pas encore.
     avant: Option<Cle>,
-    /// Direction horizontale du Soleil pour laquelle l'horizon est cuit. Sans elle, la tuile reste cachée.
+    /// Direction du Soleil, axes du corps, pour laquelle l'horizon est cuit. Sans elle, la tuile reste cachée.
     cuite: Option<Vec3>,
     /// Hauteur d'une valeur nulle, et mètres par unité.
     echelle: (f32, f32),
@@ -336,31 +336,24 @@ impl Fines {
             return Vec::new();
         }
         let image = self.presentes.values().map(|t| t.vue).max().unwrap_or(0);
-        let mut liste: Vec<(f64, Cle, Vec3)> = self
+        let mut liste: Vec<(f64, Cle)> = self
             .presentes
             .iter()
             .filter_map(|(c, t)| {
-                let pas = 2.0 / f64::from(1u32 << c.niveau);
-                let n = direction(
-                    c.face,
-                    (f64::from(c.colonne) + 0.5) * pas - 1.0,
-                    (f64::from(c.ligne) + 0.5) * pas - 1.0,
-                );
-                let a = (soleil - n * soleil.scalaire(n)).unitaire()?;
-                let ecart = t.cuite.map_or(f64::INFINITY, |b| (a - b).norme());
+                let ecart = t.cuite.map_or(f64::INFINITY, |b| (soleil - b).norme());
                 let utile = match t.cuite {
                     None => tout || t.vue == image && self.peut_paraitre(*c),
                     Some(_) => t.vue == image,
                 };
-                (ecart > AZIMUT && utile).then_some((ecart, *c, a))
+                (ecart > TOURNE && utile).then_some((ecart, *c))
             })
             .collect();
         liste.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         liste.truncate(if tout { usize::MAX } else { CUISSONS });
         let mut faites = Vec::with_capacity(liste.len());
-        for (_, c, a) in liste {
+        for (_, c) in liste {
             if let Some(t) = self.presentes.get_mut(&c) {
-                let neuve = t.cuite.replace(a).is_none_or(|b| b == A_REFAIRE);
+                let neuve = t.cuite.replace(soleil).is_none_or(|b| b == A_REFAIRE);
                 faites.push((c, t.couche, neuve));
             }
         }
@@ -711,6 +704,7 @@ fn reduire(m: &[i16], cote: usize) -> Vec<i16> {
 #[cfg(test)]
 mod essais {
     use super::*;
+    use crate::regard::direction;
     use kerr_mesures::math::acos;
     use kerr_mesures::repere::Matrice3;
     use proptest::prelude::*;

@@ -452,6 +452,9 @@ pub(crate) struct Terrain {
     cuire_ciel: wgpu::RenderPipeline,
     cuire: wgpu::RenderPipeline,
     cuire_tout: wgpu::RenderPipeline,
+    /// Un niveau de réduction d'après le précédent.
+    reduire: wgpu::RenderPipeline,
+    d_reduire: wgpu::BindGroupLayout,
     /// Vers le Soleil, puis vers le ciel en deux images de quatre directions.
     loin: [wgpu::TextureView; 3],
     ciel: wgpu::TextureView,
@@ -567,17 +570,21 @@ impl Terrain {
             wgpu::ShaderStages::FRAGMENT,
             &[Lien::Stockage, Lien::Image, Lien::Image],
         );
-        let cuire = |points, lit, format, cibles, masque| Dessin {
+        let d_reduire = disposition(p, "horizon réduit", wgpu::ShaderStages::FRAGMENT, &[Lien::Image]);
+        let dessiner = |points, dispositions, format, cibles, masque| Dessin {
             module: &m_horizon,
             sommets: "couvrir_tuile",
             points,
-            dispositions: vec![lit, d_corps],
+            dispositions,
             format,
             melange: None,
             bande: false,
             cibles,
             masque,
             constantes: &[],
+        };
+        let cuire = |points, lit, format, cibles, masque| {
+            dessiner(points, vec![lit, d_corps], format, cibles, masque)
         };
         let (tout, rouge) = (wgpu::ColorWrites::ALL, wgpu::ColorWrites::RED);
         let demandes = [
@@ -586,6 +593,7 @@ impl Terrain {
             cuire("cuire_ciel", &d_ciel, LOIN, 1, rouge),
             cuire("cuire", &d_fin, crate::tuiles::HORIZON, 1, rouge),
             cuire("cuire_tout", &d_fin, crate::tuiles::HORIZON, 1, tout),
+            dessiner("reduire", vec![&d_reduire], crate::tuiles::HORIZON, 1, tout),
         ];
         let faits = creer_tous(p, executer, &demandes, |d| programme(p, d))?;
         let fait = |i: usize| faits[i].clone();
@@ -677,6 +685,8 @@ impl Terrain {
             cuire_ciel: fait(2),
             cuire: fait(3),
             cuire_tout: fait(4),
+            reduire: fait(5),
+            d_reduire,
         })
     }
 
@@ -719,7 +729,19 @@ impl Terrain {
                     passes.push((vec![&self.loin[0]], &self.g_cuissons, &self.chercher));
                 }
                 let fin = if t.tout { &self.cuire_tout } else { &self.cuire };
-                passes.extend(t.vues.iter().map(|v| (vec![v], &self.g_fin, fin)));
+                passes.extend(t.vues.first().map(|v| (vec![v], &self.g_fin, fin)));
+                let plus_fins: Vec<_> = t
+                    .vues
+                    .iter()
+                    .map(|v| groupe(p, &self.d_reduire, &[image(v)]))
+                    .collect();
+                passes.extend(
+                    t.vues
+                        .iter()
+                        .skip(1)
+                        .zip(&plus_fins)
+                        .map(|(v, g)| (vec![v], g, &self.reduire)),
+                );
                 for (vues, groupe, programme) in passes {
                     let cibles: Vec<_> = vues
                         .into_iter()

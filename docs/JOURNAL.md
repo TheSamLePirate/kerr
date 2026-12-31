@@ -2,6 +2,18 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Des horizons cuits là où ils comptent
+
+- **Trouvé en mesurant, Mac mini M1.** Tout ce que coûtait en plus un tour rapide venait de la cuisson des horizons : 16,0 ms sans elle, comme une image fixe, 22,4 avec trois tuiles par image.
+- **Une crête ne s'affine que si elle peut cacher le Soleil** : ni bien plus basse que lui, ni déjà au-dessus. L'horizon dépend donc aussi de la hauteur du Soleil : il se recuit quand sa direction a tourné de deux centièmes, plus seulement son azimut.
+- **Les niveaux de réduction sont la moyenne du niveau fin**, au lieu d'une recherche de plus. Meilleures ombres au loin : là où les deux façons diffèrent, l'écart à la même vue calculée en double définition passe de 65 à 24 niveaux dans la vallée le matin, de 38 à 23 l'été.
+- **Mesures, Mac mini M1, 1 920 × 1 080, `outils/tour.sh`, médianes, même tête avant et après.** Vite 34,0 → 31,8 ms ; vite sans nuages 22,3 → 21,0 ; sans changement quand la tête ne tourne pas ou tourne lentement (27,3 et 26,4). Surcoût du tour : 4,5 ms avec nuages, 5,4 sans.
+- **À 66 % de définition**, même Mac : immobile 14,9 ms, vite 20,3. Descente à Chamonix dans l'application, images par seconde : 59,8 en orbite, 59,9 dans les nuages, 59,5 à l'arrivée, 59,0 en tournant au sol, 59,9 à la remontée. À 100 %, sur `03908f1` : 37,6, 36,4, 49,2, 30,9 et 30,3.
+- **Premier lancement, M1** : créer tous les programmes prend 4,6 s, contre 14,9 à la suite ; 0,25 s ensuite.
+- **Preuve.** `l_ombre_d_un_relief_a_sa_longueur`, à l'équateur un jour d'équinoxe : le Soleil y monte sans changer d'azimut. S'il monte sans que rien se recuise, l'ombre de 9 h mesure 308 m au lieu de 353, et l'essai échoue.
+- **Prix.** Une limite d'ombre bouge d'un point au plus au premier plan, Soleil bas : les voisins d'un point affiné ne le sont pas toujours. Invisible agrandi quatre fois.
+- **Limites.** Direct3D 12 par la CI seulement. Dans le film de mesure sans nuages, une image isolée prend une centaine de millisecondes, toujours la même : cause à chercher.
+
 ## 2026-12-31 · J03 · Premier lancement quatre fois plus court
 
 - **Constat de la session Terre.** La toute première fois, macOS traduit chaque programme graphique, l'un après l'autre : 11 à 15 s de fenêtre vide. Ensuite il les garde.

@@ -6,7 +6,8 @@
 //
 // Trois temps. Ce qui est loin d'un point varie lentement autour de lui : la crête lointaine et la part de ciel se cherchent sur
 // une grille quatre fois plus large (`chercher_loin`). La part de ciel se finit à demi-finesse (`cuire_ciel`). Puis chaque
-// point cherche ce qui lui cache le Soleil de près, dans sa propre tuile, et garde le plus haut des deux (`cuire`).
+// point cherche ce qui lui cache le Soleil de près, dans sa propre tuile, et garde le plus haut des deux (`cuire`). Les niveaux de
+// réduction en sont la moyenne (`reduire`).
 
 struct Cuisson {
     // Face, coin de la tuile en abscisse et ordonnée, côté [−1, 1].
@@ -113,6 +114,15 @@ fn cap_du_soleil(n: vec3f) -> vec3f {
     return select(vec3f(0.0), normalize(vers), dot(vers, vers) >= 1e-6);
 }
 
+// Tangentes entre lesquelles affiner une crête : plus basse, elle ne cachera pas le Soleil même affinée ; plus haute, elle le cache
+// déjà. Le Soleil peut tourner de deux centièmes (`TOURNE`, `tuiles.rs`) avant que l'horizon se refasse : la marge en compte la moitié de plus.
+const TOURNE = 0.03;
+fn autour_du_soleil(n: vec3f) -> vec2f {
+    let haut = dot(corps.lumieres[0].direction.xyz, n);
+    let plat = sqrt(max(1.0 - haut * haut, 0.0));
+    return vec2f(0.5 * (haut - TOURNE * plat) / (plat + TOURNE * abs(haut)), (haut + TOURNE * plat) / max(plat - TOURNE * abs(haut), 1e-3));
+}
+
 // Pire tangente au-delà de `PRES`, sous zéro comprise : la hauteur exacte de chaque point la relèvera peut-être. Et un point sur
 // sa distance, pour cette correction.
 fn horizon_lointain(e: Endroit) -> vec2f {
@@ -135,7 +145,9 @@ fn horizon_lointain(e: Endroit) -> vec2f {
         }
         s *= croissance;
     }
-    if o.y > 0.0 {
+    // Chaque point reprendra cette tangente depuis sa propre hauteur : la marge est plus large ici.
+    let utile = autour_du_soleil(e.n) + vec2f(-0.05, 0.05);
+    if o.y > 0.0 && o.x > utile.x && o.x < utile.y {
         let fine = pow(croissance, 2.0 / f32(PAS_CRETE));
         s = e.fin / (o.y * croissance);
         // Une crête lue à la largeur de la grille serait aplatie, et l'ombre trop courte.
@@ -191,8 +203,10 @@ fn horizon_du_soleil(e: Endroit, uv: vec2f, lointain: vec2f) -> f32 {
         s *= croissance;
     }
     // Affinée, une crête proche monte encore : elle peut dépasser la lointaine, qui l'est déjà.
-    if pres > 0.5 * tangente {
-        tangente = max(tangente, pres);
+    let utile = autour_du_soleil(e.n);
+    let affiner = pres > 0.5 * tangente && pres > utile.x && max(pres, tangente) < utile.y;
+    tangente = max(tangente, pres);
+    if affiner {
         let fine = pow(croissance, 2.0 / f32(PAS_CRETE));
         s = max(crete / croissance, e.point);
         for (var i = 0; i <= PAS_CRETE; i++) {
@@ -291,7 +305,7 @@ fn cuire_ciel(c: Coin) -> @location(0) vec4f {
     let part = part_de_ciel(e, c.uv, lointain(ciel_a, c.uv), lointain(ciel_b, c.uv), lointain(loin, c.uv).z);
     return vec4f(part, 0.0, 0.0, 0.0);
 }
-// Troisième temps, à chaque niveau de réduction.
+// Troisième temps, à pleine finesse.
 @fragment
 fn cuire_tout(c: Coin) -> @location(0) vec4f {
     let e = endroit(c.uv, c.rang, length(fwidth(c.uv)));
@@ -301,4 +315,17 @@ fn cuire_tout(c: Coin) -> @location(0) vec4f {
 fn cuire(c: Coin) -> @location(0) vec4f {
     let e = endroit(c.uv, c.rang, length(fwidth(c.uv)));
     return vec4f(horizon_du_soleil(e, c.uv, lointain(loin, c.uv).xy), 0.0, 0.0, 0.0);
+}
+
+@group(0) @binding(0) var plus_fin: texture_2d<f32>;
+// Un niveau de réduction, d'après le précédent : la moyenne des quatre angles, pas de leurs racines.
+@fragment
+fn reduire(@builtin(position) place: vec4f) -> @location(0) vec4f {
+    let coin = 2 * vec2i(place.xy);
+    var somme = vec2f(0.0);
+    for (var i = 0; i < 4; i++) {
+        let v = textureLoad(plus_fin, coin + vec2i(i & 1, i >> 1u), 0).rg;
+        somme += 0.25 * vec2f(v.x * v.x, v.y);
+    }
+    return vec4f(sqrt(somme.x), somme.y, 0.0, 0.0);
 }
