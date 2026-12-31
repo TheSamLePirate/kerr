@@ -61,7 +61,7 @@ fn cuire_air(@builtin(global_invocation_id) id: vec3u) {
             let direct = vers_source(1.0 + h, mu, source_j.direction.w);
             var libre = vec2f(1.0);
             if j == premiere && mu > 0.0 && h < PLAFOND * corps.a.x {
-                libre = nuages_sur_la_tranche(q + d * (s - 0.5 * ds), d, source_j.direction.xyz, mu, ds);
+                libre = nuages_sur_la_tranche(q + d * (s - 0.5 * ds), d, source_j.direction.xyz, ds);
             }
             // La lumière du ciel tout entier baisse moins qu'elle sous un nuage : elle vient aussi d'à côté.
             source += eclat * (direct * libre.y * (m.molecules * phases[j].x + m.aerosols * phases[j].y) + multiple(1.0 + h, mu) * mix(0.5, 1.0, libre.y) * (m.molecules + m.aerosols));
@@ -77,42 +77,45 @@ fn cuire_air(@builtin(global_invocation_id) id: vec3u) {
         ranger_air(id.xy, i, lumiere, brume, passe);
     }
 }
-// Moyenne le long d'une tranche. Une tranche de plusieurs kilomètres ne montre plus aucun rayon : l'effet se fond.
-const PRISES_AIR = 4;
-fn nuages_sur_la_tranche(a: vec3f, d: vec3f, u: vec3f, mu: f32, ds: f32) -> vec2f {
+// Moyenne le long d'une tranche.
+const PRISES_AIR = 8;
+fn nuages_sur_la_tranche(a: vec3f, d: vec3f, u: vec3f, ds: f32) -> vec2f {
     // `cote.w - 1` : part de cette ombre, nulle si elle est éteinte ou si la caméra est trop haute pour la voir.
-    let part = (vue_air.cote.w - 1.0) * (1.0 - smoothstep(4.0e3 * corps.a.x, 1.6e4 * corps.a.x, ds));
+    let part = vue_air.cote.w - 1.0;
     if part <= 0.0 {
         return vec2f(1.0);
     }
-    // Une prise tous les quinze cents mètres : plus près, le flou des volumes couvre déjà toute la tranche.
-    let n = clamp(i32(ceil(ds / (1500.0 * corps.a.x))), 1, PRISES_AIR);
+    // Ce qui compte est le chemin fait en travers des rayons : le long d'eux, l'ombre ne change pas.
+    let travers = ds * sqrt(max(1.0 - dot(d, u) * dot(d, u), 0.0));
+    let n = clamp(i32(ceil(max(travers / (250.0 * corps.a.x), ds / (3000.0 * corps.a.x)))), 1, PRISES_AIR);
     var somme = vec2f(0.0);
     for (var i = 0; i < n; i++) {
-        somme += nuages_dans_l_air(a + d * (ds * (f32(i) + 0.5) / f32(n)), u, mu, ds / f32(n));
+        somme += nuages_dans_l_air(a + d * (ds * (f32(i) + 0.5) / f32(n)), u, travers / f32(n), ds);
     }
     return mix(vec2f(1.0), somme / f32(n), part);
 }
 
 // Part de la lumière de cette source que les nuages laissent à l'air en `p` : la lumière directe, puis tout ce qui traverse,
-// même en désordre. Relue dans les volumes déjà éclairés, avec un flou à la mesure de la tranche `ds`.
-fn nuages_dans_l_air(p: vec3f, u: vec3f, mu: f32, ds: f32) -> vec2f {
+// même en désordre. `travers` : largeur à moyenner.
+fn nuages_dans_l_air(p: vec3f, u: vec3f, travers: f32, ds: f32) -> vec2f {
     let m = corps.a.x;
     let h = altitude(p);
     if h > PLAFOND {
         return vec2f(1.0);
     }
-    // Lue une case plus loin vers la source : l'intérieur d'un nuage ne déborde plus sur l'air clair qui le surmonte.
-    let niveau = clamp(log2(max(ds, 1.0e-9) / (62.0 * m)), 0.0, 2.0);
-    let pres = relire_vers(p + u * (90.0 * m * exp2(niveau)), u, niveau, max(mu, 0.05));
-    var visible = pres.v.r;
-    if pres.part < 1.0 {
+    let pres = lire_ombrage(p, u, travers);
+    var o = pres.v;
+    let reste = pres.reste;
+    if reste > 0.0 && ombrage_de(ombrage, 2u) {
+        // Au-delà, le grand cache, trop grossier pour des rayons : son ombre se fond avec la longueur de la tranche.
         let ici = place_lueur(p + u * (1500.0 * m));
-        let loin = select(1.0, textureSampleLevel(lueur, lisse, ici.xyz, 0.0).r, ici.w > 0.5);
-        visible = mix(loin, visible, pres.part);
+        let tau = tau_lueur(select(1.0, textureSampleLevel(lueur, lisse, ici.xyz, 0.0).r, ici.w > 0.5));
+        o += reste * mix(vec2f(exp(-tau), lumiere_sous(tau)), vec2f(1.0), smoothstep(4.0e3 * m, 1.6e4 * m, ds));
+    } else {
+        o += vec2f(reste);
     }
-    let tau = tau_lueur(visible);
-    return vec2f(exp(-tau), lumiere_sous(tau));
+    // Une crête arrête le Soleil tout net : il ne reste que la lumière du ciel.
+    return o * pres.libre;
 }
 fn ranger_air(xy: vec2u, z: u32, lumiere: vec3f, brume: vec3f, passe: vec3f) {
     let c = vec3u(xy, z);

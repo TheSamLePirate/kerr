@@ -30,13 +30,15 @@ relief-fin = ["fin/terre-relief.ktui", "fin/mont-blanc-relief.ktui", "fin/toulon
 luminance-nuit = 0.6
 altitude-nuages = 6000.0
 
-# Air terrestre de référence de Bruneton (2017) : molécules, aérosols clairs, ozone.
+# Air terrestre de référence de Bruneton (2017) : molécules et ozone. Ses aérosols, quinze fois moins épais, ne laissaient voir ni
+# brume ni rayon sous les nuages. Ici, l'épaisseur optique vaut 0,08 vers 550 nm : un air clair. La moyenne mesurée par satellite
+# est de 0,13 sur les mers et 0,19 sur les terres (Remer et coll., 2008, doi:10.1029/2007JD009661).
 [corps.apparence.atmosphere]
 sommet = 100000.0
 molecules = [5.802e-6, 13.558e-6, 33.1e-6]
 hauteur-molecules = 8000.0
-aerosols-diffusion = 3.996e-6
-aerosols-absorption = 0.444e-6
+aerosols-diffusion = 6.0e-5
+aerosols-absorption = 6.7e-6
 hauteur-aerosols = 1200.0
 asymetrie = 0.8
 ozone = [0.650e-6, 1.881e-6, 0.085e-6]

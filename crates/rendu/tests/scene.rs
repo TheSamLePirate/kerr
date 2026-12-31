@@ -133,6 +133,7 @@ fn effets_de_mesure() -> Effets {
         etoiles: false,
         contraste: 1.0,
         couleur: 1.0,
+        ombres_ouvertes: 0.0,
         ..Effets::default()
     }
 }
@@ -1852,6 +1853,114 @@ fn l_air_est_a_l_ombre_sous_les_nuages() {
     );
 }
 
+/// Des nuages épars laissent passer des rayons : l'air perd une part de Soleil, pas tout. Relue dans la lumière moyenne des volumes, une
+/// case à demi couverte passait pour un voile, et le ciel s'assombrissait partout à la fois.
+#[test]
+fn des_nuages_epars_laissent_des_rayons() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let ancienne = b.nuages_fins();
+    let mut p = point("terre", "terre", (31.2, -4.6), 6.3793e6, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(92.0);
+    p.cap = Radians::depuis_degres(300.0);
+    let c = b.cliche(&p, date(2026, 6, 21, 14, 45));
+    let mut air = |ombres: bool| {
+        b.moteur.effets.ombres_air = ombres;
+        let l = b.rendre(&c).0;
+        b.moteur.effets = depart;
+        l
+    };
+    let (avec, sans) = (air(true), air(false));
+    b.gpu = ancienne;
+    let mut parts: Vec<f64> = avec
+        .iter()
+        .zip(&sans)
+        .map(|(a, s)| f64::from(a[1]) / f64::from(s[1]).max(1.0e-9))
+        .collect();
+    parts.sort_by(f64::total_cmp);
+    let a = |q: f64| parts[(q * (parts.len() - 1) as f64) as usize];
+    println!(
+        "part de lumière gardée : {:.3}, {:.3}, {:.3}",
+        a(0.1),
+        a(0.5),
+        a(0.9)
+    );
+    assert!(a(0.5) > 0.92 && a(0.1) < 0.95, "{:.3}, {:.3}", a(0.1), a(0.5));
+}
+
+/// Le soir, une montagne fait de l'ombre à l'air de sa vallée. À midi, non.
+#[test]
+fn une_montagne_fait_de_l_ombre_dans_l_air() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let mut p = point("terre", "terre", (-71.0, -33.0), 6.3738e6, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(86.0);
+    p.cap = Radians::depuis_degres(90.0);
+    let mut garde = |heure: u8, minute: u8| {
+        let c = b.cliche(&p, date(2026, 3, 20, heure, minute));
+        let mut image = |ombres: bool| {
+            b.moteur.effets.nuages = false;
+            b.moteur.effets.ombres_air = ombres;
+            let l = b.rendre(&c).0;
+            b.moteur.effets = depart;
+            l
+        };
+        let (avec, sans) = (image(true), image(false));
+        let mut parts: Vec<f64> = avec
+            .iter()
+            .zip(&sans)
+            .map(|(a, s)| f64::from(a[1]) / f64::from(s[1]).max(1.0e-9))
+            .collect();
+        parts.sort_by(f64::total_cmp);
+        // Le vingtième de l'image le plus touché.
+        parts[parts.len() / 20]
+    };
+    let (matin, midi) = (garde(10, 58), garde(16, 40));
+    println!("air de la vallée : {matin:.4} le matin, {midi:.4} à midi");
+    assert!(matin < 0.92 && midi > 0.97, "{matin}, {midi}");
+}
+
+/// L'exposition locale ouvre les ombres d'un paysage sans changer l'ordre des clartés, et ne touche ni à l'espace ni à la Lune.
+#[test]
+fn les_ombres_s_ouvrent_sous_le_ciel_seulement() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let mut p = point("terre", "terre", (31.2, -4.6), 6.3793e6, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(82.0);
+    let mut deux = |p: &Point| {
+        let c = b.cliche(p, date(2026, 6, 21, 14, 45));
+        [0.0, 1.0].map(|part| {
+            b.moteur.effets.ombres_ouvertes = part;
+            let i = b.rendre(&c).1;
+            b.moteur.effets = depart;
+            i
+        })
+    };
+    let quantile = |i: &[u8], q: f64| {
+        let mut v: Vec<u8> = i.as_chunks::<4>().0.iter().map(|p| p[1]).collect();
+        v.sort_unstable();
+        f64::from(v[(q * (v.len() - 1) as f64) as usize])
+    };
+    let [photo, oeil] = deux(&p);
+    let (sombres, clairs) = (
+        quantile(&oeil, 0.1) - quantile(&photo, 0.1),
+        quantile(&oeil, 0.9) - quantile(&photo, 0.9),
+    );
+    println!("ombres {sombres:+} niveaux, clairs {clairs:+}");
+    assert!(sombres > 6.0 && clairs.abs() < 25.0, "{sombres}, {clairs}");
+    for loin in [
+        point("terre", "terre", (15.0, 15.0), 1.3e7, 60.0),
+        point("lune", "lune", (-10.0, -30.0), 2.6e6, 60.0),
+    ] {
+        let [photo, oeil] = deux(&loin);
+        let pire = photo.iter().zip(&oeil).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(pire <= Some(1), "vue de l'espace changée : {pire:?} niveaux");
+    }
+}
+
 /// De loin une nappe, de près un volume : au raccord, la même lumière. Le fondu cacherait sinon un changement d'éclat.
 #[test]
 fn nappe_et_volume_ont_le_meme_eclat() {
@@ -1862,7 +1971,7 @@ fn nappe_et_volume_ont_le_meme_eclat() {
     for (nom, lon, lat, h) in [
         ("Atlantique, midi", -30.0, 5.0, 14),
         ("Atlantique, matin", -20.0, 30.0, 9),
-        ("Afrique, soir", 15.0, 0.0, 16),
+        ("Afrique, matin", 15.0, 0.0, 16),
         ("océan Austral", 60.0, -50.0, 9),
     ]
     .into_iter()

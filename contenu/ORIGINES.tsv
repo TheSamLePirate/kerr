@@ -9,7 +9,7 @@ polices/b612.ttf	police	B612 Project Authors, https://github.com/polarsys/b612, 
 polices/licence-ofl.txt	police	B612 Project Authors, https://github.com/polarsys/b612, Google Fonts ofl/b612	SIL Open Font License 1.1	copie, fins de ligne Unix	f3ad66074dc60095ffa13bc06a278b36
 scenes/clair-de-terre.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	77cffa86947da49b53f12d4a324055b0
 scenes/eclipse-2026.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	8d1797da9b5339122859f1e96859165f
-scenes/terre-lune.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	8e5fac268350c20fb4aebb25de14683f
+scenes/terre-lune.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	da42ddf817ec3632df42f11a7d79fa92
 terre/eau/xm.jpg	masque	NASA, MODIS Water Mask, par GIBS, https://gibs.earthdata.nasa.gov	Domaine public (NASA), citer GIBS et ESDIS	fabrique/gibs.py puis images.py eau	98ea2d96502cd6e0760a8b779f9d93cb
 terre/eau/xp.jpg	masque	NASA, MODIS Water Mask, par GIBS, https://gibs.earthdata.nasa.gov	Domaine public (NASA), citer GIBS et ESDIS	fabrique/gibs.py puis images.py eau	0da07857e103a42ecf816dfab9e4a43e
 terre/eau/ym.jpg	masque	NASA, MODIS Water Mask, par GIBS, https://gibs.earthdata.nasa.gov	Domaine public (NASA), citer GIBS et ESDIS	fabrique/gibs.py puis images.py eau	0fbaa8ab35d57275a428d91c198b7809

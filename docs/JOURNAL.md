@@ -2,6 +2,20 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Rayons crépusculaires, brume, ombres ouvertes
+
+Demande de Sam : « ajouter les rayons crepusculaires (god rays) », puis « Hyper realist lighting, god ray, atmosphere, shadow, AAA+ ».
+
+- **Une vraie brume.** L'air de la scène avait une épaisseur optique d'aérosols de 0,005 : sans poussière, aucun rayon ne se voit. Elle vaut maintenant 0,08, un air clair. Mesures par satellite : 0,13 en moyenne sur les mers, 0,19 sur les terres ([Remer et coll., 2008](https://doi.org/10.1029/2007JD009661)). Vue de l'orbite, la Terre change à peine.
+- **Une carte d'ombre des nuages, vue depuis l'astre** (`ombrage.rs`) : deux étendues de 16 et 46 km, cases de 62 et 180 m, refaites par bandes en trente-deux images quand la caméra ou l'astre bouge. L'air y lit ses rayons, le sol son ombre : un rayon éclaire l'endroit qu'il touche. Même famille que les cartes d'ombre d'Unreal et que celle de Black Hole GPU.
+- **Cause des rayons absents, KR-23.** L'air relisait la lumière moyenne des volumes. Une case à demi couverte y passait pour un voile : un petit nuage noircissait tout le ciel alentour. La carte range la lumière qui passe, dont la moyenne reste juste.
+- **L'ombre des montagnes dans l'air.** La même carte garde, pour chaque rayon, l'altitude sous laquelle une crête cache l'astre.
+- **Exposition locale** (`locale.rs`) : les grandes plages sombres s'ouvrent, les claires se retiennent, sans halo le long des crêtes. Grille bilatérale de Chen, Paris et Durand (2007). Effacée entre 30 et 200 km, nulle dans l'espace et sur la Lune, éteinte la nuit. Réglage « Ombres ouvertes ».
+- **Trame de points dans les nuages arrêtés, KR-24.** Chaque point ne tirait que quatre valeurs au hasard, toujours les mêmes. Il en tire soixante-quatre, et l'histoire s'allonge quand rien ne bouge.
+- **Preuve.** Essais nommés dans le registre, avec l'ancienne version comme témoin fautif quand elle peut se rejouer.
+- **Coût**, M1 Max, 1 920 × 1 080 à 66 %, deux passages alternés. Avant et après la recherche au sol remplacée : vue arrêtée 7,5 ms puis 6,7 pour les corps ; en vol 9,1 et 9,6 puis 8,8 et 9,0. Le Mac n'était pas au calme. Mac mini non mesuré.
+- **Limites.** Au tout premier instant après une coupe, la trame se voit encore une demi-seconde. Au-delà de 46 km, l'ombre des nuages dans l'air reste celle du grand cache, trop grossière et trop sombre. KR-20 n'est pas repris.
+
 ## 2026-12-31 · J04 · Conduire la caméra, et montrer une vue
 
 Demandes de Sam après son premier essai : de meilleures commandes (ZQSD, flèches, souris, Maj), et un moyen de dire « cette vue a un problème » que l'on puisse rouvrir.

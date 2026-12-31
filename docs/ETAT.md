@@ -81,6 +81,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 |---|---|
 | Suites d'images, canaux d'analyse, examen, comparaison (C06, premier lot) | Écrit, prouvé sur un monde calculé et sur le moteur. Trois défauts anciens trouvés et corrigés. Le trajet de J03 n'est pas encore sans reproche : [détail](JOURNAL.md) |
 | Vue notée par V et rouverte à l'identique ; caméra conduite au clavier et à la souris, de l'orbite au sol et à la Lune | Écrit et prouvé sans écran, essayé dans la fenêtre. Attend l'essai de Sam |
+| Lumière : rayons crépusculaires, brume mesurée, ombre des nuages et des montagnes dans l'air, exposition locale | Écrit et prouvé. Mac mini à mesurer. Attend l'essai de Sam |
 | Enregistrement en direct pendant le jeu (C06, deuxième lot) | Non commencé |
 
 ## Limites connues
