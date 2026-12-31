@@ -1308,6 +1308,7 @@ impl Moteur {
                 .into_iter()
                 .map(|(cle, couche, tout)| Cuisson {
                     cle,
+                    couche,
                     tout,
                     vues: (0..NIVEAUX as u32)
                         .filter_map(|n| f.vue_horizon(couche, n))

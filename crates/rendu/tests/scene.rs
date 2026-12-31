@@ -1956,6 +1956,88 @@ fn tuile_de_motif(cle: Cle, origine: Option<f64>) -> Tuile {
     Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
 }
 
+/// Tourner la tête au sol fait arriver des tuiles à chaque image. Préparer leurs ombres y tient dans un petit budget : la première
+/// version coûtait dix fois plus, et l'image passait de 60 à 30 par seconde pendant tout le tour.
+#[test]
+fn les_tuiles_qui_arrivent_tiennent_dans_leur_budget() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    // Le rendu logiciel ne dit rien d'une durée.
+    if b.lent() {
+        return;
+    }
+    let lon = f64::to_radians(20.0);
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0));
+    let archives = Archives {
+        tables: [
+            ("fin/terre-jour.ktui".to_owned(), lieu()),
+            ("fin/terre-relief.ktui".to_owned(), lieu()),
+        ]
+        .into(),
+        pile: 128,
+    };
+    let mut gpu = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + 3_000.0, 60.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 3, 21, 7, 0));
+    let bosses = |cle: Cle| {
+        let v = (0..GRAND * GRAND)
+            .map(|i| ((i % GRAND * 13 % 97) + (i / GRAND * 7 % 89)) as i16)
+            .collect();
+        (cle, Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0)))
+    };
+    let mut reliefs = 0;
+    loop {
+        let demandes = gpu.demander(&c, TAILLE);
+        if demandes.is_empty() {
+            break;
+        }
+        for d in demandes {
+            let tuile = if d.nature == Nature::Hauteurs {
+                reliefs += 1;
+                bosses(d.cle).1
+            } else {
+                tuile_de_motif(d.cle, None)
+            };
+            gpu.poser(&b.p, d.carte, d.cle, Some(&tuile));
+        }
+    }
+    // Une seconde par image : chaque fondu finit avant la suivante, et il y a toujours une tuile à préparer.
+    let mut durees = Vec::new();
+    for _ in 0..reliefs + 20 {
+        let demande = Demande {
+            cliche: &c,
+            vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+            taille: TAILLE,
+            dt: Duration::from_secs(1),
+            coupe: false,
+        };
+        b.moteur.dessiner(&b.p, &mut gpu, &demande).unwrap();
+        b.p.lire_image(&b.image).unwrap();
+        if let Some(d) = b.moteur.durees() {
+            durees.push(d.iter().sum::<Duration>().as_secs_f64() * 1e3);
+        }
+    }
+    if durees.len() < 30 {
+        println!("ce GPU ne date pas ses passes");
+        return;
+    }
+    let mediane = |d: &[f64]| {
+        let mut d = d.to_vec();
+        d.sort_by(f64::total_cmp);
+        d[d.len() / 2]
+    };
+    let arrivee = mediane(&durees[3..13]);
+    let repos = mediane(&durees[durees.len() - 10..]);
+    println!("{reliefs} tuiles de relief : {arrivee:.2} ms par image pendant l'arrivée, {repos:.2} au repos");
+    assert!(reliefs > 30, "{reliefs}");
+    assert!(arrivee < 2.5 * repos, "{arrivee} ms contre {repos}");
+}
+
 /// Un mur de 500 m, du sud au nord, lu dans une tuile de relief, porte son ombre à la bonne distance. Le parcours entier : la
 /// tuile, le maillage qui la lit, l'horizon cuit vers le Soleil, puis la lumière.
 #[test]

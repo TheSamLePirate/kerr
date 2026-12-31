@@ -2,6 +2,17 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Tourner la tête au sol : préparer une tuile coûte dix fois moins
+
+- **Défaut, trouvé par la session mère en jouant la descente.** Au sol, tourner vite faisait tomber le jeu de 60 à 30 ou 40 images par seconde. Chaque tuile de relief qui arrive fait calculer son horizon vers le Soleil et sa part de ciel : 5,6 ms par tuile sur M1 Max, 17 sur Mac mini M1, deux par image. Prouvé sur les deux machines en baissant le nombre de cuissons par image.
+- **Étaler n'aurait pas suffi.** Pendant un tour complet, jusqu'à 166 tuiles attendaient déjà leur horizon : moins par image, c'était un sol flou plus longtemps. Il fallait baisser le prix.
+- **Correction** (`horizon.wgsl`). L'horizon lointain varie lentement d'un point à l'autre : il se cherche un point sur quatre dans chaque sens, puis se corrige de la hauteur exacte du point. La part de ciel se finit un point sur deux. Seuls les 32 points voisins se lisent à pleine finesse, dans la tuile elle-même, sans chercher dans la table. Une tuile sortie du champ ne se prépare plus.
+- **Mesure, Mac mini M1, 1 920 × 1 080, `outils/tour.sh`, médianes.** Tour rapide : 68,6 ms avant, 38,1 après, pour 34,6 immobile. Sans nuages : 57,8 avant, 27,0 après, pour 23,5 immobile. Soit 3,5 ms de surcoût au lieu de 34. M1 Max à mesurer.
+- **Images.** Comparées à un horizon cinq fois plus dense, points de l'image à plus de 8 niveaux d'écart : vallée le soir 0,63 % contre 1,13 avec l'ancien calcul, vallée l'été 0,73 contre 1,31, Himalaya 0,80 contre 0,77, au sol le matin moins de 0,01 dans les deux cas. L'ancien calcul lisait parfois une tuile plus grossière que celle affichée. Ce n'est donc pas la même image au point près.
+- **Fausses pistes.** Une crête lue à la largeur de la grille raccourcissait les ombres ; une lecture large au bord d'une tuile revenait par le bord opposé et y traçait une ligne. Les deux sont corrigées.
+- **Preuves.** `les_tuiles_qui_arrivent_tiennent_dans_leur_budget` : 7,3 à 8,5 ms par image pendant l'arrivée pour 5,1 à 5,3 au repos ; l'ancien calcul, 38,6 pour 4,6, est refusé. 35 essais de scène sur 35 sur Metal. `tour.sh` échoue au-delà de 6 ms de surcoût. `l_ombre_d_un_relief_a_sa_longueur` tient toujours.
+- **Limites.** L'essai de budget ne dit rien en rendu logiciel. Pendant un tour rapide, des tuiles attendent encore. Sur Mac mini, cette vue avec nuages dépasse déjà 33,3 ms immobile.
+
 ## 2026-12-31 · J03 · Un vrai cap : au sol, l'horizon reste droit
 
 - **Trouvé en jouant la descente.** Arrivé au sol, tourner la tête penchait l'horizon jusqu'à le mettre debout. Les deux angles du regard étaient comptés depuis la verticale : face à l'horizon, l'un des deux ne tournait plus que l'image sur elle-même.

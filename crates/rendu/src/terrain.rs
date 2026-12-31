@@ -13,7 +13,7 @@ use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::CorpsVu;
 
 use crate::geometrie::Projection;
-use crate::moteur::{Dessin, Lien, disposition, groupe, module, programme};
+use crate::moteur::{Dessin, Lien, disposition, groupe, image, module, programme};
 use crate::peripherique::Peripherique;
 use crate::regard::{Altitudes, Regard, SousCamera, direction, sur_l_ellipsoide};
 use crate::tables::octets;
@@ -264,23 +264,35 @@ pub(crate) struct Terrain {
     liste: wgpu::Buffer,
     groupe: wgpu::BindGroup,
     parcelles: Vec<Parcelle>,
-    /// Horizons vers le Soleil, une tuile à la fois.
+    /// Horizons vers le Soleil, une tuile à la fois : au loin sur une grille large, puis de près. Avec la part de ciel quand la
+    /// tuile arrive.
+    chercher: wgpu::RenderPipeline,
+    chercher_tout: wgpu::RenderPipeline,
+    cuire_ciel: wgpu::RenderPipeline,
     cuire: wgpu::RenderPipeline,
-    /// Le même, avec la part de ciel : une fois par tuile.
     cuire_tout: wgpu::RenderPipeline,
+    /// Vers le Soleil, puis vers le ciel en deux images de quatre directions.
+    loin: [wgpu::TextureView; 3],
+    ciel: wgpu::TextureView,
     cuissons: wgpu::Buffer,
     g_cuissons: wgpu::BindGroup,
+    g_ciel: wgpu::BindGroup,
+    g_fin: wgpu::BindGroup,
 }
 
 /// Une tuile dont l'horizon est à refaire : sa place, et ses niveaux de réduction où écrire.
 pub(crate) struct Cuisson {
     pub cle: Cle,
+    pub couche: u32,
     /// Sa part de ciel aussi.
     pub tout: bool,
     pub vues: Vec<wgpu::TextureView>,
 }
 /// Horizons cuits en un envoi, au plus.
 const CUISSONS_MAX: usize = 256;
+/// Côté de la grille large où se cherche l'horizon lointain : un point sur quatre. Le même que `LARGE` dans `horizon.wgsl`.
+const LARGE: u32 = 132;
+const LOIN: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Ce que le maillage lit d'un corps : ses réglages, sa carte et ses tuiles de relief.
 pub(crate) fn disposition_corps(p: &Peripherique) -> wgpu::BindGroupLayout {
@@ -354,24 +366,59 @@ impl Terrain {
         });
         let m_horizon = module(p, "horizon", &[&commun, include_str!("shaders/horizon.wgsl")]);
         let d_cuissons = disposition(p, "cuissons", wgpu::ShaderStages::FRAGMENT, &[Lien::Stockage]);
-        let cuire = |points, masque| {
+        // Chaque temps lit ce que les précédents ont dessiné.
+        let d_ciel = disposition(
+            p,
+            "part de ciel",
+            wgpu::ShaderStages::FRAGMENT,
+            &[Lien::Stockage, Lien::Image, Lien::Image, Lien::Image],
+        );
+        let d_fin = disposition(
+            p,
+            "horizon fin",
+            wgpu::ShaderStages::FRAGMENT,
+            &[Lien::Stockage, Lien::Image, Lien::Image],
+        );
+        let cuire = |points, lit, format, cibles, masque| {
             programme(
                 p,
                 &Dessin {
                     module: &m_horizon,
                     sommets: "couvrir_tuile",
                     points,
-                    dispositions: &[&d_cuissons, d_corps],
-                    format: crate::tuiles::HORIZON,
+                    dispositions: &[lit, d_corps],
+                    format,
                     melange: None,
                     bande: false,
-                    cibles: 1,
+                    cibles,
                     masque,
                     constantes: &[],
                 },
             )
         };
+        let (tout, rouge) = (wgpu::ColorWrites::ALL, wgpu::ColorWrites::RED);
         let cuissons = p.tampon(&[0; 32 * CUISSONS_MAX], wgpu::BufferUsages::STORAGE);
+        let etape = |cote| {
+            p.device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("horizon en cours"),
+                    size: wgpu::Extent3d {
+                        width: cote,
+                        height: cote,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: LOIN,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let loin = [LARGE; 3].map(etape);
+        let ciel = etape(2 * LARGE);
         let c = MAILLES + 1;
         let indices: Vec<u8> = (0..MAILLES * MAILLES)
             .flat_map(|i| {
@@ -403,9 +450,29 @@ impl Terrain {
             liste,
             parcelles: Vec::new(),
             g_cuissons: groupe(p, &d_cuissons, &[cuissons.as_entire_binding()]),
+            g_fin: groupe(
+                p,
+                &d_fin,
+                &[cuissons.as_entire_binding(), image(&loin[0]), image(&ciel)],
+            ),
+            g_ciel: groupe(
+                p,
+                &d_ciel,
+                &[
+                    cuissons.as_entire_binding(),
+                    image(&loin[0]),
+                    image(&loin[1]),
+                    image(&loin[2]),
+                ],
+            ),
+            ciel,
+            loin,
             cuissons,
-            cuire: cuire("cuire_horizon", wgpu::ColorWrites::RED),
-            cuire_tout: cuire("cuire_tout", wgpu::ColorWrites::ALL),
+            chercher: cuire("chercher_loin", &d_cuissons, LOIN, 1, tout),
+            chercher_tout: cuire("chercher_loin_tout", &d_cuissons, LOIN, 3, tout),
+            cuire_ciel: cuire("cuire_ciel", &d_ciel, LOIN, 1, rouge),
+            cuire: cuire("cuire", &d_fin, crate::tuiles::HORIZON, 1, rouge),
+            cuire_tout: cuire("cuire_tout", &d_fin, crate::tuiles::HORIZON, 1, tout),
         }
     }
 
@@ -430,7 +497,7 @@ impl Terrain {
                         f64::from(t.cle.colonne) * cote_en_lieux(t.cle.niveau),
                         f64::from(t.cle.ligne) * cote_en_lieux(t.cle.niveau),
                         cote_en_lieux(t.cle.niveau),
-                        0.0,
+                        t.couche.into(),
                     ]
                 })
                 .collect();
@@ -439,27 +506,43 @@ impl Terrain {
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             for (k, t) in (0u32..).zip(lot) {
-                for vue in &t.vues {
+                // Les mêmes images de travail servent à toutes les tuiles, l'une après l'autre.
+                let mut passes: Vec<(Vec<&wgpu::TextureView>, _, _)> = Vec::new();
+                if t.tout {
+                    passes.push((self.loin.iter().collect(), &self.g_cuissons, &self.chercher_tout));
+                    passes.push((vec![&self.ciel], &self.g_ciel, &self.cuire_ciel));
+                } else {
+                    passes.push((vec![&self.loin[0]], &self.g_cuissons, &self.chercher));
+                }
+                let fin = if t.tout { &self.cuire_tout } else { &self.cuire };
+                passes.extend(t.vues.iter().map(|v| (vec![v], &self.g_fin, fin)));
+                for (vues, groupe, programme) in passes {
+                    let cibles: Vec<_> = vues
+                        .into_iter()
+                        .map(|view| {
+                            Some(wgpu::RenderPassColorAttachment {
+                                view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: if t.tout {
+                                        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                                    } else {
+                                        wgpu::LoadOp::Load
+                                    },
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            })
+                        })
+                        .collect();
                     let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("horizon"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: vue,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: if t.tout {
-                                    wgpu::LoadOp::Clear(wgpu::Color::BLACK)
-                                } else {
-                                    wgpu::LoadOp::Load
-                                },
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
+                        color_attachments: &cibles,
                         timestamp_writes: marque.take(),
                         ..Default::default()
                     });
-                    r.set_pipeline(if t.tout { &self.cuire_tout } else { &self.cuire });
-                    r.set_bind_group(0, &self.g_cuissons, &[]);
+                    r.set_pipeline(programme);
+                    r.set_bind_group(0, groupe, &[]);
                     r.set_bind_group(1, corps, &[]);
                     r.draw(0..3, k..k + 1);
                 }
