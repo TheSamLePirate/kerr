@@ -3,6 +3,7 @@
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
+use kerr_mesures::math::{exp, ln};
 use kerr_mesures::repere::{Matrice3, Vec3};
 use kerr_mesures::temps::{DateUtc, Duree, Instant, Tai};
 use kerr_monde::ephemeride::{Corps, Ephemeride};
@@ -266,6 +267,110 @@ fn gestes() {
         p.destination().camera(&s, t).unwrap(),
     );
     assert!((vu.position.v - voulu.position.v).norme() < 1e-3 * voulu.position.v.norme());
+}
+
+/// Un geste a la même portée à l'écran partout : son effet se calcule d'avance.
+#[test]
+fn portee_exacte_des_gestes() {
+    let s = systeme();
+    let rayon = WGS84.demi_grand_axe().0;
+    let proche = |a: f64, b: f64| assert!((a - b).abs() < 1e-9 * b.abs().max(1.0), "{a} au lieu de {b}");
+    let depuis = |altitude: f64, champ: f64, g: Geste| {
+        let mut d = point("k:terre", "k:terre");
+        (d.distance, d.champ) = (Metres(rayon + altitude), Radians(champ));
+        let mut p = Pilote::new(&s, d);
+        p.geste(&s, g);
+        let d = p.destination().clone();
+        (d.longitude.0 - 0.4, d.latitude.0 - 0.2, d.distance.0 - rayon, d)
+    };
+    let orbite = Geste {
+        orbite: (0.5, 0.25),
+        ..Geste::default()
+    };
+    // À un rayon d'altitude, l'image couvre au sol son propre champ. Deux fois plus bas ou à la loupe, moitié moins.
+    for (altitude, champ, angle) in [(rayon, 0.8, 0.8), (rayon / 2.0, 0.8, 0.4), (rayon, 0.4, 0.4)] {
+        let (lon, lat, haut, _) = depuis(altitude, champ, orbite);
+        proche(lon, -0.5 * angle);
+        proche(lat, 0.25 * angle);
+        proche(haut / altitude, 1.0);
+    }
+    // De très loin, un écran entier fait au plus un demi-tour.
+    let loin = Geste {
+        orbite: (0.1, 0.1),
+        ..Geste::default()
+    };
+    proche(depuis(1e12, 1.0, loin).0, -0.1 * std::f64::consts::PI);
+    // Chaque cran retire la même part de l'altitude, et le contraire la rend.
+    for (cran, reste) in [(1.0, 0.835_270_211_411_272), (-1.0, 1.197_217_363_121_81)] {
+        let g = Geste {
+            approche: cran,
+            ..Geste::default()
+        };
+        proche(depuis(1e7, 0.8, g).2 / 1e7, reste);
+    }
+    let regard = Geste {
+        regard: (0.1, -0.2),
+        loupe: 1.0,
+        ..Geste::default()
+    };
+    let d = depuis(1e7, 0.8, regard).3;
+    proche(d.ecart.0.0, 0.08);
+    proche(d.ecart.1.0, -0.16);
+    proche(d.champ.0 / 0.8, 0.886_920_436_717_157);
+}
+
+/// L'image comble la même part de l'écart à chaque instant : 1 − 1/e en 60 ms.
+#[test]
+fn l_image_suit_la_main() {
+    let s = systeme();
+    let t = date(2026, 12, 30, 21, 0, 0);
+    let part = 0.632_120_558_828_558;
+    let mut depart = point("k:terre", "k:terre");
+    depart.longitude = Radians(3.0);
+    let mut p = Pilote::new(&s, depart.clone());
+    // Par-dessus le demi-tour, au plus court.
+    p.geste(
+        &s,
+        Geste {
+            orbite: (-0.4, -0.1),
+            approche: 5.0,
+            loupe: 4.0,
+            regard: (0.1, 0.05),
+        },
+    );
+    p.corriger_exposition(&s, 2.0);
+    p.corriger_exposition(&s, 1.0);
+    let but = p.destination().clone();
+    assert!((but.correction, p.correction()) == (3.0, 0.0) && but.longitude.0 < 0.0);
+    let vue = p.camera(&s, t, Duree::fraction(60, 1000).unwrap()).unwrap();
+    let entre = |a: f64, b: f64| a + (b - a) * part;
+    let en_proportion = |a: f64, b: f64| exp(entre(ln(a), ln(b)));
+    let tour = std::f64::consts::TAU;
+    let mut voulu = but.clone();
+    voulu.longitude = Radians(entre(3.0, but.longitude.0 + tour));
+    voulu.latitude = Radians(entre(0.2, but.latitude.0));
+    voulu.distance = Metres(en_proportion(depart.distance.0, but.distance.0));
+    voulu.champ = Radians(en_proportion(depart.champ.0, but.champ.0));
+    voulu.ecart = (Radians(but.ecart.0.0 * part), Radians(but.ecart.1.0 * part));
+    let voulu = voulu.camera(&s, t).unwrap();
+    assert!((vue.position.v - voulu.position.v).norme() < 1.0);
+    assert!((vue.champ.0 - voulu.champ.0).abs() < 1e-9);
+    assert!((0..3).all(|i| (vue.axes.0[i] - voulu.axes.0[i]).norme() < 1e-7));
+    assert!((p.correction() - 3.0 * part).abs() < 1e-9);
+    // Un nouveau point de vue garde l'exposition montrée, puis la rejoint. Une coupe la prend tout de suite.
+    let montree = p.correction();
+    p.aller(&s, point("k:lune", "k:lune"), false).unwrap();
+    assert!(p.en_passage() && p.correction() == montree);
+    p.aller(
+        &s,
+        Point {
+            correction: -1.0,
+            ..point("k:lune", "k:lune")
+        },
+        true,
+    )
+    .unwrap();
+    assert!(!p.en_passage() && p.correction() == -1.0);
 }
 
 /// Passe d'un point à un autre et rend toutes les caméras montrées.

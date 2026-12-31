@@ -34,7 +34,8 @@ jobs:
         run: |
           read -ra p <<< "$PAQUETS"
           code=0
-          cargo mutants -j 2 --shard ${{ matrix.part }}/12 --timeout 20 "${p[@]}" || code=$?
+          # Table de nombres recopiés : 2 384 signes à retirer un à un, tous vus par l'essai `tables_intactes`.
+          cargo mutants -j 2 -e crates/monde/src/rotation_terre.rs --shard ${{ matrix.part }}/12 --timeout 20 "${p[@]}" || code=$?
           [ "$code" = 0 ] || [ "$code" = 2 ] || [ "$code" = 3 ]
       - uses: actions/upload-artifact@v4
         if: always()

@@ -211,3 +211,33 @@ fn lune(t: Instant<Tai>) -> Matrice3 {
     }
     axes_iau(ascension, declinaison, meridien)
 }
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use kerr_mesures::releve::{Empreinte, Puits};
+
+    /// Les tables recopiées de l'ERFA et de l'IERS gardent chaque chiffre. Un terme de nutation faux d'un signe peut
+    /// rester sous la tolérance des essais d'orientation. Une nouvelle table change ces empreintes, après contrôle.
+    #[test]
+    fn tables_intactes() {
+        let mut nutation = Empreinte::default();
+        for (n, k) in &NUTATION {
+            n.iter().for_each(|&n| nutation.entier("n", n.into()));
+            k.iter().for_each(|&k| nutation.reel("k", k));
+        }
+        let mut mesures = Empreinte::default();
+        for &(ut1, x, y) in &MESURES {
+            [ut1, x.into(), y.into()]
+                .iter()
+                .for_each(|&v| mesures.entier("m", v.into()));
+        }
+        assert_eq!(
+            [nutation.to_string(), mesures.to_string()],
+            [
+                "a5fc16741a2390ebf4fd5da0694d0cf4",
+                "2bbdd402093ccd7c7583bb55330053cf"
+            ]
+        );
+    }
+}

@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Défauts injectés dans la caméra et les tuiles
+
+Mutations sur `e44676f`, 11 lots sur 12 lus : 2 651 défauts vus, 18 trop longs, **2 760 non vus**.
+
+- **2 384 dans une seule table**, `rotation_terre.rs` : un signe retiré à un nombre recopié passe sous la tolérance des essais d'orientation. Un essai compare maintenant l'empreinte des deux tables. La table sort des prochaines séries.
+- **376 ailleurs**, soit 88 % de défauts vus sans la table. Les plus nombreux : conduite de la caméra 128, compression de texture 44, deux corps 43, tuiles 27.
+- **Essais ajoutés** : arcs, ralentis, contournement d'un corps, orientations au plus court, durée d'un passage, portée exacte des gestes, suivi de la main, exposition, place de chaque tuile sur deux niveaux.
+- **Pas encore prouvé** : le nouveau taux. La série est à relancer sur GitHub. Texture et deux corps restent à traiter.
+
 ## 2026-12-31 · J03 · Cent changements entre deux scènes, séance Windows lancée
 
 **Épreuve d'autonomie réussie sur M1 Max** : `outils/autonomie.sh terre-lune,lune-seule 100 basse`, paquet isolé, code `a3c6364`.

@@ -249,6 +249,58 @@ mod essais {
         assert_eq!(cle(0).mere(), None);
     }
 
+    /// Deux niveaux à partir du premier : chaque tuile a sa place, dans l'ordre niveau, face, ligne, colonne.
+    #[test]
+    fn chaque_tuile_a_sa_place() {
+        let mut o = b"KTUI".to_vec();
+        for m in [1, 512, 8, 1, 2u32] {
+            o.extend(m.to_le_bytes());
+        }
+        let n = 6 * (4 + 16);
+        let debut = (TETE + n * ENTREE) as u64;
+        let sans_tuile = [o.clone(), vec![0; n * ENTREE]].concat();
+        for i in 0..n as u64 {
+            o.extend((debut + i).to_le_bytes());
+            o.extend(1u32.to_le_bytes());
+        }
+        o.extend(vec![0; n]);
+        let t = lire(&o).unwrap();
+        assert_eq!((t.premier(), t.dernier(), t.presentes()), (1, 2, n));
+        let mut rang = 0;
+        for niveau in 0..=4u8 {
+            let cote = 1u16 << niveau;
+            for face in 0..=6 {
+                for ligne in 0..=cote {
+                    for colonne in 0..=cote {
+                        let c = Cle {
+                            niveau,
+                            face,
+                            ligne,
+                            colonne,
+                        };
+                        let dedans = (1..=2).contains(&niveau) && face < 6 && ligne < cote && colonne < cote;
+                        assert_eq!(t.place(c), dedans.then_some((debut + rang, 1)), "{c:?}");
+                        rang += u64::from(dedans);
+                    }
+                }
+            }
+        }
+        assert_eq!(rang, n as u64);
+        // Une archive toute vide finit juste après sa table.
+        assert_eq!(lire(&sans_tuile).unwrap().presentes(), 0);
+    }
+
+    #[test]
+    fn niveau_le_plus_fin_admis() {
+        let motif = |premier: u8, niveaux: u8| {
+            let mut o = archive([b"a"; 6]);
+            (o[16], o[20]) = (premier, niveaux);
+            lire(&o).unwrap_err().to_string()
+        };
+        assert!(motif(15, 1).contains("table plus longue"));
+        assert!(motif(15, 2).contains("niveaux refusés") && motif(16, 1).contains("niveaux refusés"));
+    }
+
     #[test]
     fn archives_fautives_refusees() {
         let bon = archive([b"a"; 6]);

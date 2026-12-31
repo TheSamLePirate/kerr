@@ -362,3 +362,164 @@ fn matrice([w, x, y, z]: [f64; 4]) -> Matrice3 {
         ),
     ])
 }
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use kerr_mesures::math::cos;
+
+    const O: Vec3 = Vec3::NUL;
+    const X: Vec3 = Vec3::new(1.0, 0.0, 0.0);
+    const Y: Vec3 = Vec3::new(0.0, 1.0, 0.0);
+    const Z: Vec3 = Vec3::new(0.0, 0.0, 1.0);
+
+    fn proche(a: f64, b: f64) {
+        assert!((a - b).abs() < 1e-12 * b.abs().max(1.0), "{a} au lieu de {b}");
+    }
+    fn ici(a: Vec3, b: Vec3) {
+        assert!(
+            (a - b).norme() < 1e-12 * b.norme().max(1.0),
+            "{a:?} au lieu de {b:?}"
+        );
+    }
+    fn memes_axes(a: &Matrice3, b: &Matrice3) {
+        for (a, b) in a.0.into_iter().zip(b.0) {
+            ici(a, b);
+        }
+    }
+    fn camera(position: Vec3, vitesse: Vec3, axes: Matrice3, champ: f64) -> Camera {
+        Camera {
+            position: Position::new(position),
+            vitesse: Vitesse::new(vitesse),
+            axes,
+            champ: Radians(champ),
+        }
+    }
+    fn en(position: Vec3) -> Camera {
+        camera(position, O, Matrice3::IDENTITE, 1.0)
+    }
+
+    #[test]
+    fn toute_orientation_revient_de_son_quaternion() {
+        // Le demi-tour autour de chaque axe prend chacune des quatre composantes à son tour.
+        let angles = [-3.0, -1.7, -0.4, 0.0, 0.3, 1.2, 2.9, PI];
+        for a in angles {
+            for b in angles {
+                for c in angles {
+                    let m = Matrice3::autour_x(a)
+                        .apres(&Matrice3::autour_y(b))
+                        .apres(&Matrice3::autour_z(c));
+                    let q = quaternion(&m);
+                    proche(q.iter().map(|x| x * x).sum(), 1.0);
+                    // La composante la plus grande vaut au moins la moitié : la division reste sûre.
+                    assert!(q.iter().any(|x| x.abs() >= 0.5 - 1e-12));
+                    memes_axes(&matrice(q), &m);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn les_axes_tournent_au_plus_court_et_a_vitesse_constante() {
+        type Tour = fn(f64) -> Matrice3;
+        for tour in [Matrice3::autour_x as Tour, Matrice3::autour_y, Matrice3::autour_z] {
+            for s in [0.0, 0.2, 0.5, 0.9, 1.0] {
+                for a in [-3.0, -0.5, 1e-10, 1e-5, 0.7, 3.1] {
+                    memes_axes(&entre_axes(&Matrice3::IDENTITE, &tour(a), s), &tour(a * s));
+                    memes_axes(&entre_axes(&tour(0.4), &tour(0.4 + a), s), &tour(0.4 + a * s));
+                }
+                // Quatre radians dans un sens : l'autre sens est plus court.
+                let court = 4.0 - 2.0 * PI;
+                memes_axes(&entre_axes(&Matrice3::IDENTITE, &tour(4.0), s), &tour(court * s));
+            }
+        }
+    }
+
+    #[test]
+    fn les_directions_suivent_le_grand_cercle() {
+        ici(
+            entre_directions(X, Y, 1.0 / 3.0),
+            Vec3::new(cos(PI / 6.0), 0.5, 0.0),
+        );
+        let v = Vec3::new(cos(2.0), 0.0, sin(2.0));
+        ici(entre_directions(X, v, 0.25), Vec3::new(cos(0.5), 0.0, sin(0.5)));
+        // Presque confondues : le calcul par l'angle n'aurait plus de chiffres.
+        let v = Vec3::new(1.0, 1e-8, 0.0).unitaire().unwrap();
+        ici(entre_directions(X, v, 0.5) * 1e8, Vec3::new(1e8, 0.5, 0.0));
+        // Opposées : à mi-chemin, une perpendiculaire, puis l'arrivée exacte.
+        for u in [X, Y, Z, Vec3::new(0.1, 0.0, 0.99).unitaire().unwrap()] {
+            let milieu = entre_directions(u, -u, 0.5);
+            assert!(milieu.scalaire(u).abs() < 1e-12);
+            proche(milieu.norme(), 1.0);
+            ici(entre_directions(u, -u, 1.0), -u);
+        }
+    }
+
+    /// À mi-temps d'une moitié, la distance au corps quitté ou rejoint est la moyenne géométrique de ses bouts.
+    #[test]
+    fn le_trajet_ralentit_pres_de_chaque_corps() {
+        for (l, a, b) in [(1000.0, 2.0, 30.0), (5.0, 7.0, 0.1), (3.8e8, 6.5e6, 1.9e6)] {
+            for (s, voulu) in [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)] {
+                proche(progression(l, a, b, s), voulu);
+            }
+            let quitte = a + l * progression(l, a, b, 0.25);
+            proche(quitte / racine(a * (a + l / 2.0)), 1.0);
+            let rejoint = b + l * (1.0 - progression(l, a, b, 0.75));
+            proche(rejoint / racine(b * (b + l / 2.0)), 1.0);
+        }
+        proche(progression(0.0, 1.0, 1.0, 0.3), 0.3);
+    }
+
+    #[test]
+    fn la_duree_suit_le_logarithme_du_chemin() {
+        // Corps au centre : dix fois plus près prend une part par facteur e, dans les deux sens.
+        for (a, b) in [(X * 70.0, Y * 7.0), (X * 7.0, Y * 70.0)] {
+            proche(duree(true, &en(a), O, &en(b), O), 1.0 + 0.12 * ln(10.0));
+        }
+        // D'un corps à l'autre, à 100 l'un de l'autre : 10 du premier, 4 du second.
+        let (a, b) = (en(X * 20.0), en(X * 120.0));
+        proche(
+            duree(false, &a, X * 10.0, &b, X * 116.0),
+            1.0 + 0.12 * ln(11.0 * 26.0),
+        );
+        proche(duree(true, &en(X), O, &en(X * 1e30), O), 4.0);
+    }
+
+    #[test]
+    fn autour_d_un_corps_le_trajet_est_un_arc() {
+        let centre = Vec3::new(50.0, -20.0, 7.0);
+        let a = camera(centre + X * 2.0, X * 3.0, Matrice3::IDENTITE, 0.2);
+        let b = camera(centre + Y * 8.0, Y * 5.0, Matrice3::autour_z(1.0), 0.8);
+        let bout = (centre, 1.0);
+        let c = trajet(true, (&a, bout), (&b, bout), 0.5);
+        ici(c.position.v - centre, (X + Y).unitaire().unwrap() * 4.0);
+        ici(c.vitesse.v, X * 1.5 + Y * 2.5);
+        proche(c.champ.0, 0.4);
+        memes_axes(&c.axes, &Matrice3::autour_z(0.5));
+        let quart = trajet(true, (&a, bout), (&b, bout), 0.25);
+        ici(quart.vitesse.v, X * 2.25 + Y * 1.25);
+        proche((quart.position.v - centre).norme(), 2.0 * racine(2.0));
+    }
+
+    #[test]
+    fn un_corps_sur_le_chemin_se_contourne_a_sa_garde() {
+        let (ca, cb) = (O, X * 1000.0);
+        // Départ derrière le corps, légèrement de côté : la ligne droite le traverse.
+        let (a, b) = (en(Vec3::new(-3.0, 0.1, 0.0)), en(X * 990.0));
+        let mut touche = 0;
+        for i in 0..=1000 {
+            let s = f64::from(i) / 1000.0;
+            let p = trajet(false, (&a, (ca, 1.0)), (&b, (cb, 2.0)), s).position.v;
+            let d = (p - ca).norme();
+            assert!(d > 1.05 - 1e-12 && (p - cb).norme() > 2.1 - 1e-12, "{s}");
+            touche += i32::from((d - 1.05).abs() < 1e-12);
+        }
+        assert!(touche > 10, "la garde n'a jamais servi");
+        // Une vue plus basse que la garde n'est pas repoussée.
+        let bas = en(X * -1.01);
+        ici(
+            trajet(false, (&bas, (ca, 1.0)), (&b, (cb, 2.0)), 0.0).position.v,
+            bas.position.v,
+        );
+    }
+}
