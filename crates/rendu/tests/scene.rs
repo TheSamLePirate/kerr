@@ -4,7 +4,7 @@
 #![cfg(any(target_os = "macos", windows))]
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use kerr_contenu::image::{Canaux, Image};
@@ -75,13 +75,7 @@ fn banc() -> MutexGuard<'static, Banc> {
         println!("{}", p.fiche());
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let mut moteur = Moteur::new(&p, format).unwrap();
-        // La lumière se mesure sans ce qui n'appartient qu'au goût.
-        moteur.effets = Effets {
-            etoiles: false,
-            contraste: 1.0,
-            couleur: 1.0,
-            ..Effets::default()
-        };
+        moteur.effets = effets_de_mesure();
         let gpu = moteur
             .atelier()
             .charger(&p, &scene, &|f| prets.get(f).cloned(), &Archives::default())
@@ -115,7 +109,29 @@ fn banc() -> MutexGuard<'static, Banc> {
             vignette,
         })
     });
-    BANC.lock().unwrap_or_else(PoisonError::into_inner)
+    // Un essai qui échoue laisse son décor et ses réglages : sans ce retour au départ, tous les suivants échouaient avec lui.
+    BANC.lock().unwrap_or_else(|e| {
+        BANC.clear_poison();
+        let mut verrou = e.into_inner();
+        let b = &mut *verrou;
+        b.moteur.effets = effets_de_mesure();
+        b.gpu = b
+            .moteur
+            .atelier()
+            .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &Archives::default())
+            .unwrap();
+        verrou
+    })
+}
+
+/// La lumière se mesure sans ce qui n'appartient qu'au goût.
+fn effets_de_mesure() -> Effets {
+    Effets {
+        etoiles: false,
+        contraste: 1.0,
+        couleur: 1.0,
+        ..Effets::default()
+    }
 }
 
 fn date(a: i32, m: u8, j: u8, h: u8, min: u8) -> Instant<Tai> {
@@ -1011,6 +1027,7 @@ fn l_air_du_volume_est_le_meme() {
     let jour = date(2026, 6, 21, 8, 0);
     let soir = date(2026, 6, 21, 15, 50);
     let nuit = date(2026, 6, 29, 21, 0);
+    let mut vues = 0;
     let mut fautes = Vec::new();
     for (altitude, haut, champ) in [
         (300.0, 90.0, 70.0),
@@ -1025,6 +1042,12 @@ fn l_air_du_volume_est_le_meme() {
         (400_000.0, 71.0, 8.0),
     ] {
         for (nom, t) in [("jour", jour), ("soir", soir), ("nuit", nuit)] {
+            // Une vue sur six en rendu logiciel, chaque moment à son tour : trente y prenaient six minutes.
+            let rang = vues;
+            vues += 1;
+            if b.lent() && rang % 6 != rang / 6 {
+                continue;
+            }
             let mut p = point("terre", "terre", (-20.0, -5.0), 6_378_000.0 + altitude, champ);
             p.solidaire = true;
             p.ecart.1 = Radians::depuis_degres(haut);
@@ -1086,6 +1109,10 @@ fn les_programmes_allegent_sans_rien_changer() {
         ("orbite", (6.9, 44.5), 6_588_000.0, 60.0, matin),
         ("orbite, nuit", (6.9, 44.5), 6_588_000.0, 60.0, nuit),
     ] {
+        // Une vue par genre de programme en rendu logiciel, et l'horizon.
+        if b.lent() && ["montagnes", "orbite"].contains(&nom) {
+            continue;
+        }
         let mut p = point("terre", "terre", (lon, lat), distance, 60.0);
         p.solidaire = true;
         p.ecart.1 = Radians::depuis_degres(haut);
@@ -1977,7 +2004,8 @@ fn l_ombre_d_un_relief_a_sa_longueur() {
     let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + hauteur, 60.0);
     p.solidaire = true;
     let mut lues = 0;
-    for heure in [7, 9] {
+    // Chaque heure recuit l'horizon de toutes les tuiles : une seule en rendu logiciel.
+    for &heure in if b.lent() { &[7][..] } else { &[7, 9] } {
         let c = b.cliche(&p, date(2026, 3, 21, heure, 0));
         loop {
             let demandes = b.gpu.demander(&c, TAILLE);
@@ -2042,7 +2070,8 @@ fn une_tuile_au_metre_est_a_sa_place() {
     };
     let (mut pire, mut pire_decale) = (0f64, f64::INFINITY);
     // Congo, Sumatra, Amazonie : de la terre sur l'équateur, où la verticale passe par le centre. Midi au Soleil.
-    for (longitude, heure) in [(20.0, 11), (101.0, 5), (-62.0, 16)] {
+    let (lieux, places) = if b.lent() { (1, 2) } else { (3, 6) };
+    for (longitude, heure) in [(20.0, 11), (101.0, 5), (-62.0, 16)].into_iter().take(lieux) {
         let lon = f64::to_radians(longitude);
         let archives = Archives {
             tables: [(
@@ -2060,7 +2089,7 @@ fn une_tuile_au_metre_est_a_sa_place() {
                 .unwrap();
             let vraie = std::mem::replace(&mut b.gpu, neuve);
             let mut vues = Vec::new();
-            for pas in 0..6 {
+            for pas in 0..places {
                 let est = f64::from(pas) * 7.3;
                 let mut p = point("terre", "terre", (longitude, 0.0), 6_378_137.0 + 1000.0, 20.0);
                 p.longitude = Radians(lon + est / 6_378_137.0);
