@@ -23,6 +23,8 @@ LOLA = "https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/da
 EMP = "https://pds.mcp.nasa.gov/data/store/img/lunar_reconnaissance_orbiter/pds4/lroc/lro-l-lroc-5-rdr/LROLRC_2001/DATA/MDR/WAC_EMP"
 KIT = "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_16bit_srgb.tif"
 RAYON = 1737400.0
+# Les calottes s'arrêtent à 60° pile et leur dernier point touche le vide : on n'y entre que trois points plus loin.
+SEUIL = np.pi / 3 + 1.8e-4
 # premier et dernier niveau, prises par point au dernier niveau
 PLANS = {"relief": (3, 5, 2), "couleur": (3, 6, 1)}
 
@@ -60,7 +62,7 @@ class Globe:
         ppd = self.bande.shape[1] / 360
         sortie = bilineaire(self.bande, np.degrees(lon) % 360 * ppd - .5, (60 - np.degrees(lat)) * ppd - .5, True)
         for carte, signe in ((self.nord, 1), (self.sud, -1)):
-            ici = lat * signe > np.pi / 3
+            ici = lat * signe > SEUIL
             if ici.any():
                 c = (carte.shape[0] - 1) / 2
                 rho = 2 * RAYON * np.tan(np.pi / 4 - lat[ici] * signe / 2) / self.pas
@@ -73,7 +75,7 @@ class Globe:
         lon = np.linspace(0, 2 * np.pi, 5000, endpoint=False)
         for signe in (1, -1):
             a = self.lire(lon, np.full_like(lon, signe * (np.pi / 3 - 1e-5)))
-            b = self.lire(lon, np.full_like(lon, signe * (np.pi / 3 + 1e-5)))
+            b = self.lire(lon, np.full_like(lon, signe * (SEUIL + 1e-6)))
             bon = (a != 0) & (b != 0)
             e, tournee = np.median(np.abs(a - b)[bon]), np.median(np.abs(a - np.roll(b, 1250)))
             print(f"raccord à {60 * signe}° : écart médian {e:.4g}, {tournee:.4g} si la calotte tournait d'un quart", flush=True)
