@@ -1,7 +1,8 @@
 //! Moteur des scènes : du cliché à l'image.
 //!
 //! Ordre d'une image : corps du plus lointain au plus proche, mesure de la lumière, ciel là où rien ne le cache, halo de
-//! l'optique, puis courbe de sortie. Chaque genre de corps a son programme : une scène sans planète à air n'en paie rien.
+//! l'optique, puis courbe de sortie. Chaque genre de corps a son programme : une scène sans planète à air ne paie pas son calcul.
+//! Elle paie sa mémoire : les volumes de nuages et d'air se créent avec le moteur. `Moteur::octets`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -1383,7 +1384,8 @@ impl Moteur {
                 }
                 if let Some(c) = terre {
                     let travaux = std::mem::take(&mut travaux);
-                    self.pres.cuire(&mut e, &c.groupe, self.lueur.lire(), &travaux);
+                    self.pres
+                        .cuire(&mut e, &c.groupe, self.lueur.lire(), &travaux, None);
                 }
                 // Après les nuages : ils font de l'ombre dans l'air.
                 if let Some(c) = aerien.filter(|_| i == 0) {
@@ -1405,39 +1407,25 @@ impl Moteur {
         let mut e = p
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let volume = aerien.is_some() && !commence;
+        // Le chronomètre part à la première passe, quelle qu'elle soit. Un volume proche se déclare prêt avant d'être calculé :
+        // l'air, qui le lit, vient donc après lui.
+        let mut commence = commence;
+        if let (Some(k), Some(c)) = (cuisson, terre) {
+            let marques = self.depart(&mut commence);
+            self.lueur.cuire(&mut e, &c.groupe, k, marques);
+        }
+        if let Some(c) = terre.filter(|_| !travaux.is_empty()) {
+            let marques = self.depart(&mut commence);
+            self.pres
+                .cuire(&mut e, &c.groupe, self.lueur.lire(), &travaux, marques);
+        }
         if let Some(c) = aerien {
-            let marques = self
-                .chrono
-                .as_ref()
-                .filter(|_| volume)
-                .map(|c| wgpu::ComputePassTimestampWrites {
-                    query_set: &c.marques,
-                    beginning_of_pass_write_index: Some(0),
-                    end_of_pass_write_index: None,
-                });
+            let marques = self.depart(&mut commence);
             self.aerien
                 .cuire(&mut e, &c.groupe, [self.lueur.lire(), self.pres.lire()], marques);
         }
-        let commence = commence || volume;
-        let cuit = cuisson.is_some();
-        if let (Some(k), Some(c)) = (cuisson, terre) {
-            let marques =
-                self.chrono
-                    .as_ref()
-                    .filter(|_| !commence)
-                    .map(|c| wgpu::ComputePassTimestampWrites {
-                        query_set: &c.marques,
-                        beginning_of_pass_write_index: Some(0),
-                        end_of_pass_write_index: None,
-                    });
-            self.lueur.cuire(&mut e, &c.groupe, k, marques);
-        }
-        if let Some(c) = terre {
-            self.pres.cuire(&mut e, &c.groupe, self.lueur.lire(), &travaux);
-        }
-        let nuages = self.nuages(&mut e, scene, &lots, &proj, !cuit && !commence);
-        self.corps(&mut e, scene, &lots, &proj, !cuit && !commence && !nuages);
+        let nuages = self.nuages(&mut e, scene, &lots, &proj, !commence);
+        self.corps(&mut e, scene, &lots, &proj, !commence && !nuages);
         self.mesurer(p, &mut e);
         self.ciel(&mut e, scene);
         if let Some(c) = &self.cible {
@@ -1628,6 +1616,39 @@ impl Moteur {
         } else {
             Allure::Haute
         }
+    }
+
+    /// Mémoire graphique du moteur [octets], en plus de celle des scènes : volumes des nuages et de l'air, puis images de
+    /// travail à la taille courante.
+    pub fn octets(&self) -> u64 {
+        let cible = self.cible.as_ref().map_or(0, |c| {
+            // Plusieurs vues peuvent montrer la même texture : chacune compte une fois.
+            let mut vues: Vec<&wgpu::Texture> = Vec::new();
+            for v in [&c.sol, &c.profondeur, &c.lumiere]
+                .into_iter()
+                .chain(&c.halo)
+                .chain(&c.volume)
+                .chain(&c.histoire)
+            {
+                if !vues.contains(&v.texture()) {
+                    vues.push(v.texture());
+                }
+            }
+            vues.into_iter().map(poids).sum()
+        });
+        Pres::octets() + Lueur::octets() + Aerien::octets() + cible
+    }
+
+    /// Marque de départ du chronomètre, pour la première passe de l'image seulement.
+    fn depart(&self, commence: &mut bool) -> Option<wgpu::ComputePassTimestampWrites<'_>> {
+        if std::mem::replace(commence, true) {
+            return None;
+        }
+        self.chrono.as_ref().map(|c| wgpu::ComputePassTimestampWrites {
+            query_set: &c.marques,
+            beginning_of_pass_write_index: Some(0),
+            end_of_pass_write_index: None,
+        })
     }
 
     /// Air et nuages à demi-définition, puis leur accumulation. Rend faux si rien n'est à faire.
@@ -2151,6 +2172,18 @@ pub struct Archives {
     pub pile: u32,
 }
 
+/// Octets d'une texture, tous niveaux et toutes prises comptés. Une profondeur en compte quatre par point.
+fn poids(t: &wgpu::Texture) -> u64 {
+    let (l, h) = t.format().block_dimensions();
+    let bloc = u64::from(t.format().block_copy_size(None).unwrap_or(4)) * u64::from(t.sample_count());
+    (0..t.mip_level_count())
+        .map(|n| {
+            let c = |x: u32, b: u32| u64::from((x >> n).max(1).div_ceil(b));
+            bloc * c(t.width(), l) * c(t.height(), h) * u64::from(t.depth_or_array_layers())
+        })
+        .sum()
+}
+
 struct Lot {
     corps: usize,
     rectangle: (u32, u32, u32, u32),
@@ -2167,7 +2200,7 @@ fn angle(a: Vec3, b: Vec3) -> f64 {
 }
 
 impl SceneGpu {
-    /// Mémoire graphique des cartes et des étoiles [octets].
+    /// Mémoire graphique des cartes, des étoiles et des tuiles [octets]. Celle du moteur se compte à part, `Moteur::octets`.
     pub fn octets(&self) -> u64 {
         self.octets
     }

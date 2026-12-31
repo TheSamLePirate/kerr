@@ -218,6 +218,7 @@ fn executer(args: &[String]) -> Resultat<()> {
     moteur
         .dessiner(&gpu, &mut s, &demande)
         .map_err(|e| e.to_string())?;
+    println!("volumes et images de travail : {} Mio", moteur.octets() >> 20);
     // Même image, encore et encore, une à la fois : le plus court est le moins gêné par les autres programmes.
     let mut durees: Vec<_> = (0..mesurees)
         .filter_map(|_| {

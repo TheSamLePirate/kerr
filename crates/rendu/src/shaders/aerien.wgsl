@@ -60,7 +60,7 @@ fn cuire_air(@builtin(global_invocation_id) id: vec3u) {
             let eclat = source_j.eclairement.rgb * select(1.0, eclipse(p), j == 0);
             let direct = vers_source(1.0 + h, mu, source_j.direction.w);
             var libre = vec2f(1.0);
-            if j == premiere && mu > 0.0 {
+            if j == premiere && mu > 0.0 && h < PLAFOND * corps.a.x {
                 libre = nuages_sur_la_tranche(q + d * (s - 0.5 * ds), d, source_j.direction.xyz, mu, ds);
             }
             // La lumière du ciel tout entier baisse moins qu'elle sous un nuage : elle vient aussi d'à côté.
@@ -85,11 +85,13 @@ fn nuages_sur_la_tranche(a: vec3f, d: vec3f, u: vec3f, mu: f32, ds: f32) -> vec2
     if part <= 0.0 {
         return vec2f(1.0);
     }
+    // Une prise tous les quinze cents mètres : plus près, le flou des volumes couvre déjà toute la tranche.
+    let n = clamp(i32(ceil(ds / (1500.0 * corps.a.x))), 1, PRISES_AIR);
     var somme = vec2f(0.0);
-    for (var i = 0; i < PRISES_AIR; i++) {
-        somme += nuages_dans_l_air(a + d * (ds * (f32(i) + 0.5) / f32(PRISES_AIR)), u, mu, ds / f32(PRISES_AIR));
+    for (var i = 0; i < n; i++) {
+        somme += nuages_dans_l_air(a + d * (ds * (f32(i) + 0.5) / f32(n)), u, mu, ds / f32(n));
     }
-    return mix(vec2f(1.0), somme / f32(PRISES_AIR), part);
+    return mix(vec2f(1.0), somme / f32(n), part);
 }
 
 // Part de la lumière de cette source que les nuages laissent à l'air en `p` : la lumière directe, puis tout ce qui traverse,
@@ -100,11 +102,9 @@ fn nuages_dans_l_air(p: vec3f, u: vec3f, mu: f32, ds: f32) -> vec2f {
     if h > PLAFOND {
         return vec2f(1.0);
     }
-    // Sous les volumes proches, le trajet commence à leur base : l'air clair d'en dessous n'y est pas rangé.
-    let monte = max(proches[0].nord.w - h, 0.0) * m / max(mu, 0.05);
     // Lue une case plus loin vers la source : l'intérieur d'un nuage ne déborde plus sur l'air clair qui le surmonte.
     let niveau = clamp(log2(max(ds, 1.0e-9) / (62.0 * m)), 0.0, 2.0);
-    let pres = relire_pres(p + u * (monte + 90.0 * m * exp2(niveau)), u, niveau);
+    let pres = relire_vers(p + u * (90.0 * m * exp2(niveau)), u, niveau, max(mu, 0.05));
     var visible = pres.v.r;
     if pres.part < 1.0 {
         let ici = place_lueur(p + u * (1500.0 * m));

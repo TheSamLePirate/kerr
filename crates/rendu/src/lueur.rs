@@ -187,6 +187,14 @@ impl Lueur {
     pub fn avant(&self) -> usize {
         self.avant
     }
+    /// Mémoire graphique [octets] : deux caches et leurs niveaux réduits.
+    pub fn octets() -> u64 {
+        let un: u64 = (0..NIVEAUX)
+            .map(|n| 4 * u64::from((COTE >> n).pow(2) * (TRANCHES >> n).max(1)))
+            .sum();
+        2 * un
+    }
+
     pub fn lire(&self) -> &wgpu::BindGroup {
         &self.g_lire[self.avant]
     }

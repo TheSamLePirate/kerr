@@ -40,17 +40,28 @@ glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i
   echo "98.5 ecran $sortie/fin.png"
   echo "100 quitter"
 } >"$sortie/parcours.txt"
+# Le code de sortie du programme se lit après coup : dans un tube, celui de `tee` le cacherait.
 {
   uname -srm
   sysctl -n machdep.cpu.brand_string hw.memsize 2>/dev/null || true
   uptime
   pmset -g therm 2>/dev/null | tail -3 || true
-  "$programme" terre-lune taille=1920x1080 devant=oui avance="$avance" sauvegardes="$sortie/parties" releve="$sortie/images.tsv" parcours="$sortie/parcours.txt"
+  "$programme" terre-lune taille=1920x1080 devant=oui avance="$avance" sauvegardes="$sortie/parties" releve="$sortie/images.tsv" parcours="$sortie/parcours.txt" && code=0 || code=$?
+  echo "code de sortie : $code"
   uptime
   pmset -g therm 2>/dev/null | tail -3 || true
 } 2>&1 | tee "$sortie/rapport.txt"
-# Un relevé incomplet ne se lit pas.
-if grep -q -e "aucune image montrée" -e "fenêtre cachée" "$sortie/rapport.txt" || [ "$(grep -c "par seconde" "$sortie/rapport.txt")" -lt 5 ]; then
-  echo "✗ relevé à jeter : fenêtre cachée ou phase sans image" | tee -a "$sortie/rapport.txt"
+# Un relevé incomplet ne se lit pas : programme en erreur, carte graphique perdue, fenêtre cachée, ou une phase sans images.
+faute=
+grep -q "^code de sortie : 0$" "$sortie/rapport.txt" || faute="programme en erreur"
+if grep -q -i -e "aucune image montrée" -e "fenêtre cachée" -e "périphérique perdu" "$sortie/rapport.txt"; then
+  faute="fenêtre cachée, carte perdue ou phase sans image"
+fi
+for phase in terre-entière terre-proche voyage lune-rasante terre-depuis-la-lune; do
+  # Le bilan d'une phase : [son nom], puis « N images, X par seconde ».
+  grep -F -A 1 "[$phase]" "$sortie/rapport.txt" | grep -q "^ *[0-9][0-9]* images, " || faute="phase $phase absente"
+done
+if [ -n "$faute" ]; then
+  echo "✗ relevé à jeter : $faute" | tee -a "$sortie/rapport.txt"
   exit 1
 fi

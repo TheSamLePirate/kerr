@@ -192,6 +192,11 @@ impl Aerien {
         }
     }
 
+    /// Mémoire graphique [octets].
+    pub fn octets() -> u64 {
+        3 * 8 * u64::from(AZIMUTS * HAUTEURS * PROFONDEURS)
+    }
+
     /// À écrire avant les passes qui lisent le volume. `None` : il ne sert pas à cette image, chaque point fait son trajet avec
     /// `finesse` fois plus de pas. `ombres` : les nuages en font dans l'air.
     pub fn regler(&self, p: &Peripherique, champ: Option<Champ>, finesse: u32, ombres: bool) {

@@ -2,6 +2,19 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Contre-revue : six constats corrigés, et une milliseconde rendue en avion
+
+- **Contre-revue indépendante : « ne pas clore ».** Quatorze constats, A à N. Les miens ici : C, D, I, J, K, L. La session Terre traite A, B, E, F, G, M et N. H (essais près du sol sous Direct3D 12), les contradictions d'ETAT et le registre des preuves suivent.
+- **C, relevé de référence trop crédule.** `outils/reference.sh` publiait un relevé même si le programme s'arrêtait en erreur, perdait le GPU, passait sous une autre fenêtre ou sautait une phase. Il le refuse maintenant. Essai : `outils/controle/tests/reference.rs`, un relevé sain accepté, un défaut de chaque sorte refusé.
+- **D, volumes de nuages mélangés.** Un volume calculé d'un coup pouvait laisser en route celui qui se préparait, à cheval sur deux endroits. La décision est isolée dans une fonction pure, `prevoir`. Essai : `un_volume_ne_lit_que_son_brouillon`, qui échoue sans la correction.
+- **I, ordre des calculs.** La lueur du ciel passe avant les volumes qui la lisent, puis l'air. Une coupe avait une image de retard.
+- **L, ombres lues dans le mauvais volume.** Les trois volumes n'ont pas la même base, et l'ombre au sol supposait celle du premier. Chacun lit la sienne (`relire_vers`).
+- **J et K.** Licence MIT de cloud-lab reproduite dans `AVIS-TIERS.md`. En-tête du moteur remis d'accord avec le code.
+- **Mémoire dite en entier.** `kerr-capture` annonce aussi les volumes et images de travail : scène 1 001 Mio en finesse par défaut, plus 308 Mio en 1 920 × 1 080. L'ancien chiffre de 660 Mio ne comptait ni les uns ni les tuiles actuelles.
+- **Allégé.** Au loin, le plus grand pas dépend de la pente du rayon : 1 200 m s'il rase la couche, 350 m s'il plonge dedans. L'air prend une à quatre lectures d'ombre selon l'épaisseur de sa tranche, aucune au-dessus des nuages. M1 Max, 1 920 × 1 080, passe des corps, en médiane : avion 18,75 → 17,95 ms, sol 18,6 → 18,1, orbite inchangée. Écart à une référence dense, vue de 17 km : 1,83 → 2,08 niveaux sur 255, sans différence visible côte à côte.
+- **Preuves.** 29 essais de scène sur 29 sur Metal. Références `limbe` et `nuages` refaites après les avoir regardées.
+- **Limites.** Mac mini à remesurer : l'avion y était à 33,2 et 33,7 ms, au-dessus des 33,3 permis. Le raccord entre nappe et volume « Atlantique, matin » vaut 1,118 pour une limite de 1,12 : il passe de justesse.
+
 ## 2026-12-31 · J03 · Les nuages font de l'ombre dans l'air
 
 - **Avant.** L'air placé sous une couche recevait tout le Soleil : un voile bleu devant les nuages sombres, et une lueur du Soleil en plein ciel couvert.

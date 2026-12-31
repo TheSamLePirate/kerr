@@ -799,8 +799,10 @@ fn marcher_loin(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, b:
         }
         var p = r.q + r.d * (*e).s;
         let largeur = point_a(r, (*e).s);
-        let fin = serre * max(0.55 * largeur, 45.0 * m + min(0.008 * max((*e).s - r.camera - 4.0e3 * m, 0.0), 350.0 * m));
         let vertical = dot(r.d, normalize(p));
+        // Rasant, un rayon traverse des dizaines de kilomètres de couche : ses pas y suivent la distance plus longtemps.
+        let plafond = mix(1200.0, 350.0, smoothstep(0.08, 0.25, abs(vertical))) * m;
+        let fin = serre * max(0.55 * largeur, 45.0 * m + min(0.008 * max((*e).s - r.camera - 4.0e3 * m, 0.0), plafond));
         if clair {
             let sur = vide_sur(p, normale(p), vertical);
             if sur > 0.25 * fin {
@@ -934,15 +936,18 @@ fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volu
 // Ombre d'un nuage proche, au détail de sa forme. y : 1 si les volumes proches suffisent.
 fn ombre_pres(p: vec3f, u: vec3f, mu: f32, largeur: f32, vue: bool) -> vec2f {
     let m = corps.a.x;
-    let bas = max(proches[0].nord.w - altitude(p), 0.0) * m / mu;
-    let part = part_pres(p + u * bas) * proches[2].etat.x;
+    if proches[2].etat.x <= 0.0 {
+        return vec2f(1.0, 0.0);
+    }
+    let bas = max(bas_pres() - altitude(p), 0.0) * m / mu;
+    let part = part_pres(p + u * bas);
     if part <= 0.0 {
         return vec2f(1.0, 0.0);
     }
     let haut = (proches[2].haut.w - altitude(p)) * m / mu;
     let km = 0.001 / m;
     // La profondeur du nuage est déjà rangée dans la lumière des volumes : ne reste à chercher que son bord.
-    let fond = lumiere_sous(tau_lueur(relire_pres(p + u * bas, u, clamp(log2(largeur / (62.0 * m)), 0.0, 3.0)).v.r));
+    let fond = lumiere_sous(tau_lueur(relire_vers(p, u, clamp(log2(largeur / (62.0 * m)), 0.0, 3.0), mu).v.r));
     if fond > 0.995 {
         return vec2f(1.0, part);
     }

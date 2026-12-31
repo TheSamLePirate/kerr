@@ -29,6 +29,8 @@ const NIVEAUX: u32 = 5;
 const DEMIS: [f64; ETAGES] = [4.0e3, 14.0e3, 48.0e3];
 /// Images pour la forme, la matière, le vide sûr, puis la lumière.
 const ETAPES: [u32; 4] = [16, 1, 2, 8];
+/// Étapes qui se servent du brouillon : la lumière n'en a plus besoin.
+const BROUILLON: u32 = ETAPES[0] + ETAPES[1] + ETAPES[2];
 /// Au-dessus des nuages de cette hauteur [m], le grand cache suffit.
 const PORTEE: f64 = 45.0e3;
 const PLAFOND: f64 = 18.0e3;
@@ -118,9 +120,7 @@ struct Etage {
     g_lumiere: [wgpu::BindGroup; 2],
     /// Niveaux réduits : matière, puis chaque double.
     g_reduire: [Vec<wgpu::BindGroup>; 3],
-    avant: usize,
-    fait: Option<Repere>,
-    en_cours: Option<(Repere, u32)>,
+    suivi: Suivi,
 }
 
 pub(crate) struct Pres {
@@ -145,6 +145,78 @@ pub(crate) struct Travail {
     etape: u32,
     /// Toutes les étapes d'un seul coup.
     tout: bool,
+    repere: Repere,
+}
+
+/// Où en est un volume.
+#[derive(Clone, Copy, Debug, Default)]
+struct Suivi {
+    /// Celui de ses deux exemplaires qui se lit.
+    avant: usize,
+    /// Repère de l'exemplaire lu, puis de celui qui se calcule et sa prochaine étape.
+    fait: Option<Repere>,
+    en_cours: Option<(Repere, u32)>,
+}
+
+/// Étapes de cette image pour chaque volume, d'après celui que la vue demande.
+fn prevoir(suivis: &mut [Suivi; ETAGES], voulus: [Option<Repere>; ETAGES], coupe: bool) -> Vec<Travail> {
+    let fin = ETAPES.iter().sum::<u32>();
+    let mut travaux = Vec::new();
+    for (i, (s, voulu)) in suivis.iter_mut().zip(voulus).enumerate() {
+        if let Some((r, etape)) = s.en_cours
+            && etape == fin
+        {
+            s.avant = 1 - s.avant;
+            s.fait = Some(r);
+            s.en_cours = None;
+        }
+        match voulu {
+            None => (s.fait, s.en_cours) = (None, None),
+            Some(v) if coupe || s.fait.is_none() => {
+                (s.fait, s.en_cours) = (Some(v), None);
+                travaux.push(Travail {
+                    etage: i,
+                    etape: 0,
+                    tout: true,
+                    repere: v,
+                });
+            }
+            Some(_) => {}
+        }
+    }
+    if !travaux.is_empty() {
+        // Un volume calculé d'un coup a pris le brouillon, commun à tous : celui qui s'en servait encore repart.
+        for (_, etape) in suivis.iter_mut().filter_map(|s| s.en_cours.as_mut()) {
+            if *etape < BROUILLON {
+                *etape = 0;
+            }
+        }
+        return travaux;
+    }
+    // Un volume commencé se finit avant qu'un autre ne commence.
+    let occupe = suivis.iter().position(|s| s.en_cours.is_some());
+    for (i, (s, voulu)) in suivis.iter_mut().zip(voulus).enumerate() {
+        if occupe.is_some_and(|o| o != i) {
+            continue;
+        }
+        if s.en_cours.is_none()
+            && let Some(v) = voulu
+            && !s.fait.is_some_and(|f| f.vaut(&v))
+        {
+            s.en_cours = Some((v, 0));
+        }
+        if let Some((r, etape)) = &mut s.en_cours {
+            travaux.push(Travail {
+                etage: i,
+                etape: *etape,
+                tout: false,
+                repere: *r,
+            });
+            *etape += 1;
+            break;
+        }
+    }
+    travaux
 }
 
 /// Passe et part de ses tranches qui correspondent à une étape : (passe, première, nombre, dernière part).
@@ -244,9 +316,7 @@ impl Etage {
             eclats: [entiere(a), entiere(b)],
             formes,
             boite,
-            avant: 0,
-            fait: None,
-            en_cours: None,
+            suivi: Suivi::default(),
         }
     }
 }
@@ -287,7 +357,7 @@ impl Pres {
         };
         let m = module(p, "proche", &[terre, include_str!("shaders/pres.wgsl")]);
         let r = module(p, "proche réduit", &[include_str!("shaders/reduire.wgsl")]);
-        // Un seul volume se calcule à la fois : le brouillon sert à tous.
+        // Un seul volume se calcule à la fois : le brouillon sert à tous. `prevoir` y veille.
         let brouillon = entiere(&forme(p));
         let etages: [Etage; ETAGES] = [(); ETAGES].map(|()| Etage::new(p, &d, &brouillon));
         let boites = p.tampon(&[0; 80 * ETAGES], wgpu::BufferUsages::UNIFORM);
@@ -324,8 +394,23 @@ impl Pres {
         }
     }
 
+    /// Mémoire graphique [octets] : deux formes par volume et un brouillon, puis trois lumières et leurs niveaux réduits.
+    pub fn octets() -> u64 {
+        let etages = ETAGES as u64;
+        let formes = (2 * etages + 1) * 8 * u64::from(FORME * FORME * TRANCHES);
+        let lumieres: u64 = (0..NIVEAUX)
+            .map(|n| 4 * u64::from((COTE >> n).pow(2) * (TRANCHES >> n)))
+            .sum();
+        formes + 3 * etages * lumieres
+    }
+
     pub fn lire(&self) -> &wgpu::BindGroup {
-        let choix: usize = self.etages.iter().enumerate().map(|(i, e)| e.avant << i).sum();
+        let choix: usize = self
+            .etages
+            .iter()
+            .enumerate()
+            .map(|(i, e)| e.suivi.avant << i)
+            .sum();
         &self.g_lire[choix]
     }
 
@@ -336,54 +421,21 @@ impl Pres {
         vue: Option<(Vue, f64, &[Niveau])>,
         coupe: bool,
     ) -> Vec<Travail> {
-        let mut travaux = Vec::new();
-        let fin = ETAPES.iter().sum::<u32>();
+        let voulus = DEMIS.map(|demi| vue.and_then(|(v, rayon, nuages)| Repere::new(v, rayon, demi, nuages)));
+        let mut suivis = self.etages.each_ref().map(|e| e.suivi);
+        let travaux = prevoir(&mut suivis, voulus, coupe);
         let mut nombres = Vec::with_capacity(20 * ETAGES);
-        // Un volume commencé se finit avant qu'un autre ne commence.
-        let occupe = self
-            .etages
-            .iter()
-            .position(|e| e.en_cours.is_some_and(|c| c.1 < fin));
-        for (i, e) in self.etages.iter_mut().enumerate() {
-            let voulu = vue.and_then(|(v, rayon, nuages)| Repere::new(v, rayon, DEMIS[i], nuages));
-            if let Some((r, etape)) = e.en_cours
-                && etape == fin
-            {
-                e.avant = 1 - e.avant;
-                e.fait = Some(r);
-                e.en_cours = None;
-            }
-            match voulu {
-                None => (e.fait, e.en_cours) = (None, None),
-                Some(v) if coupe || e.fait.is_none() => {
-                    e.fait = Some(v);
-                    e.en_cours = None;
-                    p.queue.write_buffer(&e.boite, 0, &octets(&v.nombres(0, true)));
-                    travaux.push(Travail {
-                        etage: i,
-                        etape: 0,
-                        tout: true,
-                    });
-                }
-                Some(v) if occupe.is_none_or(|o| o == i) && travaux.is_empty() => {
-                    if e.en_cours.is_none() && !e.fait.is_some_and(|f| f.vaut(&v)) {
-                        e.en_cours = Some((v, 0));
-                    }
-                    if let Some((r, etape)) = e.en_cours {
-                        let (_, premiere, ..) = passe_de(etape);
-                        p.queue
-                            .write_buffer(&e.boite, 0, &octets(&r.nombres(premiere, true)));
-                        travaux.push(Travail {
-                            etage: i,
-                            etape,
-                            tout: false,
-                        });
-                        e.en_cours = Some((r, etape + 1));
-                    }
-                }
-                Some(_) => {}
-            }
-            nombres.extend(e.fait.map_or([0.0; 20], |r| r.nombres(0, true)));
+        for (e, suivi) in self.etages.iter_mut().zip(suivis) {
+            e.suivi = suivi;
+            nombres.extend(suivi.fait.map_or([0.0; 20], |r| r.nombres(0, true)));
+        }
+        for t in &travaux {
+            let premiere = if t.tout { 0 } else { passe_de(t.etape).1 };
+            p.queue.write_buffer(
+                &self.etages[t.etage].boite,
+                0,
+                &octets(&t.repere.nombres(premiere, true)),
+            );
         }
         p.queue.write_buffer(&self.boites, 0, &octets(&nombres));
         travaux
@@ -395,10 +447,15 @@ impl Pres {
         terre: &wgpu::BindGroup,
         lueur: &wgpu::BindGroup,
         travaux: &[Travail],
+        mut marques: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
         for t in travaux {
             let etage = &self.etages[t.etage];
-            let double = if t.tout { etage.avant } else { 1 - etage.avant };
+            let double = if t.tout {
+                etage.suivi.avant
+            } else {
+                1 - etage.suivi.avant
+            };
             let passes = if t.tout {
                 (0..ETAPES.len()).map(|i| (i, TRANCHES, true)).collect()
             } else {
@@ -408,7 +465,7 @@ impl Pres {
             for (genre, tranches, finit) in passes {
                 let mut q = e.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("nuages proches"),
-                    timestamp_writes: None,
+                    timestamp_writes: marques.take(),
                 });
                 let (programme, g, cote, reduits) = match genre {
                     0 => (&self.sculpter, &etage.g_brouillon, FORME, &[][..]),
@@ -442,6 +499,70 @@ impl Pres {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// Le brouillon, tranche par tranche : à quel volume et à quel repère appartient ce qu'il contient.
+    fn jouer(travaux: &[Travail], brouillon: &mut [Option<(usize, Repere)>]) -> Result<(), Travail> {
+        for t in travaux {
+            let a_lui = Some((t.etage, t.repere));
+            if t.tout {
+                brouillon.fill(a_lui);
+                continue;
+            }
+            let (passe, premiere, nombre, _) = passe_de(t.etape);
+            match passe {
+                0 => brouillon[premiere as usize..][..nombre as usize].fill(a_lui),
+                // La matière lit tout, le vide sûr sa part.
+                1 if brouillon.iter().any(|b| *b != a_lui) => return Err(*t),
+                2 if brouillon[premiere as usize..][..nombre as usize]
+                    .iter()
+                    .any(|b| *b != a_lui) =>
+                {
+                    return Err(*t);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Un nuage peut entrer à portée du petit volume pendant que le grand se calcule sur vingt-sept images. Chacun ne lit
+    /// jamais que son propre brouillon, quel que soit l'instant.
+    #[test]
+    fn un_volume_ne_lit_que_son_brouillon() {
+        let repere = |i: usize, x: f64| {
+            let haut = Vec3::new(1.0, x, 0.0).unitaire().unwrap();
+            Repere {
+                haut,
+                astre: Vec3::new(0.0, 0.6, 0.8),
+                demi: DEMIS[i] / 6.378e6,
+                metres: DEMIS[i],
+                bas: 500.0,
+                sommet: 9000.0,
+            }
+        };
+        // La caméra part assez loin pour que le grand volume se recalcule, puis le petit apparaît `quand` images après.
+        for quand in 0..40 {
+            for perdu in [false, true] {
+                let mut suivis = [Suivi::default(); ETAGES];
+                let mut brouillon = vec![None; TRANCHES as usize];
+                let depart = [None, None, Some(repere(2, 0.0))];
+                jouer(&prevoir(&mut suivis, depart, false), &mut brouillon).unwrap();
+                let mut calcules = 0;
+                for image in 0..200 {
+                    let petit = (image >= quand && !(perdu && image % 3 == 0)).then(|| repere(0, 0.01));
+                    let travaux = prevoir(&mut suivis, [petit, None, Some(repere(2, 0.01))], false);
+                    calcules += travaux.iter().filter(|t| t.etage == 2).count();
+                    jouer(&travaux, &mut brouillon)
+                        .unwrap_or_else(|t| panic!("petit volume à l'image {quand} : {t:?}"));
+                }
+                // Tant que le petit clignote, il reprend le brouillon sans cesse : le grand attend, mais ne ment pas.
+                assert!(
+                    perdu || suivis[2].fait == Some(repere(2, 0.01)),
+                    "{quand} : {calcules}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn le_volume_suit_la_camera_et_se_tait_trop_haut() {
