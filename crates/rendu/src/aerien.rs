@@ -16,6 +16,8 @@ const HAUTEURS: u32 = 96;
 const PROFONDEURS: u32 = 40;
 /// Au-delà, en rayons, la planète est assez petite pour que chaque point fasse son propre trajet.
 const PLUS_LOIN: f64 = 3.0;
+/// Altitudes entre lesquelles l'ombre des nuages dans l'air s'efface, en rayons : 300 et 800 km pour la Terre.
+const OMBRE_VISIBLE: [f64; 2] = [0.047, 0.125];
 /// Points relevés sur chaque côté de l'image.
 const RELEVES: u32 = 24;
 
@@ -110,13 +112,20 @@ impl Champ {
         self.rayon
     }
 
+    /// Part de l'ombre des nuages dans l'air, selon l'altitude : elle s'efface avant que la nappe lointaine, qui n'en fait
+    /// pas, ne prenne la place du volume.
+    fn pres(&self) -> f64 {
+        let [bas, haut] = OMBRE_VISIBLE;
+        ((haut - (self.rayon - 1.0)) / (haut - bas)).clamp(0.0, 1.0)
+    }
+
     fn octets(&self, ombres: bool) -> Vec<u8> {
         let v = |v: Vec3, w: f64| [v.x, v.y, v.z, w];
         octets(
             [
                 v(self.haut, -atan2(self.horizon, 1.0)),
                 v(self.devant, self.ouverture),
-                v(self.cote, if ombres { 2.0 } else { 1.0 }),
+                v(self.cote, if ombres { 1.0 + self.pres() } else { 1.0 }),
                 [self.dessous, self.dessus, self.horizon, self.rayon],
             ]
             .as_flattened(),

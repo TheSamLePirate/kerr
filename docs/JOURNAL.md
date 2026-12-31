@@ -2,6 +2,14 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Les nuages font de l'ombre dans l'air
+
+- **Avant.** L'air placé sous une couche recevait tout le Soleil : un voile bleu devant les nuages sombres, et une lueur du Soleil en plein ciel couvert.
+- **Changé.** Le volume d'air (`aerien.wgsl`) lit à chaque tranche la lumière que les nuages laissent passer, déjà rangée dans leurs volumes. Quatre prises par tranche, un flou à sa mesure. L'effet se fond quand les tranches dépassent quelques kilomètres, puis entre 300 et 800 km d'altitude, avant la nappe lointaine. Interrupteur à lui : « Ombres des nuages dans l'air », `sans=ombres-air`.
+- **Preuve.** `l_air_est_a_l_ombre_sous_les_nuages` : sous un ciel couvert, la lumière médiane baisse de 31 %. À 19 km, au-dessus de tout, elle ne bouge pas (1,0001). M1 Max, 1 920 × 1 080, image entière : avion 26,3 → 26,7 ms, sol 21,5 → 21,2, dans le bruit.
+- **Défaut trouvé en chemin.** Une teinte violette en plaques au loin : à la première image, l'air se calculait avant les nuages, donc sans leur ombre. Il vient maintenant après.
+- **Limites.** Les volumes d'air ont 64 crans en azimut : pas de rayon fin. Par temps clair, l'air d'altitude porte peu d'aérosols et l'effet reste discret. Mac mini pas mesuré.
+
 ## 2026-12-31 · J03 · Le sol de la Terre en relief, de l'orbite au LiDAR de l'IGN
 
 - **Demande de Sam.** « la terre AAA+ avec le maximum de details », « le but c'est d'arriver au lidar IGN france et autres zones couvertes », puis « Encore plus de detail, et une meilleure optimisation ». Tout est fait et mesuré sur Mac mini M1.

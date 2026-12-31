@@ -80,7 +80,8 @@ fn cuire_air(@builtin(global_invocation_id) id: vec3u) {
 // Moyenne le long d'une tranche. Une tranche de plusieurs kilomètres ne montre plus aucun rayon : l'effet se fond.
 const PRISES_AIR = 4;
 fn nuages_sur_la_tranche(a: vec3f, d: vec3f, u: vec3f, mu: f32, ds: f32) -> vec2f {
-    let part = 1.0 - smoothstep(4.0e3 * corps.a.x, 1.6e4 * corps.a.x, ds);
+    // `cote.w - 1` : part de cette ombre, nulle si elle est éteinte ou si la caméra est trop haute pour la voir.
+    let part = (vue_air.cote.w - 1.0) * (1.0 - smoothstep(4.0e3 * corps.a.x, 1.6e4 * corps.a.x, ds));
     if part <= 0.0 {
         return vec2f(1.0);
     }
@@ -94,10 +95,6 @@ fn nuages_sur_la_tranche(a: vec3f, d: vec3f, u: vec3f, mu: f32, ds: f32) -> vec2
 // Part de la lumière de cette source que les nuages laissent à l'air en `p` : la lumière directe, puis tout ce qui traverse,
 // même en désordre. Relue dans les volumes déjà éclairés, avec un flou à la mesure de la tranche `ds`.
 fn nuages_dans_l_air(p: vec3f, u: vec3f, mu: f32, ds: f32) -> vec2f {
-    // `cote.w` : 2 si les nuages font de l'ombre.
-    if vue_air.cote.w < 1.5 {
-        return vec2f(1.0);
-    }
     let m = corps.a.x;
     let h = altitude(p);
     if h > PLAFOND {

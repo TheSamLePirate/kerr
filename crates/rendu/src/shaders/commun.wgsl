@@ -36,7 +36,7 @@ struct Aerien {
     haut: vec4f,
     // Vers l'avant, à plat. w : demi-ouverture en azimut.
     devant: vec4f,
-    // Vers le côté, à plat. w : un si le volume sert. Sinon chaque point fait son trajet, avec -w fois plus de pas.
+    // Vers le côté, à plat. w : un si le volume sert, jusqu'à deux si les nuages font de l'ombre dans l'air. Sinon chaque point fait son trajet, avec -w fois plus de pas.
     cote: vec4f,
     // Étendue sous l'horizon, au-dessus, distance à l'horizon, distance au centre.
     bornes: vec4f,
