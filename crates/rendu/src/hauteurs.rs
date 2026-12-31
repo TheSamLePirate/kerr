@@ -10,7 +10,7 @@ use kerr_contenu::tuiles::Cle;
 use crate::moteur::{Lien, calcul_regle, disposition, groupe, module};
 use crate::peripherique::Peripherique;
 use crate::tables::octets;
-use crate::terrain::{MAILLES, Parcelle, cote_en_lieux, reste};
+use crate::terrain::{MAILLES, PARCELLES_MAX, Parcelle, cote_en_lieux, reste};
 use crate::tuiles::{Fines, melanger};
 
 /// Niveau, face, ligne et colonne.
@@ -18,8 +18,12 @@ type Numero = (u8, u8, u32, u32);
 
 /// Sommets gardés par parcelle : tous à sa finesse, puis un sur deux au niveau plus large.
 const SOMMETS: u32 = (MAILLES + 1) * (MAILLES + 1) + (MAILLES / 2 + 1) * (MAILLES / 2 + 1);
-/// Parcelles gardées au départ. Une vue du sol en montre quelques centaines : faire un tour sur soi-même retrouve les siennes.
+/// Parcelles gardées au départ. Une vue du sol en montre de cinq cents à trois mille : faire un tour sur soi-même retrouve les siennes.
 const PLACES: u32 = 4096;
+/// Et au plus, 86 Mio. WebGPU ne promet pas de tampon lu au-delà de 128 Mio : dépasser refuserait l'image.
+const PLACES_MAX: u32 = 16_384;
+const _: () =
+    assert!(PLACES_MAX as u64 * SOMMETS as u64 * 4 <= 128 << 20 && PARCELLES_MAX as u32 <= PLACES_MAX);
 /// Côté d'un groupe de calcul, dans `hauteurs.wgsl`.
 const GROUPE: u32 = 64;
 const TRAVAIL: usize = 12;
@@ -138,9 +142,9 @@ impl Hauteurs {
         rangs.clear();
         let voulue = parcelles.len() as u32;
         // De la marge : à ras bord, chaque pas chasserait ce qui resservira au suivant.
-        let agrandir = voulue > self.capacite / 2;
+        let agrandir = voulue > self.capacite / 2 && self.capacite < PLACES_MAX;
         if agrandir {
-            self.capacite = (voulue * 2).next_power_of_two();
+            self.capacite = (voulue * 2).next_power_of_two().min(PLACES_MAX);
             let [travaux, tampon] = tampons(p, self.capacite);
             self.groupe = groupe(
                 p,
@@ -196,8 +200,8 @@ impl Hauteurs {
         agrandir
     }
 
-    /// Une place vide, ou celles des parcelles perdues de vue depuis le plus longtemps. Il y en a toujours : une image occupe la moitié de la
-    /// mémoire au plus.
+    /// Une place vide, ou celles des parcelles perdues de vue depuis le plus longtemps. Il y en a toujours : une image a moins de parcelles que
+    /// la mémoire n'a de places.
     fn place_libre(&mut self) -> u32 {
         if self.libres.is_empty() {
             let mut vieilles: Vec<(u64, Numero)> = self

@@ -167,6 +167,23 @@ impl Regard {
         if z < -rayon || dehors(x, self.demi.0) || dehors(y, self.demi.1) {
             return None;
         }
+        // La sphère est large pour une dalle : tous ses points, au plus bas et au plus haut, sont-ils du même côté d'un bord ?
+        let mut dedans = [false; 4];
+        for &p in points {
+            let n = p + self.camera;
+            let n = n * (1.0 / n.norme());
+            for h in [bas, haut] {
+                let [x, y, z] = self.axes.map(|a| a.scalaire(p + n * h));
+                let marge = |demi: f64| demi * z + bombe * racine(1.0 + demi * demi);
+                let (a, b) = (marge(self.demi.0), marge(self.demi.1));
+                for (d, v) in dedans.iter_mut().zip([x <= a, -x <= a, y <= b, -y <= b]) {
+                    *d |= v;
+                }
+            }
+        }
+        if dedans.contains(&false) {
+            return None;
+        }
         let cosinus = verticale.scalaire(self.camera) / self.camera.norme();
         // Un peu plus loin que la sphère ne le dit : l'astre est aplati.
         let marge =

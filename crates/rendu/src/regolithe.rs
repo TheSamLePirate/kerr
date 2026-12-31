@@ -235,6 +235,37 @@ impl Regolithe {
         h + self.ondulations(l)
     }
 
+    /// Plus haut bloc qui touche un carré de `demi` tuiles du niveau 16 de part et d'autre d'un lieu [rad]. Une borne : elle ne descend jamais sous
+    /// ce que rend `hauteur`.
+    pub fn plus_haut_bloc(&self, l: Lieu, demi: f64) -> f64 {
+        let mut haut = 0.0;
+        for i in 0..3 {
+            let k = BLOCS + 2 * i;
+            let (c, dans) = maille(l, k);
+            let demi = demi * deux(k);
+            // Au plus haut : le plus gros rayon, la forme la plus haute, l'arête du dessus comprise.
+            let maximum = |r: f64| 1.1 * r * 2.0 / LIEUX * deux(-k);
+            if demi > 1.5 {
+                haut += maximum(0.26);
+                continue;
+            }
+            let mailles = |j: usize| (dans[j] - demi).floor() as i32..=(dans[j] + demi).floor() as i32;
+            haut += mailles(1)
+                .flat_map(|y| mailles(0).map(move |x| [x, y]))
+                .map(|e| {
+                    let c = [c[0] + e[0], c[1] + e[1]];
+                    let g = semer(c, l.face, 40 + i as u32);
+                    if g[3] > self.densite(c, i, g[3]) {
+                        0.0
+                    } else {
+                        maximum(entre(0.06, 0.26, g[2] * g[2]))
+                    }
+                })
+                .fold(0.0, f64::max);
+        }
+        haut
+    }
+
     fn densite(&self, c: [i32; 2], i: i32, tire: f64) -> f64 {
         if tire > 0.55 {
             return 0.0;

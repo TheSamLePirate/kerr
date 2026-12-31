@@ -226,6 +226,9 @@ fn hacher(cle: u32, bas: u32) -> usize {
     (h ^ (h >> 15)) as usize % CASES
 }
 
+/// Horizon d'une tuile cuit sans ce qui l'entoure : une plus large manquait. Aucune direction du Soleil ne lui ressemble.
+const A_REFAIRE: Vec3 = Vec3::NUL;
+
 /// Mélange deux nombres en un seul, assez pour que deux suites différentes ne se confondent pas.
 pub(crate) fn melanger(a: u64, b: u64) -> u64 {
     let x = (a.rotate_left(23) ^ b).wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -344,7 +347,7 @@ impl Fines {
         let mut faites = Vec::with_capacity(liste.len());
         for (_, c, a) in liste {
             if let Some(t) = self.presentes.get_mut(&c) {
-                let neuve = t.cuite.replace(a).is_none();
+                let neuve = t.cuite.replace(a).is_none_or(|b| b == A_REFAIRE);
                 faites.push((c, t.couche, neuve));
             }
         }
@@ -599,6 +602,13 @@ impl Fines {
         for t in self.presentes.values_mut().filter(|t| t.publiee && coupe) {
             t.fondu = 1.0;
         }
+        // D'ordinaire, les plus larges arrivent d'abord. En retard, une tuile change le relief lointain de celles qu'elle contient.
+        let arrivees: HashSet<Cle> = pretes.iter().map(|p| p.0).collect();
+        for (c, t) in self.presentes.iter_mut().filter(|(_, t)| t.publiee) {
+            if std::iter::successors(c.mere(), |c| c.mere()).any(|m| arrivees.contains(&m)) {
+                t.cuite = t.cuite.map(|_| A_REFAIRE);
+            }
+        }
         for (c, avant) in pretes {
             if let Some(t) = self.presentes.get_mut(&c) {
                 t.avant = avant;
@@ -615,15 +625,18 @@ impl Fines {
     }
 
     /// Par couche : fondu, base et pas des hauteurs, zéro. Puis les cases : colonne et ligne ; niveau (5 bits), face (3), couche
-    /// (9), couche (9) et niveau (4) de la tuile d'avant, un bit si elle existe, un bit toujours vrai.
+    /// (9), couche (9) et niveau (4) de la tuile d'avant, un bit si elle existe, un bit vrai pour une tuile.
+    ///
+    /// La carte graphique cherche la plus fine par moitiés : il lui faut une case à chaque niveau, du premier à la plus fine. Un niveau
+    /// peut manquer, parce qu'aucune archive ne l'a ou qu'il n'est pas encore lu. Sa case a le dernier bit faux, et dit quelle tuile
+    /// plus large lire à la place.
     fn ecrire(&self) -> Vec<u8> {
         let mut couches = vec![[0f32; 4]; PILE_MAX as usize];
         let mut cases = vec![[0u32; 2]; CASES];
-        for (c, t) in self.presentes.iter().filter(|(_, t)| t.publiee) {
-            couches[t.couche as usize] = [t.fondu, t.echelle.0, t.echelle.1, 0.0];
-            let avant = self
-                .remplacee(*c, t)
-                .map_or(0, |(m, t)| 1 << 30 | u32::from(m.niveau) << 26 | t.couche << 17);
+        let avant = |plus_large: Option<(Cle, &Presente)>| {
+            plus_large.map_or(0, |(m, t)| 1 << 30 | u32::from(m.niveau) << 26 | t.couche << 17)
+        };
+        let mut poser = |c: Cle, reste: u32| {
             let cle = u32::from(c.colonne) | u32::from(c.ligne) << 16;
             let bas = u32::from(c.niveau) | u32::from(c.face) << 5;
             let debut = hacher(cle, bas);
@@ -632,8 +645,22 @@ impl Fines {
                 .map(|i| i % CASES)
                 .find(|&i| cases[i][1] == 0)
             {
-                cases[i] = [cle, 1 << 31 | avant | t.couche << 8 | bas];
+                cases[i] = [cle, reste | bas];
             }
+        };
+        let premier = self.niveaux().0 as u8;
+        let mut creuses = HashSet::new();
+        for (c, t) in self.presentes.iter().filter(|(_, t)| t.publiee) {
+            couches[t.couche as usize] = [t.fondu, t.echelle.0, t.echelle.1, 0.0];
+            poser(*c, 1 << 31 | avant(self.remplacee(*c, t)) | t.couche << 8);
+            creuses.extend(
+                std::iter::successors(c.mere(), |c| c.mere())
+                    .take_while(|m| m.niveau >= premier)
+                    .filter(|m| self.presentes.get(m).is_none_or(|t| !t.publiee)),
+            );
+        }
+        for c in creuses {
+            poser(c, avant(self.dessous(c)));
         }
         let mut o = Vec::with_capacity(OCTETS_INDEX);
         o.extend(couches.as_flattened().iter().flat_map(|v| v.to_le_bytes()));
@@ -725,9 +752,9 @@ mod essais {
     /// Une pile trop petite prend les premières : les plus larges, et toujours les mêmes pour une même vue.
     #[test]
     fn les_plus_larges_d_abord() {
-        let (t, (vu, p)) = (table(), vue(1.0e5, 1000.0));
+        let (t, (vu, p)) = (table(), vue(4.0e5, 1000.0));
         let tout = tuiles(&vu, &p, &t);
-        assert!(tout.len() > 8);
+        assert!(tout.len() > 8, "{} tuiles", tout.len());
         assert_eq!(tuiles(&vu, &p, &t), tout);
         assert!(tout.is_sorted_by_key(|c| c.niveau));
     }

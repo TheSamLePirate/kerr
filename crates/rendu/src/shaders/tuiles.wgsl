@@ -136,7 +136,7 @@ fn placer(rang: u32, l: Lieu, d: vec3f, largeur: f32, reglage: vec4f) -> PlaceTu
     var niveau = voulu;
     var c = chercher(rang, l.face, ranger(l, u32(voulu)).tuile, u32(voulu));
     if c == 0u {
-        // Rien d'aussi fin ici. Les niveaux présents se suivent depuis le plus large : on coupe en deux.
+        // Rien d'aussi fin ici. Les niveaux se suivent depuis le plus large, `ecrire` y veille : on coupe en deux.
         var bas = premier - 1;
         var haut = voulu;
         for (var k = 0; k < 5 && haut - bas > 1; k++) {
@@ -151,7 +151,12 @@ fn placer(rang: u32, l: Lieu, d: vec3f, largeur: f32, reglage: vec4f) -> PlaceTu
         }
         niveau = bas;
     }
-    p.presente = c != 0u;
+    if (c >> 31u) == 0u && ((c >> 30u) & 1u) == 1u {
+        // Un niveau qui manque : sa case dit quelle tuile plus large est là.
+        niveau = i32((c >> 26u) & 15u);
+        c = chercher(rang, l.face, ranger(l, u32(niveau)).tuile, u32(niveau));
+    }
+    p.presente = (c >> 31u) == 1u;
     if !p.presente {
         return p;
     }

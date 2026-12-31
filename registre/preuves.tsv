@@ -18,3 +18,14 @@ TST-tests/e2e/cloud-amortize.e2e.test.ts	crates/rendu/tests/scene.rs::les_nuages
 TST-tests/e2e/cloud-near-field.e2e.test.ts	crates/rendu/tests/scene.rs::les_sauts_ne_ratent_aucun_nuage	Marche rapide comparée à une marche dense, dessous, dedans et dessus
 TST-tests/e2e/cloud-shadow-c6.e2e.test.ts	crates/rendu/tests/scene.rs::les_ombres_vont_au_bout_au_soleil_bas	Ombres au sol au Soleil bas, moins de 1 % de points faux contre un calcul dense
 TST-tests/e2e/cloud-light-volume.e2e.test.ts	crates/rendu/src/pres.rs::un_volume_ne_lit_que_son_brouillon	Choix du volume calculé et montré. La lumière elle-même se juge par les essais de scène
+KR-1	crates/rendu/src/terrain.rs::jamais_trop_de_parcelles	Plafond du nombre de parcelles, sol au pire et image en 8K. L'image elle-même se vérifie par une capture
+KR-2	crates/rendu/tests/scene.rs::une_eclipse_en_accelere_s_assombrit	Éclipse du 31 décembre 2028 à trois vitesses, comparée à la même image seule. Défaut remis : bleu 1,9 fois trop fort à la plus lente
+KR-3	crates/rendu/tests/scene.rs::le_sol_garde_suit_ses_tuiles	Tuiles une par une, dans l'ordre puis un niveau en retard. Défaut remis : 19,7 % des points
+KR-4	crates/rendu/tests/scene.rs::un_fondu_part_de_la_tuile_d_avant	Sol rouge couvert de tuiles vertes
+KR-5	crates/rendu/tests/scene.rs::le_clair_de_terre_reste_une_nuit	Une vue. Défaut : gris médian 222 sur 255
+KR-6	crates/rendu/tests/scene.rs::le_ciel_tient_du_sol_a_l_orbite	Trois regards, de 300 m à 200 km. Un seul lieu et une seule date
+KR-7	crates/rendu/tests/scene.rs::le_sol_lisse_suit_la_camera	Un trajet en orbite basse. Défaut remis : 7,8 % d'écart
+KR-8	crates/hote/src/horloge.rs::reveil_a_l_heure	Médiane de vingt attentes sur Mac. Ailleurs, seulement la meilleure
+KR-9	crates/rendu/src/terrain.rs::pas_de_fente_entre_niveaux	Lieux tirés au sort, mille par passage. Aucun écart sur 180 000 tirages le 31 décembre 2026
+KR-10	crates/rendu/tests/scene.rs::on_se_pose_sur_la_lune	Relief d'essai. Le défaut est vu 1,9 m plus bas
+KR-11	crates/rendu/src/regolithe.rs::le_meme_sol_que_le_gpu	Quatre mille lieux. Relecture : 500 000 lieux, deux au-delà d'un centimètre, 25 cm au pire

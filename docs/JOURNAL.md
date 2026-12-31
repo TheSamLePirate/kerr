@@ -2,6 +2,20 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Seconde relecture indépendante : ne pas clore, sept constats, tous repris
+
+Relecture de `e496d70` par un autre agent, sans mes conclusions. Chaque constat est reproduit avant d'être corrigé, et son défaut remis fait échouer l'essai.
+
+- **Plus d'image debout sur la Lune en Retina.** À 3 024 points de large, le sol demandait plus de 8 192 parcelles et un tampon refusé par WebGPU. Je ne mesurais qu'en 1 920 × 1 080. Trois corrections. Le tri à l'écran juge la boîte de la parcelle au lieu d'une sphère trois fois trop large. Un bloc n'est supposé que là où il y en a un. Et le nombre de parcelles a un plafond, quelle que soit l'image. Tycho debout : 3 630 parcelles → 500 en 1 920 × 1 080, 11 600 → 1 030 en Retina. La même image, au point près.
+- **Éclipse de Lune claire en temps accéléré.** Le lissage ne suivait que la direction du Soleil. Il suit aussi l'avancée de l'ombre : 0,94 à 1,00 fois l'image seule, contre 1,9 à 8 426 en bleu.
+- **Hauteur gardée fausse, et anneau flou autour du Mont-Blanc.** Une seule cause : la carte graphique cherche la tuile la plus fine par moitiés, donc suppose tous les niveaux présents. L'index porte maintenant une case à chaque niveau manquant, qui dit quelle tuile plus large lire. Défaut remis : 19,7 % des points. Derrière lui, un second : les ombres d'une tuile fine n'étaient pas refaites quand la large arrivait après elle.
+- **Essais trop indulgents.** `reveil_a_l_heure` juge la médiane sur Mac. `pas_de_fente_entre_niveaux` passe de 60 à 1 000 tirages et la portée minimale de 7 à 7,5 côtés : la relecture avait trouvé un cas sur 75 000, il n'y en a plus sur 180 000. Onze défauts reliés au registre, `KR-1` à `KR-11`.
+- **Affirmations corrigées.** Deux débits contradictoires dans ETAT. Les 23 Mio de hauteurs gardées n'étaient vrais qu'à Chamonix : la Lune en demandait 43 ; ils le sont partout en 1 920 × 1 080 depuis ce lot.
+- **Retour d'une fenêtre cachée** : le temps d'absence ne compte plus comme une période.
+- **En plus, l'exposition.** Compter les points par petits groupes au lieu d'écrire tous dans les mêmes casiers : 1,1 → 0,15 ms sur M1 Max, même image.
+- **Mesures, M1 Max, 1 920 × 1 080, image entière.** Lune debout 5,9 → 4,8 ms au plus court, pieds 9,8 → 8,5. Chamonix, `outils/tour.sh`, médianes : immobile 13,1 → 12,0 ; vite 16,4 → 15,9 ; immobile sans nuages 8,4 → 7,0.
+- **Limites.** Sol du processeur et de la carte graphique : sur 500 000 lieux, deux s'écartent de plus d'un centimètre, 25 cm au pire, sans doute au bord d'un bloc. Une couture droite se voit au bord des photos du Mont-Blanc. Jamais joué dans une vraie fenêtre à 90 ou 144 Hz.
+
 ## 2026-12-31 · J03 · La Lune sans escaliers, des blocs qui ressemblent à des blocs, un rythme juste
 
 - **Lissage dans le temps du sol lunaire** (`lissage.rs`, `lisser.wgsl`). Un point d'image couvrait des bords d'ombre et des cailloux plus petits que lui : escaliers, scintillement au loin. Chaque image prend maintenant une prise un peu à côté et la réunit aux précédentes, ramenées à leur place. Le sol ne bouge pas : sa distance suffit à refuser une ancienne valeur, sans les réglages de voisinage des nuages. Un dixième de neuf par image en mouvement, jusqu'à trente-deux images réunies à l'arrêt.

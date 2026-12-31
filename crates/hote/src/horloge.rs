@@ -61,18 +61,21 @@ mod essais {
         assert!(h.maintenant() - a >= Duree::fraction(5, 1000).unwrap());
     }
 
-    /// Jamais trop tôt. Le retard se juge sur la meilleure de vingt attentes : une machine d'essais partagée peut en gâcher plusieurs.
+    /// Jamais trop tôt, et d'ordinaire à moins d'une milliseconde. Sur Mac, un sommeil ordinaire de 25 ms en dure 29 à 31 en médiane. Les machines
+    /// d'essais partagées, sous les autres systèmes, gâchent trop d'attentes pour qu'on y juge plus que la meilleure.
     #[test]
     fn reveil_a_l_heure() {
         let h = Horloge::demarrer();
-        let retard = (0..20)
+        let mut retards: Vec<f64> = (0..20)
             .map(|_| {
                 let heure = h.maintenant() + Duree::fraction(25, 1000).unwrap();
                 h.attendre(heure);
                 (h.maintenant() - heure).en_secondes()
             })
             .inspect(|r| assert!(*r >= 0.0))
-            .fold(f64::INFINITY, f64::min);
+            .collect();
+        retards.sort_by(f64::total_cmp);
+        let retard = retards[if cfg!(target_os = "macos") { 10 } else { 0 }];
         assert!(retard < 1e-3, "{retard} s de retard");
         h.attendre(Instant::new(Duree::ZERO));
     }

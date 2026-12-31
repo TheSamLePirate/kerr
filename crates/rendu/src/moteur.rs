@@ -829,6 +829,8 @@ struct CorpsGpu {
     champ: Option<Champ>,
     /// Un corps peut cacher l'étoile quelque part sur lui.
     ecran: bool,
+    /// Où en est l'éclipse. Nul : aucune.
+    ombre: Vec3,
     /// Rang de ses archives de tuiles dans la scène : couleur, eau, relief.
     fines: [Option<usize>; 3],
     /// Caméra et direction du Soleil dans son espace unité.
@@ -1673,13 +1675,16 @@ impl Moteur {
             let dernier = c.fines[2]
                 .and_then(|f| scene.fines[f].present())
                 .unwrap_or(PREMIER_NIVEAU_FIN);
-            let hauteur = |lieu: Lieu, n: Vec3| scene.hauteur_en(l.corps, lieu, n);
+            let sonder = |lieu: Lieu, n: Vec3, demi: f64| {
+                let bloc = scene.regolithe.plus_haut_bloc(lieu, demi) * c.rayon;
+                Some((scene.hauteur_en(l.corps, lieu, n)?, bloc))
+            };
             self.terrain.preparer(
                 p,
                 (&cliche.corps[l.corps], proj),
                 &c.altitudes,
                 dernier,
-                detail(c).then_some(&hauteur),
+                detail(c).then_some(&sonder),
                 (c.numero, c.fines[2].map(|f| &scene.fines[f])),
             )
         });
@@ -1759,6 +1764,7 @@ impl Moteur {
                 numero: c.numero,
                 reprojection: c.reprojection,
                 soleil: c.vue.soleil,
+                ombre: c.ombre,
                 tuiles: c.fines.iter().flatten().map(|&f| scene.fines[f].revision).sum(),
             }
         });
@@ -2358,6 +2364,7 @@ impl Atelier {
                 reprojection: Reprojection::default(),
                 champ: None,
                 ecran: false,
+                ombre: Vec3::NUL,
             });
         }
         let voie = noter(texture(&scene.ciel.voie_lactee)?);
@@ -2818,6 +2825,11 @@ impl SceneGpu {
             })
         });
         self.corps[i].ecran = ecran.is_some();
+        // Écart entre le centre du corps qui cache et celui du Soleil, vus d'ici.
+        self.corps[i].ombre = ecran.zip(soleil).map_or(Vec3::NUL, |(j, (s, _))| {
+            let vers = |k: usize| vu.voisins[k] * (1.0 / vu.voisins[k].norme());
+            vers(j) - vers(s)
+        });
         match ecran {
             Some(j) => n.extend(v(vu.axes.appliquer(vu.voisins[j]), c.corps[j].rayons.0)),
             None => n.extend([0.0; 4]),

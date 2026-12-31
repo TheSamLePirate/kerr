@@ -1,6 +1,6 @@
 #!/bin/sh
 # De l'orbite au sol et retour, dans la vraie fenêtre : un seul trajet, sans coupure, mesuré par altitude. 80 s.
-#   sh outils/descente.sh <programme kerr> <dossier de sortie> [longitude latitude] [date] [terre|lune]
+#   sh outils/descente.sh <programme kerr> <dossier de sortie> [longitude latitude] [date] [terre|lune] [taille]
 #   Tycho, sur la Lune : … -11.36 -43.31 2027-01-17T01:00:00Z lune
 # Avec les archives du Mont-Blanc (contenu/telecharger.sh), le sol y va jusqu'au mètre. Ailleurs, jusqu'à la carte.
 set -eu
@@ -13,6 +13,8 @@ longitude=${3:-6.87}
 latitude=${4:-45.923}
 date=${5:-2026-10-02T08:30:00Z}
 astre=${6:-terre}
+# La vraie fenêtre d'un MacBook Pro 14 pouces : 3024x1890.
+taille=${7:-1920x1080}
 if [ "$astre" = lune ]; then
   haut="Le relief et ses ombres se précisent. Aucun saut de lumière ni de forme."
   milieu="Les petits cratères apparaissent sans surgir."
@@ -60,7 +62,7 @@ glisser() { awk -v t="$1" -v d="$2" -v g="$3" 'BEGIN { for (i = 0; i < d * 60; i
 } | LC_ALL=C sort -s -n -k 1,1 >"$sortie/parcours.txt"
 # Dans un tube, le code de sortie de `tee` cacherait celui du programme.
 {
-  "$programme" terre-lune taille=1920x1080 devant=oui sauvegardes="$sortie/parties" releve="$sortie/images.tsv" parcours="$sortie/parcours.txt" && code=0 || code=$?
+  "$programme" terre-lune taille="$taille" devant=oui sauvegardes="$sortie/parties" releve="$sortie/images.tsv" parcours="$sortie/parcours.txt" && code=0 || code=$?
   echo "code de sortie : $code"
 } 2>&1 | tee "$sortie/rapport.txt"
 grep -q "^code de sortie : 0$" "$sortie/rapport.txt"

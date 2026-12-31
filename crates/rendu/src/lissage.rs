@@ -14,6 +14,8 @@ use crate::tables::octets;
 /// Images réunies au plus : une demi-seconde à 60 par seconde. Plus long, une tuile qui paraît traînerait.
 const MEMOIRE: u32 = 32;
 /// Ce qui compte d'un pas du Soleil dans le ciel, face à cette part de renouvellement : ses ombres bougent, l'ancienne image les retient.
+/// Le même, pour l'ombre d'une éclipse : elle divise la lumière par mille en un dixième de degré.
+const PAS_DE_L_OMBRE: f64 = 2e4;
 /// Images gardées quand une tuile vient de changer : l'ancien sol s'efface en quelques images, au lieu d'une demi-seconde.
 const APRES_UNE_TUILE: u32 = 3;
 const PAS_DU_SOLEIL: f64 = 200.0;
@@ -25,6 +27,8 @@ pub(crate) struct Sujet {
     pub reprojection: Reprojection,
     /// Dans les axes du corps.
     pub soleil: Vec3,
+    /// Écart entre le corps qui cache le Soleil et lui. Nul : aucune éclipse.
+    pub ombre: Vec3,
     /// Change quand une de ses tuiles paraît, se fond ou s'en va.
     pub tuiles: u64,
 }
@@ -95,7 +99,8 @@ impl Lissage {
             APRES_UNE_TUILE
         });
         let r = avant.reprojection;
-        let soleil = (s.soleil - avant.soleil).norme() * PAS_DU_SOLEIL;
+        let lumiere = (s.soleil - avant.soleil).norme() * PAS_DU_SOLEIL
+            + (s.ombre - avant.ombre).norme() * PAS_DE_L_OMBRE;
         // Une suite qui couvre le point d'image sans motif. La première prise est au centre.
         let tremble = |k: f64| (f64::from(prise) * k + 0.5).fract() - 0.5;
         let v = |v: Vec3, w: f64| [v.x, v.y, v.z, w];
@@ -111,7 +116,7 @@ impl Lissage {
                 tremble(0.754_877_666),
                 tremble(0.569_840_291),
             ],
-            [soleil.min(1.0), 0.0, 0.0, 0.0],
+            [lumiere.min(1.0), 0.0, 0.0, 0.0],
         ];
         p.queue
             .write_buffer(&self.reglage, 0, &octets(reglage.as_flattened()));

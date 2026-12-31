@@ -607,6 +607,36 @@ fn lune_eclipsee_rouge() {
     assert!(rouge[0] > 3.0 * rouge[2], "{rouge:?}");
 }
 
+/// La même en temps accéléré : l'ombre avance vite, et le sol lissé dans le temps ne doit pas garder la lumière d'avant. À soixante fois et
+/// plus par image, la Lune restait grise au milieu de la totalité.
+#[test]
+fn une_eclipse_en_accelere_s_assombrit() {
+    let mut b = banc();
+    let mut p = point("lune", "lune", (0.0, 0.0), 2.0e7, 14.0);
+    p.solidaire = true;
+    let milieu = date(2028, 12, 31, 16, 52);
+    // En rendu logiciel, le pas le plus long suffit : c'est là que l'ancien défaut était le plus fort.
+    let tous: &[i64] = if b.lent() { &[360] } else { &[10, 60, 360] };
+    for &pas in tous {
+        // Quarante images jusqu'au milieu de la totalité, dont le bord de l'ombre pour les plus rapides.
+        let images = 40.max(7200 / pas);
+        for i in 0..=images {
+            let t = milieu + kerr_mesures::temps::Duree::secondes((i - images) * pas);
+            let c = b.cliche(&p, t);
+            b.suivre(&c, i == 0);
+        }
+        let suivie = eclairement(&b.moteur.luminances(&b.p).unwrap(), 14.0);
+        let c = b.cliche(&p, milieu);
+        let seule = eclairement(&b.rendre(&c).0, 14.0);
+        let rapport = [0, 1, 2].map(|k| suivie[k] / seule[k]);
+        println!("{pas} s par image : suivie sur seule {rapport:.3?}");
+        assert!(
+            rapport.iter().all(|r| (0.9..1.15).contains(r)),
+            "{pas} s par image : {rapport:?}"
+        );
+    }
+}
+
 /// La même éclipse vue de la Terre : le clair de Lune s'éteint sur le sol et les nuages, et ce qu'il en reste est rouge.
 #[test]
 fn le_clair_de_lune_s_eteint_dans_l_eclipse() {
@@ -2093,11 +2123,22 @@ fn le_sol_garde_suit_ses_tuiles() {
         tables: [("fin/lune-relief.ktui".to_owned(), table_de_lieu(d, 7))].into(),
         pile: 64,
     };
-    let mut p = point("lune", "lune", lieu, RAYON + 40_000.0, 60.0);
-    p.solidaire = true;
-    p.ecart.1 = Radians::depuis_degres(55.0);
-    let c = b.cliche(&p, date(2026, 12, 20, 1, 30));
-    let mut voir = |une_par_une: bool| {
+    // D'en haut, puis de côté, d'où l'on voit le bord des tuiles les plus fines : c'est là qu'un niveau en retard trompait le GPU.
+    let vue = |b: &Banc, bord: bool| {
+        let (lieu, altitude, cap) = if bord {
+            ((4.45, 2.0), 3_500.0, 90.0)
+        } else {
+            (lieu, 40_000.0, 0.0)
+        };
+        let mut p = point("lune", "lune", lieu, RAYON + altitude, 60.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(55.0);
+        p.cap = Radians::depuis_degres(cap);
+        b.cliche(&p, date(2026, 12, 20, 1, 30))
+    };
+    // Le niveau 5 en dernier : une tuile qui n'a pas pu se lire revient après les plus fines, et son arrivée se voit.
+    let mut voir = |une_par_une: bool, en_retard: bool| {
+        let c = vue(b, en_retard);
         let mut gpu = b
             .moteur
             .atelier()
@@ -2115,9 +2156,16 @@ fn le_sol_garde_suit_ses_tuiles() {
         };
         let mut posees = 0;
         loop {
-            let demandes = gpu.demander(&c, TAILLE);
+            let mut demandes = gpu.demander(&c, TAILLE);
             if demandes.is_empty() {
                 break;
+            }
+            demandes.sort_by_key(|d| en_retard && d.cle.niveau == 5);
+            if en_retard && demandes[0].cle.niveau == 5 {
+                // Les plus fines ont fini de paraître : plus rien d'autre ne fera refaire le sol.
+                for _ in 0..8 {
+                    dessiner(b, &mut gpu, 1.0, false);
+                }
             }
             for (i, d) in demandes.into_iter().enumerate() {
                 if une_par_une && i > 0 {
@@ -2138,19 +2186,21 @@ fn le_sol_garde_suit_ses_tuiles() {
         dessiner(b, &mut gpu, 0.0, true);
         (posees, b.moteur.luminances(&b.p).unwrap())
     };
-    let (posees, suivi) = voir(true);
-    let (_, neuf) = voir(false);
-    let autres = suivi
-        .iter()
-        .zip(&neuf)
-        .filter(|(a, b)| (a[1] - b[1]).abs() > 0.02 * a[1].max(b[1]).max(1.0))
-        .count() as f64
-        / neuf.len() as f64;
-    println!(
-        "{posees} tuiles une par une : {:.3} % des points diffèrent",
-        100.0 * autres
-    );
-    assert!(posees > 8 && autres < 1e-3, "{posees} tuiles, {autres}");
+    for en_retard in [false, true] {
+        let (_, neuf) = voir(false, en_retard);
+        let (posees, suivi) = voir(true, en_retard);
+        let autres = suivi
+            .iter()
+            .zip(&neuf)
+            .filter(|(a, b)| (a[1] - b[1]).abs() > 0.02 * a[1].max(b[1]).max(1.0))
+            .count() as f64
+            / neuf.len() as f64;
+        println!(
+            "{posees} tuiles une par une, le niveau 5 en dernier : {en_retard}. {:.3} % des points diffèrent",
+            100.0 * autres
+        );
+        assert!(posees >= 8 && autres < 1e-3, "{posees} tuiles, {autres}");
+    }
 }
 
 /// Une tuile plus fine paraît peu à peu par-dessus celle qu'elle remplace. Longtemps, elle repartait de la carte de base : un éclair
@@ -2265,7 +2315,7 @@ fn les_tuiles_qui_arrivent_tiennent_dans_leur_budget() {
         .atelier()
         .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
         .unwrap();
-    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + 3_000.0, 60.0);
+    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + 3_000.0, 75.0);
     p.solidaire = true;
     let c = b.cliche(&p, date(2026, 3, 21, 7, 0));
     let bosses = |cle: Cle| {

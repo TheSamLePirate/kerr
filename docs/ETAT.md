@@ -72,15 +72,15 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
 | Mesure des images et du délai geste-image, parcours rejouables | Fait |
 | Autonomie : fichiers, requêtes, cent changements entre deux scènes, coupures, mémoire | Fait sur Mac par `outils/autonomie.sh`, aucune fuite détectée. Sous Windows par la CI, sur rendu logiciel |
-| Relevé de référence sur M1 Max | À refaire. Au niveau « beau », 13 à 20 ms par image près de la Terre en 1 920 × 1 080, 28 sous deux nappes serrées. Au niveau « équilibré », celui du départ, 4 à 5 ms de moins : la cible de 60 images par seconde devient possible, pas encore mesurée dans le jeu |
-| Revue indépendante | Faite, puis contre-revue : ne pas clore. Quatorze constats, tous corrigés et réunis. Une relecture reste à faire |
+| Relevé de référence sur M1 Max | À refaire sur la tête finale. Descentes jouées à 60 images par seconde ou plus |
+| Revue indépendante | Trois relectures. La dernière, sur `e496d70`, refusait la clôture : ses sept constats sont corrigés, chacun avec son essai |
 
 ## Limites connues
 
 - Windows : exécuté sur une machine hébergée, sans écran, avec un rendu logiciel. Un seul GPU réel essayé, une NVIDIA L4 hébergée, 36 minutes, avant les nuages en volume et le relief. Aucun poste Windows de joueur.
 - La relecture part d'une copie de session. L'ajout ou le retrait d'une entité en cours de route n'est pas rejoué : elle le refuse avec un motif.
 - L'exploration exhaustive couvre les suites de cinq gestes parmi neuf, avec une machine d'essai. Elle ne dit rien des suites plus longues.
-- Vitesse, en 1 920 × 1 080 au niveau « équilibré ». Mac mini M1, images fixes sans fenêtre, au plus court et en médiane : vallée 29,2 et 30,6 ms, avion à 11 km 24,1 et 26,5, orbite 22 et 23,3. Les vues mesurées tiennent sous les 33,3 ms permis ; la descente entière n'y a pas été jouée. M1 Max, descente de l'orbite à hauteur d'homme et retour dans l'application, sans coupure : 41 à 64 images par seconde selon l'étape. La cible de 60 n'est pas tenue dans les nuages.
+- Vitesse, en 1 920 × 1 080 au niveau « équilibré », dans l'application, moyennes par étape. M1 Max : de 60 à 85 images par seconde sur la descente à Chamonix, de 96 à 120 sur celle à Tycho. Mac mini M1 : de 25 à 31 et de 50 à 63. Le plancher de trente n'est donc pas encore tenu partout sur Mac mini, au sol à Chamonix et en remontant. Les pires images ne sont pas résumées ici.
 - Mémoire pendant les changements de scène : trop dispersée pour exclure une fuite lente.
 - Mémoire au chargement en finesse haute : jusqu'à 2,2 Gio, le temps de comprimer les cartes. La scène posée garde 28 Mio côté processeur et environ 1 Gio de cartes côté GPU, plus 308 Mio de volumes et d'images de travail en 1 920 × 1 080. macOS conserve en réserve ce qui a été rendu. Le cache de J05 supprimera la compression à l'ouverture.
 - Le corps libre ignore atmosphère, relief et perturbations.

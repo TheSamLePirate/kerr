@@ -1251,7 +1251,11 @@ impl ApplicationHandler for Application {
                     ..Geste::default()
                 }));
             }
-            WindowEvent::Occluded(cachee) => self.cachee = cachee,
+            WindowEvent::Occluded(cachee) => {
+                self.cachee = cachee;
+                // Le temps passé cachée n'est pas une période.
+                self.montree = None;
+            }
             WindowEvent::RedrawRequested if !self.cachee => {
                 self.tour(boucle);
                 if let Some(g) = &self.gpu {

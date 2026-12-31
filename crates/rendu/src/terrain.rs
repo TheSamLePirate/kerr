@@ -27,8 +27,9 @@ pub(crate) const MAILLES: u32 = 32;
 /// Taille visée d'une maille à l'image [points].
 const MAILLE_VUE: f64 = 4.0;
 /// Portée d'un niveau, en côtés de parcelle. Plus court, deux voisines pourraient différer de deux niveaux, ou changer de forme à leur
-/// bord commun : à six, un cas sur mille le montrait. À sept, aucun sur vingt mille.
-const RAPPORT_MIN: f64 = 7.0;
+/// bord commun. Une parcelle mesure jusqu'à 1,2 fois sa taille moyenne : à six, un cas sur mille le montrait, à sept un sur
+/// soixante-quinze mille.
+const RAPPORT_MIN: f64 = 7.5;
 /// Relief qu'une parcelle peut ignorer, à l'image [points]. Une borne : elle additionne les plus grands écarts de chaque niveau.
 /// Vallée de Chamonix, contre tout le détail : un point sur dix mille change, et un quart des triangles en moins.
 const ERREUR: f64 = 1.0;
@@ -82,28 +83,29 @@ fn etroitesse(n: Vec3) -> f64 {
 /// Sol détaillé sous les relevés. Leurs hauteurs extrêmes, connues par cases de plusieurs kilomètres, ne disent rien d'une parcelle
 /// d'un mètre : on la croirait à côté de la caméra, et visible, où qu'elle soit.
 pub(crate) struct Invente<'a> {
-    /// Hauteur exacte d'un lieu [m], tout détail compris. `None` : inconnue.
-    pub hauteur: &'a dyn Fn(Lieu, Vec3) -> Option<f64>,
+    pub sonder: &'a Sonder<'a>,
     pub memoire: &'a mut Memoire,
     /// Hauteurs que cette image peut encore calculer.
     pub reste: usize,
 }
 /// Hauteurs du milieu des parcelles déjà vues : d'une image à l'autre, presque toutes reviennent.
-pub(crate) type Memoire = HashMap<(u8, u8, u32, u32), f64>;
+pub(crate) type Memoire = HashMap<(u8, u8, u32, u32), (f64, f64)>;
+/// Hauteur exacte d'un lieu [m], tout détail compris, et celle du plus haut bloc à moins de tant de tuiles du niveau 16. `None` : inconnue.
+pub(crate) type Sonder<'a> = dyn Fn(Lieu, Vec3, f64) -> Option<(f64, f64)> + 'a;
 const MEMOIRE_MAX: usize = 50_000;
 /// Hauteurs calculées par image, au plus : une à deux millisecondes. Au-delà, une parcelle garde les bornes de sa mère, plus larges.
 const HAUTEURS_PAR_IMAGE: usize = 1200;
-/// Plus haut bloc du sol inventé [m].
-const BLOC_MAX: f64 = 1.7;
+/// Parcelles dessinées au plus.
+pub(crate) const PARCELLES_MAX: usize = 12_288;
 
 impl Invente<'_> {
-    /// Hauteurs possibles d'une parcelle de côté `c` : son milieu, une pente de 45° et un bloc aux flancs raides.
+    /// Hauteurs possibles d'une parcelle de côté `c` [m] : son milieu, une pente de 45° et les blocs qui s'y trouvent.
     fn bornes(&mut self, (niveau, face, ligne, colonne): (u8, u8, u32, u32), c: f64) -> Option<(f64, f64)> {
         if self.memoire.len() > MEMOIRE_MAX {
             self.memoire.clear();
         }
         let cle = (niveau, face, ligne, colonne);
-        let h = match self.memoire.get(&cle) {
+        let (h, bloc) = match self.memoire.get(&cle) {
             Some(h) => *h,
             None => {
                 self.reste = self.reste.checked_sub(1)?;
@@ -115,12 +117,12 @@ impl Invente<'_> {
                     reste: milieu.map(|x| x - x.floor()),
                 };
                 let st = milieu.map(|x| x / 32_768.0 - 1.0);
-                let h = (self.hauteur)(l, direction(face, st[0], st[1]))?;
+                let h = (self.sonder)(l, direction(face, st[0], st[1]), 0.5 * cote)?;
                 self.memoire.insert(cle, h);
                 h
             }
         };
-        let marge = 0.71 * c + BLOC_MAX.min(2.1 * c);
+        let marge = 0.71 * c + bloc;
         Some((h - marge, h + marge))
     }
 }
@@ -168,7 +170,7 @@ impl Choix<'_> {
                 .invente
                 .as_mut()
                 .filter(|_| niveau % 2 == 0 && c < bornes.1 - bornes.0)
-                .and_then(|i| i.bornes((niveau, face, ligne, colonne), c));
+                .and_then(|i| i.bornes((niveau, face, ligne, colonne), etroit * c));
             if let Some((bas, haut)) = exactes {
                 bornes = (bas.max(bornes.0), haut.min(bornes.1));
             }
@@ -229,8 +231,7 @@ fn lieu(niveau: u8, face: u8, ligne: u32, colonne: u32) -> (Cle, u8) {
 
 /// Parcelles que cette image montre. Vide si le relief ne s'y verrait pas : la sphère suffit alors.
 ///
-/// `reference` : hauteur du sol sous la caméra [m]. `dernier` : niveau le plus fin des tuiles de relief. `erreur` : relief ignoré
-/// admis [points].
+/// `dernier` : niveau le plus fin des parcelles. `erreur` : relief ignoré admis [points]. Rend la hauteur du sol sous la caméra [m].
 pub(crate) fn choisir(
     vu: &CorpsVu,
     p: &Projection,
@@ -253,11 +254,7 @@ pub(crate) fn choisir(
         tolere: erreur / p.focale,
         rapport: (p.focale / (f64::from(MAILLES) * MAILLE_VUE)).max(RAPPORT_MIN),
         reference,
-        dernier: if invente.is_some() {
-            INVENTE_FIN
-        } else {
-            (dernier + SOUS_LA_TUILE).min(24)
-        },
+        dernier,
         invente,
         sortie,
     };
@@ -286,7 +283,14 @@ impl Visibles {
 /// `None` : le relief ne se verrait pas, rien n'en cache un autre.
 pub(crate) fn visibles(vu: &CorpsVu, p: &Projection, altitudes: &Altitudes, dernier: u8) -> Option<Visibles> {
     let mut parcelles = Vec::new();
-    choisir(vu, p, altitudes, (dernier, ERREUR), None, &mut parcelles);
+    choisir(
+        vu,
+        p,
+        altitudes,
+        (sous_les_tuiles(dernier), ERREUR),
+        None,
+        &mut parcelles,
+    );
     if parcelles.is_empty() {
         return None;
     }
@@ -302,6 +306,42 @@ pub(crate) fn visibles(vu: &CorpsVu, p: &Projection, altitudes: &Altitudes, dern
         }
     }
     Some(v)
+}
+
+/// Niveau de parcelle qui montre chaque point de ces tuiles.
+fn sous_les_tuiles(dernier: u8) -> u8 {
+    (dernier + SOUS_LA_TUILE).min(24)
+}
+
+/// Les mêmes, jamais plus de `max`. Trop nombreuses, elles perdent leur niveau le plus fin, puis le suivant : une image un peu moins détaillée
+/// vaut mieux qu'une image refusée. Une vue ordinaire en demande dix fois moins ; la première, dont aucune hauteur n'est encore connue,
+/// parfois plus.
+fn choisir_au_plus(
+    max: usize,
+    (vu, p): (&CorpsVu, &Projection),
+    altitudes: &Altitudes,
+    tuiles: u8,
+    mut invente: Option<(&Sonder<'_>, &mut Memoire)>,
+    sortie: &mut Vec<Parcelle>,
+) -> f64 {
+    let mut dernier = if invente.is_some() {
+        INVENTE_FIN
+    } else {
+        sous_les_tuiles(tuiles)
+    };
+    loop {
+        let invente = invente.as_mut().map(|(sonder, memoire)| Invente {
+            sonder: *sonder,
+            memoire,
+            reste: HAUTEURS_PAR_IMAGE,
+        });
+        let reference = choisir(vu, p, altitudes, (dernier, ERREUR), invente, sortie);
+        if sortie.len() <= max || dernier <= PREMIER {
+            sortie.truncate(max);
+            return reference;
+        }
+        dernier -= 1;
+    }
 }
 
 /// Retire les parcelles qu'un sol plus proche cache à coup sûr : leur plus haut point possible est sous l'horizon que font les
@@ -712,7 +752,7 @@ impl Terrain {
         (vu, proj): (&CorpsVu, &Projection),
         altitudes: &Altitudes,
         dernier: u8,
-        invente: Option<&dyn Fn(Lieu, Vec3) -> Option<f64>>,
+        invente: Option<&Sonder<'_>>,
         (corps, fines): (u64, Option<&Fines>),
     ) -> usize {
         let sujet = (corps, invente.is_some());
@@ -721,17 +761,12 @@ impl Terrain {
         if self.memoire.0 != tuile {
             self.memoire = (tuile, Memoire::new());
         }
-        let invente = invente.map(|hauteur| Invente {
-            hauteur,
-            memoire: &mut self.memoire.1,
-            reste: HAUTEURS_PAR_IMAGE,
-        });
-        let reference = choisir(
-            vu,
-            proj,
+        let reference = choisir_au_plus(
+            PARCELLES_MAX,
+            (vu, proj),
             altitudes,
-            (dernier, ERREUR),
-            invente,
+            dernier,
+            invente.map(|sonder| (sonder, &mut self.memoire.1)),
             &mut self.parcelles,
         );
         let n = self.parcelles.len();
@@ -859,7 +894,7 @@ mod essais {
         }
         let mut v = Vec::new();
         // Sans tolérance : aucune ne s'arrête avant sa distance.
-        choisir(vu, p, &a, (dernier, 0.0), None, &mut v);
+        choisir(vu, p, &a, (sous_les_tuiles(dernier), 0.0), None, &mut v);
         v
     }
     /// Poids de Lagrange, comme `poids` dans `terrain.wgsl`, en simple précision.
@@ -915,6 +950,10 @@ mod essais {
                 }
             }
         }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 1000, failure_persistence: None, ..ProptestConfig::default() })]
 
         /// Deux parcelles qui se touchent diffèrent d'un niveau au plus, et la plus fine a fini de prendre la forme de l'autre
         /// au bord : sans cela, une fente s'ouvrirait.
@@ -953,6 +992,50 @@ mod essais {
         }
     }
 
+    /// Au pire, rien n'est encore connu du sol et l'image est immense : le nombre de parcelles reste sous ce que la mémoire tient. Avant ce plafond,
+    /// une fenêtre de 3 024 points de large faisait refuser l'image debout sur la Lune.
+    #[test]
+    fn jamais_trop_de_parcelles() {
+        let (vu, mut p) = vue(0.3, 0.7, 1.7, 1.4, 12_000.0);
+        (p.largeur, p.hauteur) = (7680.0, 4320.0);
+        let altitudes = Altitudes::new((-2.0, 0.5), false);
+        // Un bloc possible partout, à une hauteur connue.
+        let sonder = |_: Lieu, _: Vec3, _: f64| Some((0.0, 1.7));
+        let (mut toutes, mut gardees, mut memoire) = (Vec::new(), Vec::new(), Memoire::new());
+        let invente = Invente {
+            sonder: &sonder,
+            memoire: &mut memoire,
+            reste: HAUTEURS_PAR_IMAGE,
+        };
+        choisir(
+            &vu,
+            &p,
+            &altitudes,
+            (INVENTE_FIN, ERREUR),
+            Some(invente),
+            &mut toutes,
+        );
+        assert!(
+            toutes.len() > PARCELLES_MAX,
+            "{} : rien n'est éprouvé",
+            toutes.len()
+        );
+        let mut memoire = Memoire::new();
+        choisir_au_plus(
+            PARCELLES_MAX,
+            (&vu, &p),
+            &altitudes,
+            8,
+            Some((&sonder, &mut memoire)),
+            &mut gardees,
+        );
+        assert!(
+            (1000..PARCELLES_MAX).contains(&gardees.len()),
+            "{}",
+            gardees.len()
+        );
+    }
+
     /// Au bord de la mer Morte, la caméra est 420 m sous l'ellipsoïde : le sol se dessine quand même, jusqu'aux montagnes.
     #[test]
     fn sous_le_niveau_de_la_mer() {
@@ -962,7 +1045,7 @@ mod essais {
             &vu,
             &p,
             &Altitudes::new(RELIEF, true),
-            (8, ERREUR),
+            (sous_les_tuiles(8), ERREUR),
             None,
             &mut sortie,
         );
@@ -1017,7 +1100,7 @@ mod essais {
             let (vu, p) = vue(lon, lat, h, if essai < 24 { 1.5 } else { 1.1 }, 900.0);
             let regard = Regard::new(&vu, &p, &a).unwrap();
             let mut gardees = Vec::new();
-            choisir(&vu, &p, &a, (8, ERREUR), None, &mut gardees);
+            choisir(&vu, &p, &a, (sous_les_tuiles(8), ERREUR), None, &mut gardees);
             let mut toutes = Vec::new();
             let mut c = Choix {
                 regard: &regard,
