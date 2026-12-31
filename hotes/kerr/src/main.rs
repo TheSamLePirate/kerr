@@ -1,6 +1,8 @@
 //! Kerr, l'application.
 //!
-//!     kerr [scène] [clé=valeur…]
+//!     kerr [scène ou vue notée] [clé=valeur…]
+//!
+//! Une vue notée est le fichier que la touche V écrit : `kerr vue-007.txt` rouvre exactement la même image.
 //!
 //! Clés : contenu=<dossier>, sauvegardes=<dossier>, finesse=haute|moyenne|basse, taille=1920x1080, devant=oui, avance=1|2,
 //! parcours=<fichier> (une ligne « seconde commande » par geste), releve=<fichier.tsv> (une ligne par image).
@@ -18,11 +20,15 @@ mod interface;
 #[cfg(any(target_os = "macos", windows))]
 mod lancement;
 #[cfg(any(target_os = "macos", windows))]
+mod mains;
+#[cfg(any(target_os = "macos", windows))]
 mod mesures;
 #[cfg(any(target_os = "macos", windows))]
 mod pertes;
 #[cfg(any(target_os = "macos", windows))]
 mod veille;
+#[cfg(any(target_os = "macos", windows))]
+mod vues;
 
 #[cfg(any(target_os = "macos", windows))]
 fn main() -> std::process::ExitCode {

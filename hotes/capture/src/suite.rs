@@ -213,7 +213,7 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
     fiche.poser("archives", tables.len());
     fiche.poser("adaptateur", &gpu.fiche().nom);
     fiche.poser("version", env!("CARGO_PKG_VERSION"));
-    fiche.poser("revision", option_env!("KERR_REVISION").unwrap_or("non notée"));
+    fiche.poser("revision", kerr_hote::REVISION);
     fiche.poser("systeme", std::env::consts::OS);
     fiche.poser(
         "corps",
@@ -293,7 +293,7 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
                     Etape::Expliquer { fait, .. } => println!("{t:6.2} s · {fait}"),
                     Etape::Note(n) => println!("{t:6.2} s · {n}"),
                     Etape::Quitter => break 'trajet Ok(()),
-                    Etape::Scene(_) | Etape::Endurance(_) | Etape::Perdre | Etape::Ouvrir => {
+                    Etape::Scene(_) | Etape::Vue(_) | Etape::Endurance(_) | Etape::Perdre | Etape::Ouvrir => {
                         break 'trajet Err(format!("à {t:.2} s, {etape:?} demande la fenêtre"));
                     }
                     // Le film garde déjà chaque image, et rien ne se mesure ici.

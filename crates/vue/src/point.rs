@@ -16,6 +16,8 @@ pub const CHAMP_MAX: f64 = 2.1;
 pub const LATITUDE_MAX: f64 = FRAC_PI_2 - 1.0e-3;
 /// Regard levé le plus haut, depuis la verticale descendante.
 pub const HAUT_MAX: f64 = PI - 1.0e-3;
+/// Écart à la verticale du sol sous lequel l'image n'a pas d'horizon à redresser [rad].
+const A_PIC: f64 = 0.03;
 /// Correction d'exposition admise, en diaphragmes.
 pub const CORRECTION_MAX: f64 = 16.0;
 
@@ -89,13 +91,10 @@ impl Point {
         let d = fini(self.distance.0, secours.distance.0);
         self.distance = Metres(d.clamp(plancher, DISTANCE_MAX));
         self.champ = Radians(r(self.champ, secours.champ).0.clamp(CHAMP_MIN, CHAMP_MAX));
-        // Au-dessus du corps visé, l'horizon est à un quart de tour du regard : on lève les yeux jusqu'au zénith.
-        let haut = if self.cible == self.ancre {
-            HAUT_MAX
-        } else {
-            FRAC_PI_2
-        };
-        let e = |v: Radians, s: Radians, max: f64| Radians(r(v, s).0.clamp(-FRAC_PI_2, max));
+        // Au-dessus du corps visé, l'horizon est à un quart de tour du regard : on lève les yeux jusqu'au zénith. Loin de tout,
+        // l'image peut avoir la tête en bas.
+        let haut = if self.cible == self.ancre { PI } else { FRAC_PI_2 };
+        let e = |v: Radians, s: Radians, max: f64| Radians(r(v, s).0.clamp(-max, max));
         self.ecart = (
             e(self.ecart.0, secours.ecart.0, FRAC_PI_2),
             e(self.ecart.1, secours.ecart.1, haut),
@@ -145,8 +144,12 @@ impl Point {
 
 impl Point {
     /// Réduit l'écart vers la droite à `limite` sans changer la direction du regard : le cap et la hauteur prennent le reste.
-    /// À zéro, l'horizon est droit.
+    /// À zéro, l'horizon est droit. Presque à la verticale du sol, il faudrait pour cela faire tourner l'image sur elle-même :
+    /// c'est le regard qui cède, d'un angle qui ne se voit pas.
     pub(crate) fn redresser(&mut self, limite: f64) {
+        let penche = acos((cos(self.ecart.0.0) * cos(self.ecart.1.0)).clamp(-1.0, 1.0));
+        let exces = self.ecart.0.0 - self.ecart.0.0.clamp(-limite, limite);
+        self.ecart.0.0 -= exces * (1.0 - ((penche - A_PIC) / A_PIC).clamp(0.0, 1.0));
         let (d, h) = (self.ecart.0.0, self.ecart.1.0);
         if d.abs() <= limite {
             return;

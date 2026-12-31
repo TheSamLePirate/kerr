@@ -107,6 +107,8 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-042 · Suites d'images en OpenEXR, pour les outils.** 31 décembre 2026, choix technique. Sans perte, lu par les logiciels d'image courants, une note et une empreinte par fichier. Paquet `exr` 1.74.3, sans code non sûr. Le jeu n'en dépend pas.
 
+**D-043 · La vitesse de la caméra suit la hauteur, et les touches se lisent par leur place.** Demande de Sam, 31 décembre 2026 : « qsdz + fleches + souris + shif (plus vite) ». Déplacement sur ZQSD, E et A pour monter et descendre, regard aux flèches et à la souris, Maj quatre fois plus vite. Conséquence : la date passe sur T et la sauvegarde sur Cmd S. Le reste, réglage de l'allure compris, est mon choix et se change après essai.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

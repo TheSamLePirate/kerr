@@ -36,3 +36,5 @@ KR-16	crates/rendu/tests/scene.rs::l_air_vu_de_loin_ne_bat_pas	Vue fixe à 23 00
 KR-17	crates/rendu/src/pres.rs::les_volumes_proches_entrent_peu_a_peu	Part des volumes selon l'altitude. L'image elle-même est jugée par `kerr-examen` sur le trajet, pas par un essai
 KR-18	crates/rendu/tests/scene.rs::rendu_reproductible	La même vue, une autre entre les deux, au bit près. Une seule machine à la fois
 KR-15	crates/rendu/tests/scene.rs::le_grain_du_sol_ne_se_repete_pas	Sol plat et uni, huit cents mètres. Défaut remis : ressemblance de 0,99, pour 0,35 permis
+KR-21	crates/jeu/tests/partie.rs::tenir_avant_mene_a_la_lune_et_s_y_arrete	Orbite haute, montée, visée, touche avant. Défaut : la Lune manquée de 30 000 km. Corrigé : posée à moins de 1 800 km du centre
+KR-22	crates/vue/tests/elan.rs::avancer_vers_un_corps_suivi_du_regard	Arrivée à l'aplomb de la Lune. Défaut : 0,63 radian en une image. Corrigé : moins de 0,05

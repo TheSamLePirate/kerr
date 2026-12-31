@@ -2,6 +2,19 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Conduire la caméra, et montrer une vue
+
+Demandes de Sam après son premier essai : de meilleures commandes (ZQSD, flèches, souris, Maj), et un moyen de dire « cette vue a un problème » que l'on puisse rouvrir.
+
+- **Une vue se note avec V.** Trois fichiers dans `sauvegardes/vues` : la vue en texte, l'image seule, l'écran avec ses textes. La citation à coller part dans le presse-papiers. `kerr vue-007.txt` la rouvre en pause, `kerr-capture vue-007.txt image.png` la refait sans fenêtre et donne l'écart à l'image notée. Le fichier porte la révision du moteur, la scène, l'instant, le point de vue au bit près et les réglages. Aucun nom de personne ni de dossier.
+- **On se déplace en tenant une touche.** Avancer va où l'on regarde. La vitesse vaut la moitié de la hauteur par seconde : 1,45 m/s debout, un continent en quelques secondes depuis l'orbite, quatre fois plus avec Maj. C'est la loi de la caméra libre de Black Hole GPU, à deux différences près. Le relief qui monte pousse la caméra sans jamais la ralentir à moins de la moitié de l'allure choisie ; à pied, on suit le terrain dans les deux sens.
+- **De la Terre à la Lune sans lâcher la touche.** Loin du sol, avancer est une ligne droite parmi les étoiles. Quand un autre corps devient deux fois plus proche, la caméra s'y attache sans que l'image bouge.
+- **Les touches se lisent par leur place** : ZQSD en AZERTY, WASD en QWERTY. La date passe de D à T, la sauvegarde de S à Cmd S.
+- **Trois lieux tout prêts** : scènes `toulon`, `mont-blanc` et `tycho`.
+- **Preuve.** `crates/vue/tests/elan.rs`, onze essais : même chemin à 24 et à 120 images par seconde, sol jamais traversé en fonçant sur des sommets de 4 000 m, pôle, arrêt en moins d'un cinquième de seconde de route, huit départs vers la Lune. `crates/jeu/tests/partie.rs` : aller-retour d'une vue au bit près. Dans la vraie fenêtre, frappes simulées comprises : orbite, Mont-Blanc, puis sol de la Lune.
+- **Défauts trouvés.** KR-21 : l'élan qui restait au moment de viser la Lune détournait le regard, la caméra la manquait de 30 000 km puis filait sans fin. KR-22 : à l'aplomb du sol, redresser l'horizon faisait pivoter l'image de 36° d'un coup.
+- **Limites.** Vue refaite : écart moyen de 1,6 niveau sur 255 depuis l'orbite avec 3,2 % de points à plus de huit niveaux, dans les nuages ; 0,4 niveau au sol. La cause de ces 3,2 % n'est pas établie. La souris prise par Tab n'a pas été essayée à la main. Au sol de la Lune, de nuit, 42 images par seconde sur M1 Max dans une grande fenêtre.
+
 ## 2026-12-31 · J04 · Ce que la préparation de l'essai a montré
 
 - **KR-20, ouvert.** Nuages proches et lointains ne disent pas la même épaisseur. Au-dessus de Toulon, à 17,7, 14,5 et 12,5 km d'altitude, le calcul lointain montre un voile mince où la ville se devine, le proche une nappe opaque à liserés clairs. L'ancien passage, à cinquante kilomètres, le cachait dans un saut ; le nouveau l'étale sur huit kilomètres de descente. Images fixes du même lieu, trois versions comparées : le rendu proche n'a pas changé. Une image de contrôle à deux cents pas donne la même chose dans chaque version : le nombre de pas n'y est pour rien. Le lointain ajoute au sol la lumière qui traverse la nappe en désordre (`trouble`, `nuages.wgsl`), sans la flouter. De l'orbite, où un point est plus large que ce flou, c'est juste. À 15 km, non : les quais du port se lisent à travers une nappe épaisse. À reprendre : cette lumière doit perdre son détail à mesure que le point devient plus petit que le flou.

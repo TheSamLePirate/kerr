@@ -44,3 +44,6 @@ terre/relief.elv	relief	NOAA NCEI, ETOPO 2022, https://doi.org/10.25921/fd45-gt7
 scenes/lune-seule.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	1cf65a80ceb293dd10de3e92860a821f
 scenes/validation-terre.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	acd3f521e95721f40ee0b0b95d1f79be
 scenes/validation-lune.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	6be9a02959a14403dce437e14b24bf50
+scenes/toulon.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	ee248395a7a19d66cefd49a45b993edd
+scenes/mont-blanc.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	85f52865132c3bf589279eec3315a9e8
+scenes/tycho.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	235a7553b257d2c2f2b57a549baf888f

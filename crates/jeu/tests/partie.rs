@@ -5,6 +5,7 @@ use std::io;
 
 use kerr_jeu::commande::{Commande, VITESSES, lire_date};
 use kerr_jeu::partie::{ErreurOuverture, Partie, RefusPartie};
+use kerr_jeu::vue::Vue;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::math::{atan2, hypot};
 use kerr_mesures::temps::{DateUtc, Duree, QualiteUtc};
@@ -116,6 +117,63 @@ fn survoler(p: &mut Partie) -> f64 {
     let altitude = p.tableau(&c).altitude;
     p.survoler(altitude - 1_000.0);
     altitude
+}
+
+/// Une vue notée se retrouve au bit près, de l'orbite au sol, à la loupe, le regard ailleurs. Rien n'y dit qui joue.
+#[test]
+fn une_vue_notee_se_retrouve_au_bit_pres() {
+    let mut p = commencer("terre-lune");
+    let aller_retour = |p: &mut Partie| {
+        let avant = p.cliche(Duree::ZERO).unwrap();
+        let mut v = p.noter_vue();
+        v.reglages.push(("volume".into(), "20".into()));
+        v.notes.push(("taille".into(), "3600x2038".into()));
+        let texte = v.ecrire();
+        let lue = Vue::lire(&texte).unwrap();
+        assert_eq!(lue, v, "{texte}");
+        let mut q = Partie::depuis_vue(&lue, IdSession(2), &lire).unwrap();
+        assert_eq!(q.cliche(Duree::ZERO).unwrap(), avant, "{texte}");
+        // Elle ne bouge pas toute seule, même quand le temps passe.
+        assert_eq!(attendre(&mut q, 30), avant);
+        assert_eq!(q.noter_vue().point, v.point);
+    };
+    attendre(&mut p, 7);
+    aller_retour(&mut p);
+    faire(&mut p, &["vitesse 60", "aller kerr:lune"]);
+    attendre(&mut p, 300);
+    faire(
+        &mut p,
+        &["viser kerr:terre", "regard 0.1 0.2", "loupe 3", "exposer 1.5"],
+    );
+    attendre(&mut p, 211);
+    aller_retour(&mut p);
+    let mut p = commencer("terre-lune");
+    se_poser(&mut p);
+    faire(&mut p, &["regard 0.4 2.4"]);
+    survoler(&mut p);
+    survoler(&mut p);
+    // En plein geste : ce que l'image montre, pas ce que la main demande encore.
+    aller_retour(&mut p);
+}
+
+#[test]
+fn une_vue_abimee_se_refuse() {
+    let texte = commencer("terre-lune").noter_vue().ecrire();
+    assert!(Vue::lire(&texte).is_ok());
+    assert!(Vue::lire("").is_err() && Vue::lire(&texte.replace("kerr-vue 1", "kerr-vue 2")).is_err());
+    for l in texte.lines().filter(|l| !l.starts_with('#')) {
+        let sans = texte.replace(&format!("{l}\n"), "");
+        assert!(Vue::lire(&sans).is_err() || l.starts_with("sol "), "sans « {l} »");
+        assert!(Vue::lire(&format!("{texte}{l}\n")).is_err(), "deux fois « {l} »");
+    }
+    for (vrai, faux) in [
+        ("scene terre-lune", "scene ../ailleurs"),
+        ("pause non", "pause peut-être"),
+    ] {
+        assert!(Vue::lire(&texte.replace(vrai, faux)).is_err(), "{faux}");
+    }
+    let loin = Vue::lire(&texte.replace("ancre kerr:terre", "ancre kerr:mars")).unwrap();
+    assert!(Partie::depuis_vue(&loin, IdSession(2), &lire).is_err());
 }
 
 /// Posée au sol, la caméra y revient quand la partie se rouvre, avant même que le relief soit chargé.
@@ -261,6 +319,8 @@ fn commandes_ecrites() {
         "regard 0.1 0.2",
         "lieu 6.865 45.833",
         "loupe -1",
+        "tenir",
+        "tenir avant droite regard-haut vite",
         "depart",
     ] {
         assert!(Commande::lire(bon).is_some(), "{bon}");
@@ -284,6 +344,7 @@ fn commandes_ecrites() {
         "orbite inf 0",
         "depart vite",
         "voler",
+        "tenir avant partout",
     ] {
         assert!(Commande::lire(faux).is_none(), "{faux}");
     }
@@ -431,4 +492,27 @@ proptest! {
         prop_assert_eq!(p.point(), q.point());
         prop_assert_eq!(p.date(), q.date());
     }
+}
+
+/// Viser la Lune depuis une orbite haute, puis tenir la touche avant : on y arrive, et on s'y arrête. L'élan qui restait au
+/// moment de viser détournait le regard : la caméra passait à 30 000 km de la Lune et filait sans fin.
+#[test]
+fn tenir_avant_mene_a_la_lune_et_s_y_arrete() {
+    let mut p = commencer("terre-lune");
+    faire(
+        &mut p,
+        &["date 2026-06-21T09:00:00Z", "aller kerr:terre", "lieu 6.87 45.75"],
+    );
+    attendre(&mut p, 240);
+    faire(&mut p, &["tenir monter vite"]);
+    attendre(&mut p, 120);
+    faire(&mut p, &["tenir", "viser kerr:lune"]);
+    attendre(&mut p, 240);
+    faire(&mut p, &["tenir avant vite"]);
+    attendre(&mut p, 900);
+    let d = p.point();
+    assert!(
+        d.ancre.to_string() == "kerr:lune" && d.distance.0 < 1.8e6,
+        "{d:?}"
+    );
 }
