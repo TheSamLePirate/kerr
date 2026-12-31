@@ -72,7 +72,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
 | Mesure des images et du délai geste-image, parcours rejouables | Fait |
 | Autonomie : fichiers, requêtes, cent changements entre deux scènes, coupures, mémoire | Fait sur Mac par `outils/autonomie.sh`, aucune fuite détectée. Sous Windows par la CI, sur rendu logiciel |
-| Relevé de référence sur M1 Max | À refaire sur la tête finale. Descentes jouées à 60 images par seconde ou plus |
+| Relevé de référence sur M1 Max | À refaire sur la tête finale, après le choix de Sam sur la définition de l'image |
 | Revue indépendante | Trois relectures. La dernière, sur `e496d70`, refusait la clôture : ses sept constats sont corrigés, chacun avec son essai |
 
 ## Limites connues
@@ -80,7 +80,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 - Windows : exécuté sur une machine hébergée, sans écran, avec un rendu logiciel. Un seul GPU réel essayé, une NVIDIA L4 hébergée, 36 minutes, avant les nuages en volume et le relief. Aucun poste Windows de joueur.
 - La relecture part d'une copie de session. L'ajout ou le retrait d'une entité en cours de route n'est pas rejoué : elle le refuse avec un motif.
 - L'exploration exhaustive couvre les suites de cinq gestes parmi neuf, avec une machine d'essai. Elle ne dit rien des suites plus longues.
-- Vitesse, en 1 920 × 1 080 au niveau « équilibré », dans l'application, moyennes par étape. M1 Max : de 60 à 85 images par seconde sur la descente à Chamonix, de 96 à 120 sur celle à Tycho. Mac mini M1 : de 25 à 31 et de 50 à 63. Le plancher de trente n'est donc pas encore tenu partout sur Mac mini, au sol à Chamonix et en remontant. Les pires images ne sont pas résumées ici.
+- Vitesse, niveau « équilibré », dans l'application, moyennes par étape de la descente. M1 Max en 3 024 × 1 890, sa vraie fenêtre : Chamonix 30 à 38 images par seconde à 100 % de définition, 48 à 71 à 66 % ; Tycho 40 à 64 et 94 à 120. Mac mini M1 en 1 920 × 1 080, avant les derniers nuages : Chamonix 30 à 49 à 100 %, 59 à 60 à 66 % ; Tycho 46 à 59. En moyenne le plancher de trente est donc tenu partout, mais sans marge à 100 % : des images le dépassent, au sol et en remontant. Mac mini à remesurer avec les nuages du soir du 31 décembre.
 - Mémoire pendant les changements de scène : trop dispersée pour exclure une fuite lente.
 - Mémoire au chargement en finesse haute : jusqu'à 2,2 Gio, le temps de comprimer les cartes. La scène posée garde 28 Mio côté processeur et environ 1 Gio de cartes côté GPU, plus 308 Mio de volumes et d'images de travail en 1 920 × 1 080. macOS conserve en réserve ce qui a été rendu. Le cache de J05 supprimera la compression à l'ouverture.
 - Le corps libre ignore atmosphère, relief et perturbations.
