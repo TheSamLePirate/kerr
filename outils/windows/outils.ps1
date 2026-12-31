@@ -384,13 +384,13 @@ function Mesurer($nom, $avance, [switch]$presentations) {
         $smi = Start-Process nvidia-smi.exe -ArgumentList '--query-gpu=timestamp,utilization.gpu,clocks.gr,clocks.mem,power.draw,temperature.gpu,memory.used,pstate --format=csv,nounits -l 1' -NoNewWindow -PassThru -RedirectStandardOutput "$R\t\$nom\smi.csv"
     }
     if ($presentations) {
-        $pm = Start-Process "$R\dl\presentmon.exe" -ArgumentList "--process_name kerr.exe --output_file $R\t\$nom\presentations.csv --v1_metrics --no_console_stats --stop_existing_session --session_name kerr --terminate_on_proc_exit" -WindowStyle Hidden -PassThru
+        $pm = Start-Process "$R\dl\presentmon.exe" -ArgumentList "--process_name kerr.exe --output_file $R\t\$nom\presentations.csv --v1_metrics --no_console_stats --stop_existing_session --session_name kerr --terminate_on_proc_exit" -NoNewWindow -PassThru -RedirectStandardOutput "$R\t\$nom\pm.txt" -RedirectStandardError "$R\t\$nom\pm.err.txt"
     }
     $env:RUST_BACKTRACE = '1'
     Lancer $kerr @('terre-lune', 'taille=1920x1080', 'devant=oui', "avance=$avance", "sauvegardes=$nom/parties", "releve=$nom/images.tsv", "parcours=$nom/parcours.txt") "$nom/rapport" -gestes @{ 40 = { Photographier-Ecran "$nom-bureau.jpg" } }
     $c = $code
     if ($smi) { Stop-Process $smi -Force -ErrorAction SilentlyContinue; Resumer-Smi "$R\t\$nom\smi.csv" }
-    if ($pm) { [void]$pm.WaitForExit(8000); if (-not $pm.HasExited) { Stop-Process $pm -Force }; Resumer-Presentations "$R\t\$nom\presentations.csv" }
+    if ($pm) { [void]$pm.WaitForExit(8000); if (-not $pm.HasExited) { Stop-Process $pm -Force }; Get-Content "$R\t\$nom\pm.txt", "$R\t\$nom\pm.err.txt" | Select-Object -First 12; Resumer-Presentations "$R\t\$nom\presentations.csv" }
     # Mêmes refus que reference.sh : un relevé incomplet ne se lit pas.
     if ($vus -match 'aucune image montrée|fenêtre cachée' -or ([regex]::Matches($vus, 'par seconde')).Count -lt 5) { Dire '✗ relevé à jeter : fenêtre cachée ou phase sans image' }
     if ($vus -notmatch 'image 1920 × 1080') { Dire '✗ la fenêtre ne fait pas 1 920 × 1 080' }
