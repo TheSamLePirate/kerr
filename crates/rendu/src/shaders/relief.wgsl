@@ -1,7 +1,8 @@
 // Relief d'un astre : carte de base, tuiles fines par-dessus, pentes et ombres portées. Commun à la Lune et à la Terre.
 
-// Plus haut horizon gardé dans une tuile [rad]. Sa racine y est rangée : un dixième de degré près de l'horizon.
-const HORIZON_MAX = 1.05;
+// Plus haut horizon gardé dans une tuile [rad], le pied d’une falaise sous un Soleil d’été. Sa racine y est rangée : moins de deux
+// dixièmes de degré près de l’horizon, sous le rayon du Soleil.
+const HORIZON_MAX = 1.5;
 
 fn direction_de_face(face: u32, s: f32, t: f32) -> vec3f {
     switch face {

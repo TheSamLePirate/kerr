@@ -8,6 +8,7 @@ use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::CorpsVu;
 
 use crate::geometrie::Projection;
+use crate::terrain::RELIEF;
 
 /// Abscisse, ordonnée et perpendiculaire de chaque face, comme `axes_de_face` dans `tuiles.wgsl`.
 const AXES: [[Vec3; 3]; 6] = {
@@ -110,11 +111,11 @@ pub(crate) struct Regard {
 }
 
 impl Regard {
-    /// `None` : la caméra n'est pas au-dessus de l'ellipsoïde.
+    /// `None` : la caméra est sous le plus bas des sols. Au bord de la mer Morte, elle est 430 m sous l'ellipsoïde.
     pub fn new(vu: &CorpsVu, p: &Projection) -> Option<Self> {
         let camera = vu.axes.appliquer(-vu.vers);
         let hauteur = SousCamera::new(camera, vu.rayons).hauteur;
-        if hauteur <= 0.0 {
+        if hauteur <= RELIEF.0 {
             return None;
         }
         let [droite, haut, arriere] = p.axes.0.map(|a| vu.axes.appliquer(a));
@@ -125,7 +126,7 @@ impl Regard {
             demi: (p.largeur * 0.5 / p.focale, p.hauteur * 0.5 / p.focale),
             focale: p.focale,
             hauteur,
-            horizon: portee(hauteur, vu.rayons.1),
+            horizon: portee(hauteur.max(0.0), vu.rayons.1),
         })
     }
 

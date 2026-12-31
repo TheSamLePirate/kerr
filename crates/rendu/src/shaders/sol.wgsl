@@ -115,9 +115,9 @@ fn droite(ombre: f32) -> f32 {
     return x * x;
 }
 
-// `s` : abscisse du sol, `t` : sa distance à la caméra. `ombre_lue` : ombre des nuages
-// déjà calculée, pour l'astre qui éclaire ce lieu. Négative : à calculer ici.
-fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
+// `s` : abscisse du sol, `t` : sa distance à la caméra. `ombre` : ombre des nuages
+// pour l'astre qui éclaire ce lieu.
+fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre: f32) -> vec3f {
     let e = empreinte(r, s, n);
     let q = prises(n, e);
     let lieu = lieu_vu(r.d * t * corps.rayons.xyz, n);
@@ -169,10 +169,6 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
         if mu < -0.12 {
             continue;
         }
-        var ombre = ombre_lue;
-        if TRAJETS && (ombre < 0.0 || (j > 0 && hauteur_soleil > -0.12)) {
-            ombre = ombre_nuages(p, u, mu, largeur, true);
-        }
         let cache = select(1.0, eclipse(p), j == 0);
         let franche = l.eclairement.rgb * vers_source(rayon_ici, mu, l.direction.w) * cache;
         let direct = franche * droite(ombre);
@@ -180,10 +176,11 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, t: f32, ombre_lue: f32) -> vec3f {
             + franche * ((ombre - droite(ombre)) * max(mu, 0.0));
         var frappe = max(dot(bosse, u), 0.0) * smoothstep(-0.01, 0.02, mu);
         // Au-delà de deux kilomètres par point, une vallée dans l'ombre ne se voit plus.
-        if j == 0 && frappe > 0.0 && mu < 0.6 && largeur < 3.0e-4 && effet(OMBRES_RELIEF) && effet(RELIEF) {
+        if j == 0 && frappe > 0.0 && largeur < 3.0e-4 && effet(OMBRES_RELIEF) && effet(RELIEF) {
             if ici.horizon >= 0.0 {
                 frappe *= smoothstep(-l.direction.w, l.direction.w, asin(clamp(mu, -1.0, 1.0)) - ici.horizon);
-            } else {
+            } else if mu < 0.6 {
+                // Sans tuile, le trajet entier : au Soleil haut, il ne trouverait presque rien.
                 let h = hauteur_au(lieu, n, largeur);
                 frappe *= ombre_relief(n * (1.0 + h + 0.3 * largeur), u, l.direction.w, largeur, ici.maille, vec2f(0.0, EVEREST * corps.a.x));
             }

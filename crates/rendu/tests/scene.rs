@@ -10,7 +10,7 @@ use std::time::Duration;
 use kerr_contenu::image::{Canaux, Image};
 use kerr_contenu::scene::{Apparence, Scene};
 use kerr_contenu::texture::{Codage, comprimer_tuile};
-use kerr_contenu::tuiles::{COTE, Cle, GRAND, MARGE, NIVEAUX, Table, Tuile};
+use kerr_contenu::tuiles::{COTE, Cle, GRAND, Hauteurs, MARGE, NIVEAUX, Nature, Table, Tuile};
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
@@ -1674,6 +1674,45 @@ fn une_pile_trop_petite_ne_relit_pas_sans_fin() {
     }
 }
 
+/// Une tuile illisible n'est pas redemandée à chaque image, mais elle revient : un disque se remet d'une erreur.
+#[test]
+fn une_tuile_refusee_revient() {
+    let b = banc();
+    let archives = Archives {
+        tables: [("fin/lune-couleur.ktui".to_owned(), table_pleine())].into(),
+        pile: 64,
+    };
+    let mut s = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let mut p = point("lune", "lune", (0.0, 0.0), 1.7374e6 + 1.5e5, 60.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 12, 23, 0, 0));
+    let mut absences = Vec::new();
+    let mut refusee = None;
+    let mut depuis = 0;
+    for _ in 0..2_000 {
+        depuis += 1;
+        for d in s.demander(&c, TAILLE) {
+            if *refusee.get_or_insert(d.cle) == d.cle && absences.len() < 3 {
+                absences.push(depuis);
+                depuis = 0;
+                s.poser(&b.p, d.carte, d.cle, None);
+            } else {
+                s.poser(&b.p, d.carte, d.cle, Some(&tuile_de_mire(d.cle, false)));
+            }
+        }
+    }
+    assert!(
+        absences.len() == 3 && absences[1] >= 60 && absences[2] > absences[1],
+        "{absences:?}"
+    );
+    // Enfin lue, elle reste.
+    assert!(s.demander(&c, TAILLE).is_empty());
+}
+
 /// Période du motif au sol [m].
 const PERIODE: f64 = 48.0;
 
@@ -1749,6 +1788,102 @@ fn tuile_de_motif(cle: Cle, origine: Option<f64>) -> Tuile {
         octets,
     };
     Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
+}
+
+/// Un mur de 500 m, du sud au nord, lu dans une tuile de relief, porte son ombre à la bonne distance. Le parcours entier : la
+/// tuile, le maillage qui la lit, l'horizon cuit vers le Soleil, puis la lumière.
+#[test]
+fn l_ombre_d_un_relief_a_sa_longueur() {
+    const HAUT: f64 = 500.0;
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let effets = b.moteur.effets;
+    b.moteur.effets = Effets {
+        nuages: false,
+        air: false,
+        reflets: false,
+        villes: false,
+        halo: false,
+        ..effets
+    };
+    let lon = f64::to_radians(20.0);
+    let est = |d: Vec3| (atan2(d.y, d.x) - lon) * 6_378_137.0;
+    // Un plateau de 200 m de large, à pic.
+    let mur = |cle: Cle| {
+        let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+        let v = (0..GRAND * GRAND)
+            .map(|i| {
+                let d = direction_de_tuile(cle, place(i % GRAND), place(i / GRAND));
+                (HAUT * ((130.0 - est(d).abs()) / 30.0).clamp(0.0, 1.0)) as i16
+            })
+            .collect();
+        Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0))
+    };
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0));
+    let archives = Archives {
+        tables: [
+            ("fin/terre-jour.ktui".to_owned(), lieu()),
+            ("fin/terre-relief.ktui".to_owned(), lieu()),
+        ]
+        .into(),
+        pile: 128,
+    };
+    let neuve = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let vraie = std::mem::replace(&mut b.gpu, neuve);
+    let hauteur = 3_000.0;
+    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + hauteur, 60.0);
+    p.solidaire = true;
+    let mut lues = 0;
+    for heure in [7, 9] {
+        let c = b.cliche(&p, date(2026, 3, 21, heure, 0));
+        loop {
+            let demandes = b.gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                break;
+            }
+            for d in demandes {
+                let tuile = if d.nature == Nature::Hauteurs {
+                    lues += 1;
+                    mur(d.cle)
+                } else {
+                    tuile_de_motif(d.cle, None)
+                };
+                b.gpu.poser(&b.p, d.carte, d.cle, Some(&tuile));
+            }
+        }
+        let u = |v: Vec3| v.unitaire().unwrap();
+        let soleil = b.systeme.rang(&Nom::new("kerr:soleil").unwrap()).unwrap();
+        let sinus = u(-c.corps[0].vers).scalaire(u(c.corps[soleil].vers));
+        let longueur = HAUT * (1.0 - sinus * sinus).sqrt() / sinus;
+        // Le bout de l'ombre, à l'ouest, sur la rangée du milieu.
+        let (large, haut) = (TAILLE.0 as usize, TAILLE.1 as usize);
+        let metres = 2.0 * hauteur * tan(f64::to_radians(30.0)) / haut as f64;
+        let bout = |b: &mut Banc, ombres: bool| {
+            b.moteur.effets.ombres_relief = ombres;
+            let l = b.rendre(&c).0;
+            let rangee = &l[haut / 2 * large..][..large];
+            let clair = rangee[large - 20][1];
+            rangee
+                .iter()
+                .position(|p| p[1] < 0.5 * clair)
+                .map(|x| (large as f64 / 2.0 - x as f64) * metres)
+        };
+        let (vu, sans) = (bout(b, true), bout(b, false));
+        let attendu = 100.0 + longueur;
+        println!("{heure} h : ombre jusqu'à {vu:?} m, {attendu:.0} attendus, {sans:?} sans ombres");
+        assert!(
+            vu.is_some_and(|v| (v - attendu).abs() < 0.06 * attendu),
+            "{vu:?} au lieu de {attendu}"
+        );
+        assert!(sans.is_none_or(|v| v < 200.0), "{sans:?}");
+    }
+    assert!(lues > 10, "{lues} tuiles de relief");
+    b.gpu = vraie;
+    b.moteur.effets = effets;
 }
 
 /// Une tuile au mètre tombe à sa place, la caméra à mille mètres du sol. Le lieu passe par le maillage, la distance, puis la

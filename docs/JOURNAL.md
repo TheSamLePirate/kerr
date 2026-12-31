@@ -2,6 +2,14 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Ombres du relief à leur longueur, sol sous la mer, Windows
+
+- **Ombres trop courtes.** Aucun essai ne chargeait de tuile de relief sur le GPU, la contre-revue l'a relevé. Le premier (`l_ombre_d_un_relief_a_sa_longueur`, un mur de 500 m) a trouvé deux défauts. La recherche de l'horizon avançait de 39 % à chaque pas et enjambait une crête étroite : 590 m d'ombre pour 864 attendus, 834 maintenant qu'elle s'affine autour de la crête. Et aucune ombre du relief n'existait au-dessus de 37° de Soleil : l'horizon cuit va maintenant jusqu'à 86°.
+- **Sous le niveau de la mer.** Au bord de la mer Morte ou de la Caspienne, le sol en triangles et les tuiles disparaissaient. `sous_le_niveau_de_la_mer`.
+- **Une tuile illisible** était abandonnée jusqu'à la fin de la partie. Elle revient après deux secondes, puis de plus en plus rarement. `une_tuile_refusee_revient`.
+- **Chronomètre.** La cuisson des horizons n'était pas comptée dans le temps GPU de l'image. Elle l'est.
+- **Windows bloqué.** Le rendu logiciel de la CI ne finissait plus la première image. Situé par six machines en parallèle, étape par étape et commit par commit : le programme complet contenait plusieurs copies de la recherche d'ombre des nuages. Elle s'appelle maintenant à un seul endroit.
+
 ## 2026-12-31 · J03 · Le sol tient quand on enregistre, quand on vise et aux pôles
 
 Trois défauts reproduits par la contre-revue de J03.

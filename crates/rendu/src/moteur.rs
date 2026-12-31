@@ -1309,9 +1309,13 @@ impl Moteur {
         for f in &mut scene.fines {
             f.avancer(p, d.dt.as_secs_f32(), d.coupe);
         }
+        // Les horizons font partie de l'image : le chronomètre part avec le premier.
+        let mut commence = false;
         for (i, tuiles) in cuissons {
-            if let Some(corps) = &scene.corps[i].terrain {
-                self.terrain.cuire(p, corps, &tuiles);
+            if let Some(corps) = scene.corps[i].terrain.as_ref().filter(|_| !tuiles.is_empty()) {
+                let marque = self.chrono.as_ref().and_then(|c| c.marques(0, !commence, false));
+                self.terrain.cuire(p, corps, &tuiles, marque);
+                commence = true;
             }
         }
         p.queue.write_buffer(
@@ -1325,7 +1329,7 @@ impl Moteur {
             ]),
         );
 
-        let commence = self.sol(p, scene, &lots, d.cliche, &proj);
+        let commence = self.sol(p, scene, &lots, d.cliche, &proj, !commence) || commence;
         // Le cache de lumière des nuages d'abord : entier après une coupe, sinon une tranche par image.
         let terre = lots
             .iter()
@@ -1545,6 +1549,7 @@ impl Moteur {
         lots: &[Lot],
         cliche: &Cliche,
         proj: &Projection,
+        premier: bool,
     ) -> bool {
         let lot = lots
             .iter()
@@ -1587,7 +1592,7 @@ impl Moteur {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: self.chrono.as_ref().and_then(|c| c.marques(0, true, false)),
+                timestamp_writes: self.chrono.as_ref().and_then(|c| c.marques(0, premier, false)),
                 ..Default::default()
             });
             if parcelles > 0

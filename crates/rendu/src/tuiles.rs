@@ -73,6 +73,9 @@ pub(crate) fn index_vide(p: &Peripherique) -> wgpu::Buffer {
     p.tampon(&[0; CARTES * OCTETS_INDEX], wgpu::BufferUsages::STORAGE)
 }
 
+/// Images avant de redemander une tuile illisible, doublées à chaque échec : de deux secondes à une minute.
+const REPRISE: u64 = 120;
+
 /// Une archive ouverte : son nom et sa table.
 pub(crate) type Archive = (String, Arc<Table>);
 
@@ -87,8 +90,9 @@ pub(crate) struct Fines {
     presentes: HashMap<Cle, Presente>,
     libres: Vec<u32>,
     en_route: HashSet<Cle>,
-    /// Tuiles illisibles : redemandées à chaque image, elles occuperaient les fils pour rien.
-    refusees: HashSet<Cle>,
+    /// Tuiles illisibles : combien de fois, et l'image d'où les redemander. À chaque image, elles occuperaient les fils pour rien ;
+    /// jamais, une erreur de disque passagère laisserait un trou jusqu'à la fin de la partie.
+    refusees: HashMap<Cle, (u32, u64)>,
     changee: bool,
     /// Horizon vers le Soleil de chaque tuile de relief, dans les mêmes couches.
     horizons: Option<wgpu::Texture>,
@@ -229,7 +233,7 @@ impl Fines {
             presentes: HashMap::new(),
             libres: (0..pile).rev().collect(),
             en_route: HashSet::new(),
-            refusees: HashSet::new(),
+            refusees: HashMap::new(),
             changee: true,
             horizons: None,
         }
@@ -355,7 +359,7 @@ impl Fines {
                 t.vue = image;
             } else if self.en_route.len() < EN_ROUTE_MAX
                 && !self.en_route.contains(&c)
-                && !self.refusees.contains(&c)
+                && self.refusees.get(&c).is_none_or(|r| r.1 <= image)
                 && let Some((nom, place)) = self.archives.iter().find_map(|a| Some((&a.0, a.1.place(c)?)))
             {
                 self.en_route.insert(c);
@@ -392,7 +396,7 @@ impl Fines {
         self.en_route.remove(&cle);
     }
 
-    /// Range une tuile lue. `None` : illisible, elle ne sera pas redemandée. Rend vrai si elle a trouvé sa place, et la tuile
+    /// Range une tuile lue. `None` : illisible, elle sera redemandée plus tard, de plus en plus rarement. Rend vrai si elle a trouvé sa place, et la tuile
     /// qui l'a cédée.
     pub fn poser(
         &mut self,
@@ -403,9 +407,12 @@ impl Fines {
     ) -> (bool, Option<Cle>) {
         self.en_route.remove(&cle);
         let Some(tuile) = tuile else {
-            self.refusees.insert(cle);
+            let fois = self.refusees.get(&cle).map_or(0, |r| r.0);
+            self.refusees
+                .insert(cle, (fois + 1, image + (REPRISE << fois.min(5))));
             return (false, None);
         };
+        self.refusees.remove(&cle);
         let Some((couche, partie)) = self.couche(image) else {
             return (false, None);
         };
