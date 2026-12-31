@@ -17,6 +17,7 @@ pub mod peripherique;
 pub mod photometrie;
 mod pres;
 mod regard;
+mod regolithe;
 mod tables;
 mod terrain;
 pub mod texte;

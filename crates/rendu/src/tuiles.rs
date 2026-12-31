@@ -344,7 +344,7 @@ impl Fines {
         carte: usize,
     ) -> Vec<DemandeTuile> {
         let mut demandes = Vec::new();
-        let Some(r) = Regard::new(vu, p) else {
+        let Some(r) = Regard::new(vu, p, altitudes) else {
             return demandes;
         };
         let pile = self.pile.depth_or_array_layers() as usize;
@@ -373,6 +373,25 @@ impl Fines {
             }
         }
         demandes
+    }
+
+    /// Demande de relire une tuile déjà sur le GPU, pour la connaître aussi du côté du processeur.
+    pub fn relire(&mut self, cle: Cle, carte: usize) -> Option<DemandeTuile> {
+        if self.en_route.len() >= EN_ROUTE_MAX || self.en_route.contains(&cle) {
+            return None;
+        }
+        let (archive, place) = self
+            .archives
+            .iter()
+            .find_map(|a| Some((a.0.clone(), a.1.place(cle)?)))?;
+        self.en_route.insert(cle);
+        Some(DemandeTuile {
+            archive,
+            nature: self.nature,
+            carte,
+            cle,
+            place,
+        })
     }
 
     /// Une couche libre, ou celle de la tuile oubliée depuis le plus longtemps, et cette tuile.
@@ -413,6 +432,9 @@ impl Fines {
             return (false, None);
         };
         self.refusees.remove(&cle);
+        if self.presentes.contains_key(&cle) {
+            return (false, None);
+        }
         let Some((couche, partie)) = self.couche(image) else {
             return (false, None);
         };
@@ -566,8 +588,8 @@ mod essais {
         vec![("x".into(), Arc::new(t))]
     }
     fn tuiles(vu: &CorpsVu, p: &Projection, t: &[Archive], pile: usize) -> Vec<Cle> {
-        let r = Regard::new(vu, p).unwrap();
-        voulues(&r, &Altitudes::new((0.0, 1.0e4)), t, false, pile)
+        let a = Altitudes::new((0.0, 1.0e4), true);
+        voulues(&Regard::new(vu, p, &a).unwrap(), &a, t, false, pile)
     }
     fn vue(altitude: f64, focale: f64) -> (CorpsVu, Projection) {
         // À l'aplomb de la longitude 0, le regard vers le centre.

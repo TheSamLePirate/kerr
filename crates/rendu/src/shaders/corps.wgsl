@@ -34,7 +34,8 @@ struct Corps {
     lieux: array<vec4f, 6>,
     // Verticale sous la caméra. w : passage des mètres à cette direction.
     sous_camera: vec4f,
-    // Écrasement de la verticale, sa variation avec la hauteur, inverse du diamètre [1/m].
+    // Écrasement de la verticale, sa variation avec la hauteur, inverse du diamètre [1/m]. w : zéro si le sol en triangles de cette image n'est
+    // pas le sien, deux s'il porte aussi le détail inventé.
     aplati: vec4f,
 };
 

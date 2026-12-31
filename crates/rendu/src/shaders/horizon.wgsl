@@ -94,8 +94,11 @@ const PAS_HORIZON = 30;
 // Puis autour de la crête trouvée, d'un pas avant à un pas après : à un kilomètre, un pas large en fait quatre cents mètres et
 // moyennerait une crête étroite avec le vide qui l'entoure.
 const PAS_CRETE = 12;
-// Bout du trajet [rad] : 190 km, d'où un sommet de 9 km dépasse encore d'un degré et demi.
-const PORTEE_HORIZON = 0.03;
+// Bout du trajet [rad] : 190 km sur Terre, d'où un sommet de 9 km dépasse encore d'un degré et demi. Un astre plus petit se courbe plus
+// vite, mais une même hauteur y porte plus loin en angle.
+fn portee_horizon() -> f32 {
+    return 0.03 * sqrt(6.378e6 * corps.a.x);
+}
 
 fn horizon_du_soleil(e: Endroit) -> f32 {
     let u = corps.lumieres[0].direction.xyz;
@@ -104,7 +107,7 @@ fn horizon_du_soleil(e: Endroit) -> f32 {
         return 0.0;
     }
     let a = normalize(vers);
-    let croissance = pow(PORTEE_HORIZON / e.point, 1.0 / f32(PAS_HORIZON));
+    let croissance = pow(portee_horizon() / e.point, 1.0 / f32(PAS_HORIZON));
     var tangente = 0.0;
     var crete = 0.0;
     var s = e.point;

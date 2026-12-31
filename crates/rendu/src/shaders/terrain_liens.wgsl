@@ -5,3 +5,6 @@
 @group(1) @binding(4) var pile_relief: texture_2d_array<f32>;
 @group(1) @binding(5) var sommets: texture_cube<f32>;
 @group(1) @binding(6) var net: sampler;
+@group(1) @binding(7) var bruit: texture_3d<f32>;
+@group(1) @binding(8) var repete: sampler;
+@group(1) @binding(9) var pentes: texture_2d_array<f32>;

@@ -206,10 +206,14 @@ struct SolVu {
     t: f32,
     t2: f32,
 };
+// Le sol en triangles peut être celui d'un astre plus proche.
+fn prise_du_sol(place: vec2f, prise: i32) -> f32 {
+    return select(0.0, textureLoad(sol_vu, vec2i(place), prise).r, corps.aplati.w > 0.0);
+}
 fn sol_ici(r: Rayon, place: vec2f) -> SolVu {
     var t: vec4f;
     for (var k = 0; k < 4; k++) {
-        t[k] = textureLoad(sol_vu, vec2i(place), k).r;
+        t[k] = prise_du_sol(place, k);
     }
     let c = couverture(r);
     if max(max(t.x, t.y), max(t.z, t.w)) <= 0.0 {
@@ -231,7 +235,7 @@ fn sol_ici(r: Rayon, place: vec2f) -> SolVu {
 }
 // Abscisse du sol en ce point, une seule prise : pour ce qui varie doucement. Après la caméra, ou rien : la sortie `sinon`.
 fn bout_au_sol(r: Rayon, place: vec2f, sinon: f32) -> f32 {
-    let t = textureLoad(sol_vu, vec2i(place), 0).r;
+    let t = prise_du_sol(place, 0);
     if t > 0.0 {
         return r.camera + t;
     }
@@ -247,7 +251,7 @@ fn sol_voisin(r: Rayon, place: vec2f) -> f32 {
     let bord = image.taille.xy - 1.0;
     for (var i = 0; i < 4 && s < r.camera; i++) {
         let ecart = select(vec2f(0.0, k), vec2f(k, 0.0), (i & 1) == 0) * select(-1.0, 1.0, i < 2);
-        let t = textureLoad(sol_vu, vec2i(clamp(place + ecart, vec2f(0.0), bord)), 0).r;
+        let t = prise_du_sol(clamp(place + ecart, vec2f(0.0), bord), 0);
         s = select(rien, r.camera + t, t > 0.0);
     }
     return s;

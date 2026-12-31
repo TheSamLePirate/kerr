@@ -2,6 +2,19 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · La Lune jusqu'au sol
+
+- **Avant.** La caméra s'arrêtait à 15 km de la Lune. Le relief se cherchait rayon par rayon, en simple précision, soit dix centimètres d'arrondi, sans sol connu sous la caméra.
+- **Choix, après confrontation.** Black Hole GPU sème cratères et blocs dans des grilles emboîtées, tracées sur la face du cube, avec les mêmes hauteurs au processeur : principe repris, code neuf. À l'équilibre, les petits cratères suivent une loi en D⁻² ([Minton et al., 2019](https://arxiv.org/pdf/1902.07746)) : autant de surface à chaque taille. Aucun moteur en temps réel publié ne combine cela avec les relevés, à ma connaissance.
+- **Changé.** La Lune passe au sol en triangles de la Terre, avec ses horizons cuits par tuile. Le parcours par rayon ne sert plus qu'à un astre lointain vu à la loupe. Sous 167 m, `regolithe.wgsl` invente douze tailles de cratères, trois de blocs et six d'ondulations, accrochées au lieu.
+- **Ombres proches sans parcours.** Le bord d'un cratère est un cercle : le chemin vers le Soleil le coupe en un point connu. 24 ms deviennent 6.
+- **On se pose sur ce que l'on voit.** `regolithe.rs` refait le même sol au processeur. Écart au GPU sur 4 000 lieux : 3 millièmes de millimètre en médiane, moins de 22 pour 99 % d'entre eux. C'est aussi ce sol qui portera les contacts physiques.
+- **Trouvé en chemin.** Une carte graphique n'interpole une image qu'avec 256 crans entre deux points : sur un relevé à 167 m, le sol montait en marches de 65 cm. Le relief agrandi se lit maintenant sur neuf points, par une courbe à pente continue, sur la Terre aussi.
+- **Mesures, M1 Max, 1 920 × 1 080, passe des corps, au plus court, Tycho.** 100 km : 12,9 → 3,3 ms. 10 km : 13,6 → 3,2. 1 km : 4,1. 100 m : 5,5. Debout : 13,6, et 16 en regardant ses pieds. Mer de la Tranquillité, debout : 9,6.
+- **Preuves.** `le_meme_sol_que_le_gpu`, `un_sol_plausible` (aucune marche, dans les deux sens), `on_se_pose_sur_la_lune` : sol sans trou debout, défaut vu 1,9 m plus bas. Deux références de la Lune refaites, seul le contour change : quatre prises par point au lieu d'une estimation.
+- **Mes erreurs.** Un essai de continuité qui ne marchait que dans un sens n'a rien vu. La lumière renvoyée par le sol ignorait l'éclipse : `lune_eclipsee_rouge` l'a refusée.
+- **Limites.** Mac mini et Direct3D 12 pas mesurés. Les fins traits d'ombre au loin ne sont pas adoucis. Pas de couleur sous 83 m autre qu'une variation inventée. Les sites d'atterrissage ont des relevés publics à quelques mètres, pour J05.
+
 ## 2026-12-31 · J03 · Tourner la tête au sol coûte 12 ms, et un rythme qui oublie ses échecs
 
 - **Trouvé.** Descente rejouée avec un vrai tour complet : 34 images par seconde pendant le tour, contre 60 à l'arrêt. `outils/tour.sh`, M1 Max, 1 920 × 1 080, niveau « équilibré » : immobile 13,4 ms, tour lent 13,5, tour à 36° par seconde 26,0. Sans nuages : 8,5 et 21,0.

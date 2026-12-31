@@ -71,7 +71,11 @@ fn poser(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Somm
     n = direction_de_face(face, st.x, st.y);
     let q = &parcelles[k];
     let lieu = Lieu(face, vec2i(vec2f((*q).points[6].w, (*q).points[7].w)), vec2f((*q).points[8].w, (*q).points[9].w) + uv * (*q).points[10].w);
-    let h = hauteur_au(lieu, n, maille_ici * (1.0 + fondu)) / corps.a.x;
+    let largeur = maille_ici * (1.0 + fondu);
+    var h = hauteur_au(lieu, n, largeur) / corps.a.x;
+    if corps.aplati.w > 1.0 {
+        h += regolithe(lieu, n, largeur, vec3f(0.0), 0.0, 1.0).hauteur / corps.a.x;
+    }
     // Une maille de haut ferme toute fente : deux voisines diffèrent de moins d'un point d'image.
     let jupe = select(0.0, maille_ici * corps.rayons.x, i >= cotes * cotes);
     let p = surface(k, uv) + n * (h - jupe);

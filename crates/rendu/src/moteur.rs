@@ -25,7 +25,8 @@ use crate::lueur::Lueur;
 use crate::peripherique::{ErreurGpu, Peripherique};
 use crate::photometrie::{self, ALBEDO_TERRE};
 use crate::pres::Pres;
-use crate::regard::{Altitudes, SousCamera};
+use crate::regard::{Altitudes, Lieu, SousCamera};
+use crate::regolithe::Regolithe;
 use crate::tables::{AIR, Tables, lisse, octets};
 use crate::terrain::{self, Cuisson, Terrain};
 use crate::tuiles::{Archive, DemandeTuile, Fines, index_vide, pile_absente, sans_horizons};
@@ -295,7 +296,7 @@ pub(crate) fn programme(p: &Peripherique, d: &Dessin<'_>) -> wgpu::RenderPipelin
 }
 
 /// Copie un volume et ses niveaux, quatre octets par point.
-fn envoyer_volume(
+pub(crate) fn envoyer_volume(
     p: &Peripherique,
     nom: &str,
     (cote, etages): (usize, usize),
@@ -339,7 +340,57 @@ fn envoyer_volume(
     t.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-fn signes(niveaux: &[Vec<i8>]) -> Vec<Vec<u8>> {
+/// Copie une pile d'images carrées et leurs niveaux, quatre octets signés par point.
+pub(crate) fn envoyer_pile(
+    p: &Peripherique,
+    nom: &str,
+    (cote, couches): (usize, usize),
+    niveaux: &[Vec<u8>],
+) -> wgpu::TextureView {
+    let t = p.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(nom),
+        size: wgpu::Extent3d {
+            width: cote as u32,
+            height: cote as u32,
+            depth_or_array_layers: couches as u32,
+        },
+        mip_level_count: niveaux.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Snorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (i, o) in niveaux.iter().enumerate() {
+        let c = (cote >> i).max(1) as u32;
+        p.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &t,
+                mip_level: i as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            o,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * c),
+                rows_per_image: Some(c),
+            },
+            wgpu::Extent3d {
+                width: c,
+                height: c,
+                depth_or_array_layers: couches as u32,
+            },
+        );
+    }
+    t.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    })
+}
+
+pub(crate) fn signes(niveaux: &[Vec<i8>]) -> Vec<Vec<u8>> {
     niveaux
         .iter()
         .map(|n| n.iter().map(|v| v.cast_unsigned()).collect())
@@ -430,6 +481,9 @@ pub struct Atelier {
     /// Détail des nuages, commun à toutes les planètes, et de quoi le lire bout à bout.
     bruit: wgpu::TextureView,
     repete: wgpu::Sampler,
+    /// Pentes du même bruit, une tranche par taille. `regolithe.rs`.
+    pentes: wgpu::TextureView,
+    regolithe: Arc<Regolithe>,
     /// Sans mélange entre points voisins : une borne moyennée n'en est plus une.
     net: wgpu::Sampler,
 }
@@ -757,6 +811,8 @@ struct CorpsGpu {
     /// Ce que lit son sol en triangles, s'il en a un.
     terrain: Option<wgpu::BindGroup>,
     altitudes: Altitudes,
+    /// Demi-grand axe [m].
+    rayon: f64,
     /// Cadrage du volume d'air, pour un corps qui en a et d'assez près.
     champ: Option<Champ>,
     /// Un corps peut cacher l'étoile quelque part sur lui.
@@ -803,6 +859,7 @@ pub struct SceneGpu {
     fines: Vec<Fines>,
     /// Images préparées, pour l'âge des tuiles.
     image: u64,
+    regolithe: Arc<Regolithe>,
 }
 
 /// Une image à produire.
@@ -816,7 +873,13 @@ pub struct Demande<'a> {
     pub coupe: bool,
 }
 
-const RELATIF_CORPS: usize = 6 * 16 + 2 * 16 + 4 * 16 + 3 * 16 + 3 * 16 + 8 * 16;
+pub(crate) const RELATIF_CORPS: usize = 6 * 16 + 2 * 16 + 4 * 16 + 3 * 16 + 3 * 16 + 8 * 16;
+/// Place de `aplati.w` dans les réglages d’un corps : à qui est le sol en triangles.
+/// Hauteur sous laquelle le sol exact est lu [m].
+const SOL_EXACT: f64 = 60_000.0;
+/// Écart autour de la caméra où l'on cherche le plus haut sol, en tuiles du niveau 16 : un demi-mètre sur la Lune.
+const AUTOUR: f64 = 0.01;
+const MAILLE_ICI: u64 = RELATIF_CORPS as u64 - 4;
 
 impl Moteur {
     pub fn new(p: &Peripherique, format: wgpu::TextureFormat) -> Result<Self, ErreurGpu> {
@@ -849,7 +912,7 @@ impl Moteur {
             points,
             &[
                 Uniforme, Filtre, Image, Image, Uniforme, Uniforme, Stockage, Pile, Pile, Volume, Filtre,
-                Cube, Filtre,
+                Cube, Filtre, Pile, Pile,
             ],
         );
         let d_terre = disposition(
@@ -882,6 +945,8 @@ impl Moteur {
                 cartes,
                 tuiles,
                 relief,
+                include_str!("shaders/relief_lu.wgsl"),
+                terrain::REGOLITHE,
                 include_str!("shaders/roche.wgsl"),
             ],
         );
@@ -897,6 +962,7 @@ impl Moteur {
             include_str!("shaders/pres_liens.wgsl"),
             include_str!("shaders/aerien_lire.wgsl"),
             include_str!("shaders/terre.wgsl"),
+            include_str!("shaders/relief_lu.wgsl"),
             include_str!("shaders/sol.wgsl"),
             include_str!("shaders/nuages.wgsl"),
         ];
@@ -984,6 +1050,7 @@ impl Moteur {
             &[DEPART.to_le_bytes(), [0; 4], [0; 4], [0; 4]].concat(),
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         );
+        let bruit = crate::bruit::niveaux();
         Self {
             etoile: corps(&m_etoile, "dessiner", &d_etoile, couvrir),
             roche: corps(&m_roche, "dessiner", &d_roche, couvrir),
@@ -1095,6 +1162,13 @@ impl Moteur {
                     anisotropy_clamp: 8,
                     ..Default::default()
                 }),
+                pentes: envoyer_pile(
+                    p,
+                    "pentes du régolithe",
+                    (crate::bruit::COTE, crate::regolithe::TRANCHES),
+                    &crate::regolithe::pentes(bruit.first().map_or(&[], Vec::as_slice)),
+                ),
+                regolithe: Arc::new(Regolithe::new(bruit.first().map_or(&[], Vec::as_slice))),
                 net: p.device.create_sampler(&wgpu::SamplerDescriptor {
                     label: Some("net"),
                     ..Default::default()
@@ -1104,7 +1178,7 @@ impl Moteur {
                     "bruit",
                     (crate::bruit::COTE, crate::bruit::COTE),
                     wgpu::TextureFormat::Rgba8Snorm,
-                    &signes(&crate::bruit::niveaux()),
+                    &signes(&bruit),
                 ),
                 repete: p.device.create_sampler(&wgpu::SamplerDescriptor {
                     label: Some("bout à bout"),
@@ -1556,14 +1630,30 @@ impl Moteur {
             .iter()
             .rfind(|l| scene.corps[l.corps].terrain.is_some())
             .filter(|_| self.effets.relief);
+        let detail = |c: &CorpsGpu| {
+            self.effets.detail_lune && matches!(c.genre, Genre::Roche { .. }) && c.fines[2].is_some()
+        };
         let parcelles = lot.map_or(0, |l| {
             let c = &scene.corps[l.corps];
             let dernier = c.fines[2]
                 .and_then(|f| scene.fines[f].present())
                 .unwrap_or(PREMIER_NIVEAU_FIN);
-            self.terrain
-                .preparer(p, &cliche.corps[l.corps], proj, &c.altitudes, dernier)
+            let hauteur = |lieu: Lieu, n: Vec3| scene.hauteur_en(l.corps, lieu, n);
+            self.terrain.preparer(
+                p,
+                &cliche.corps[l.corps],
+                proj,
+                &c.altitudes,
+                dernier,
+                detail(c).then_some(&hauteur),
+            )
         });
+        for l in lots {
+            let c = &scene.corps[l.corps];
+            let sien = parcelles > 0 && lot.is_some_and(|s| s.corps == l.corps);
+            let etat = f64::from(u8::from(sien)) * if detail(c) { 2.0 } else { 1.0 };
+            p.queue.write_buffer(&c.reglages, MAILLE_ICI, &octets(&[etat]));
+        }
         let Some(c) = &mut self.cible else { return false };
         if parcelles == 0 && !c.sol_present {
             return false;
@@ -1975,6 +2065,25 @@ impl Atelier {
             let index = index_vide(p);
             let reglages = p.tampon(&vec![0; RELATIF_CORPS], wgpu::BufferUsages::UNIFORM);
             let filtre = |s| wgpu::BindingResource::Sampler(s);
+            let terrain_de =
+                |carte: &_, index: &wgpu::Buffer, pile: &_, sommets: &_, reglages: &wgpu::Buffer| {
+                    groupe(
+                        p,
+                        &self.d_terrain,
+                        &[
+                            reglages.as_entire_binding(),
+                            filtre(&self.carte),
+                            image(carte),
+                            index.as_entire_binding(),
+                            image(pile),
+                            image(sommets),
+                            filtre(&self.net),
+                            image(&self.bruit),
+                            filtre(&self.repete),
+                            image(&self.pentes),
+                        ],
+                    )
+                };
             let (genre, groupe) = match &c.apparence {
                 Apparence::Etoile {
                     eclairement,
@@ -2001,6 +2110,10 @@ impl Atelier {
                     );
                     let (pile_relief, b) = ouvrir(&mut fines, relief_fin, Nature::Hauteurs, (&index, 2));
                     siennes = [a, None, b];
+                    let horizons = match b.and_then(|i| fines.get_mut(i)) {
+                        Some(f) => f.avec_horizons(p),
+                        None => sans_horizons(p),
+                    };
                     let Pret::Albedo(t, moyenne) = &*lire(couleur)? else {
                         return Err(absent(couleur));
                     };
@@ -2027,8 +2140,11 @@ impl Atelier {
                             filtre(&self.repete),
                             image(&sommets),
                             filtre(&self.net),
+                            image(&horizons),
+                            image(&self.pentes),
                         ],
                     );
+                    terrain = Some(terrain_de(&carte, &index, &pile_relief, &sommets, &reglages));
                     hauteurs_partout = (bornes.0.into(), f64::from(bornes.1) + 700.0);
                     let genre = Genre::Roche {
                         albedo: *albedo_geometrique,
@@ -2113,19 +2229,7 @@ impl Atelier {
                             image(&nappes),
                         ],
                     );
-                    terrain = Some(groupe(
-                        p,
-                        &self.d_terrain,
-                        &[
-                            reglages.as_entire_binding(),
-                            filtre(&self.carte),
-                            image(&carte),
-                            index.as_entire_binding(),
-                            image(&pile_relief),
-                            image(&sommets),
-                            filtre(&self.net),
-                        ],
-                    ));
+                    terrain = Some(terrain_de(&carte, &index, &pile_relief, &sommets, &reglages));
                     let genre = Genre::Terre {
                         atmosphere: **atmosphere,
                         nuages: *altitude_nuages,
@@ -2136,12 +2240,14 @@ impl Atelier {
                     (genre, g)
                 }
             };
+            let mer = matches!(genre, Genre::Terre { .. });
             corps.push(CorpsGpu {
                 genre,
                 reglages,
                 groupe,
                 terrain,
-                altitudes: Altitudes::new(hauteurs_partout),
+                altitudes: Altitudes::new(hauteurs_partout, mer),
+                rayon: c.figure.demi_grand_axe().0,
                 fines: siennes,
                 vue: Vue {
                     o: Vec3::NUL,
@@ -2187,6 +2293,7 @@ impl Atelier {
             octets: total + donnees.len() as u64 + fines.iter().map(Fines::octets).sum::<u64>(),
             fines,
             image: 0,
+            regolithe: Arc::clone(&self.regolithe),
         })
     }
 }
@@ -2236,7 +2343,7 @@ impl SceneGpu {
         self.image += 1;
         let proj = Projection::new(c, taille.0.max(1), taille.1.max(1));
         let mut demandes = Vec::new();
-        for (i, corps) in self.corps.iter().enumerate().take(c.corps.len()) {
+        for (i, corps) in self.corps.iter_mut().enumerate().take(c.corps.len()) {
             let vu = &c.corps[i];
             if proj
                 .rectangle(vu.vers, vu.rayons.0 + corps.altitudes.partout.1)
@@ -2247,17 +2354,64 @@ impl SceneGpu {
             for f in corps.fines.into_iter().flatten() {
                 demandes.extend(self.fines[f].demander(vu, &proj, &corps.altitudes, self.image, f));
             }
+            // Assez bas pour s'y poser : le sol exact.
+            let sous = SousCamera::new(vu.axes.appliquer(-vu.vers), vu.rayons);
+            if let Some(f) = corps.fines[2].filter(|_| corps.terrain.is_some() && sous.hauteur < SOL_EXACT)
+                && let Some(cle) = corps.altitudes.survoler(sous.verticale)
+            {
+                demandes.extend(self.fines[f].relire(cle, f));
+            }
+        }
+        for i in 0..self.corps.len().min(c.corps.len()) {
+            let sol = self.sol_exact(i, &c.corps[i]).map(|(sol, _)| sol);
+            self.corps[i].altitudes.poser_le_sol(sol);
         }
         demandes
     }
 
-    /// Hauteur de la caméra au-dessus du plus haut sol possible sous elle [m], pour un corps qui a un sol en relief. `None` : ce sol
+    /// Hauteur exacte d'un lieu [m], détail inventé compris. `None` : sa tuile n'est pas entière en mémoire.
+    fn hauteur_en(&self, i: usize, l: Lieu, n: Vec3) -> Option<f64> {
+        let g = &self.corps[i];
+        let releve = g.altitudes.exacte(l)?;
+        Some(match (&g.genre, g.fines[2]) {
+            (Genre::Roche { .. }, Some(f)) => {
+                let dernier = self.fines[f].niveaux().1 as u8;
+                releve + self.regolithe.hauteur(l, n, dernier) * g.rayon
+            }
+            _ => releve,
+        })
+    }
+
+    /// Hauteur du sol sous la caméra [m], détail inventé compris, puis celle du plus haut point à portée de pied.
+    fn sol_exact(&self, i: usize, vu: &CorpsVu) -> Option<(f64, f64)> {
+        let g = &self.corps[i];
+        g.terrain.as_ref()?;
+        let s = SousCamera::new(vu.axes.appliquer(-vu.vers), vu.rayons);
+        let l = s.lieu();
+        let hauteur = |x: f64, y: f64| {
+            let l = Lieu {
+                reste: [l.reste[0] + x, l.reste[1] + y],
+                ..l
+            };
+            self.hauteur_en(i, l, s.verticale)
+        };
+        let ici = hauteur(0.0, 0.0)?;
+        // Autour des pieds aussi : on se pose sur un bloc, pas dans son flanc.
+        let autour = [(AUTOUR, 0.0), (-AUTOUR, 0.0), (0.0, AUTOUR), (0.0, -AUTOUR)];
+        let haut = autour
+            .iter()
+            .try_fold(ici, |a, &(x, y)| Some(a.max(hauteur(x, y)?)))?;
+        Some((ici, haut))
+    }
+
+    /// Hauteur de la caméra au-dessus du sol sous elle, ou du plus haut sol possible tant que le vrai n'est pas lu [m], pour un corps qui a un sol en relief. `None` : ce sol
     /// n'est pas encore connu.
     pub fn survol(&self, c: &Cliche, corps: usize) -> Option<f64> {
         let (g, vu) = (self.corps.get(corps)?, c.corps.get(corps)?);
         g.terrain.as_ref()?;
         let s = SousCamera::new(vu.axes.appliquer(-vu.vers), vu.rayons);
-        Some(s.hauteur - g.altitudes.sommet(s.verticale)?)
+        let sol = self.sol_exact(corps, vu).map(|(_, haut)| haut);
+        Some(s.hauteur - sol.or_else(|| g.altitudes.sommet(s.verticale))?)
     }
 
     /// Range une tuile demandée. `None` : illisible.
@@ -2276,6 +2430,7 @@ impl SceneGpu {
             if posee {
                 c.altitudes.noter(cle, h);
             }
+            c.altitudes.garder(cle, h);
         }
     }
 

@@ -1894,10 +1894,10 @@ fn motif(d: Vec3, origine: Option<f64>) -> [f64; 3] {
     [onde(est), onde(nord), 0.3]
 }
 
-/// Lieu fin : trois tuiles sur trois autour d'un point, du niveau 4 à celui d'un mètre.
-fn table_de_lieu(d: Vec3) -> Arc<Table> {
+/// Lieu fin : trois tuiles sur trois autour d'un point, du niveau 4 à `dernier`. Le quatorzième est celui du mètre sur Terre.
+fn table_de_lieu(d: Vec3, dernier: u8) -> Arc<Table> {
     let mut cles = Vec::new();
-    for niveau in 4..=14u8 {
+    for niveau in 4..=dernier {
         let n = f64::from(1u32 << niveau);
         // Face +x ou +y ou −x ou −y : la même convention que `direction_de_tuile`.
         let (face, s, t) = if d.x.abs() > d.y.abs() {
@@ -1919,7 +1919,15 @@ fn table_de_lieu(d: Vec3) -> Arc<Table> {
     }
     cles.sort_unstable();
     let mut o = b"KTUI".to_vec();
-    for m in [2, COTE as u32, MARGE as u32, 4, 11, cles.len() as u32, 0] {
+    for m in [
+        2,
+        COTE as u32,
+        MARGE as u32,
+        4,
+        u32::from(dernier) - 3,
+        cles.len() as u32,
+        0,
+    ] {
         o.extend(m.to_le_bytes());
     }
     let debut = (32 + 24 * cles.len()) as u64;
@@ -1985,7 +1993,7 @@ fn l_ombre_d_un_relief_a_sa_longueur() {
             .collect();
         Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0))
     };
-    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0));
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14);
     let archives = Archives {
         tables: [
             ("fin/terre-jour.ktui".to_owned(), lieu()),
@@ -2053,6 +2061,76 @@ fn l_ombre_d_un_relief_a_sa_longueur() {
     b.moteur.effets = effets;
 }
 
+/// On se pose à hauteur d'homme sur le sol que l'on voit : relevé, cratères, blocs et ondulations compris. Le sol emplit l'image, sans
+/// trou. Un mètre soixante-dix plus bas, l'œil serait dessous, et cela se voit.
+#[test]
+fn on_se_pose_sur_la_lune() {
+    const RAYON: f64 = 1.7374e6;
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let lieu = (3.0, 2.0);
+    let (lon, lat) = (f64::to_radians(lieu.0), f64::to_radians(lieu.1));
+    let relief = |cle: Cle| {
+        let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+        let v = (0..GRAND * GRAND)
+            .map(|i| {
+                let d = direction_de_tuile(cle, place(i % GRAND), place(i / GRAND));
+                (6_000.0 * sin(d.y * 60.0) * sin(d.z * 80.0)) as i16
+            })
+            .collect();
+        // Sous le niveau de référence, comme le fond des grands bassins.
+        Tuile::Hauteurs(Hauteurs::new(v, -3_000.0, 0.25))
+    };
+    let d = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+    let archives = Archives {
+        tables: [("fin/lune-relief.ktui".to_owned(), table_de_lieu(d, 5))].into(),
+        pile: 64,
+    };
+    let neuve = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let vraie = std::mem::replace(&mut b.gpu, neuve);
+    let mut p = point("lune", "lune", lieu, RAYON + 5_000.0, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(40.0);
+    let lune = b.systeme.rang(&Nom::new("kerr:lune").unwrap()).unwrap();
+    // Pleine lune : le Soleil est haut sur la face visible.
+    let t = date(2026, 12, 24, 1, 30);
+    let mut hauteur = 0.0;
+    for _ in 0..4 {
+        loop {
+            let c = b.cliche(&p, t);
+            let demandes = b.gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                hauteur = b.gpu.survol(&c, lune).unwrap();
+                break;
+            }
+            for d in demandes {
+                b.gpu.poser(&b.p, d.carte, d.cle, Some(&relief(d.cle)));
+            }
+        }
+        p.distance.0 -= hauteur - 1.7;
+    }
+    assert!((hauteur - 1.7).abs() < 0.01, "{hauteur} m");
+    let mut vide = |baisse: f64| {
+        let mut p = p.clone();
+        p.distance.0 -= baisse;
+        let c = b.cliche(&p, t);
+        let l = b.rendre(&c).0;
+        l.iter().filter(|l| l[1] < 1.0).count() as f64 / l.len() as f64
+    };
+    let (pose, dessous) = (vide(0.0), vide(1.9));
+    println!(
+        "sans sol : {:.3} % debout, {:.1} % dessous",
+        100.0 * pose,
+        100.0 * dessous
+    );
+    b.gpu = vraie;
+    assert!(pose < 1e-4 && dessous > 0.1, "{pose} {dessous}");
+}
+
 /// Une tuile au mètre tombe à sa place, la caméra à mille mètres du sol. Le lieu passe par le maillage, la distance, puis la
 /// place exacte sous la caméra : une simple direction en simple précision tremblerait d'un demi-mètre.
 #[test]
@@ -2076,7 +2154,7 @@ fn une_tuile_au_metre_est_a_sa_place() {
         let archives = Archives {
             tables: [(
                 "fin/terre-jour.ktui".to_owned(),
-                table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0)),
+                table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14),
             )]
             .into(),
             pile: 128,
