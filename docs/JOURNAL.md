@@ -2,6 +2,22 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Première passe de vitesse
+
+Temps GPU au plus court sur 200 images fixes, 1 920 × 1 080, M1 Max partagé avec d'autres travaux (`kerr-capture … mesurer=200`). Images comparées avant et après.
+
+| Vue | Avant | Après | Écart d'image |
+|---|---|---|---|
+| Terre entière | 5,6 ms | 3,2 ms | 2 niveaux au plus |
+| Terre proche | 10,7 ms | 6,3 ms | 2 niveaux au plus |
+| Limbe | 6,8 ms | 4,0 ms | 2 niveaux au plus |
+| Lune rasante | 8,1 ms | 6,0 ms | 1 niveau au plus |
+
+- **Moyens.** Une source négligeable n'est plus calculée. L'air prend 8, 3 et 20 pas au lieu de 14, 6 et 32, jugés contre 96, 48 et 192. La carte de relief de base n'est plus lue sous une tuile complète.
+- **Défaut trouvé.** La table du ciel s'arrêtait à 11,5° sous l'horizon : un reste de crépuscule violet éclairait toute la nuit. Elle descend à 20°, la nuit n'a plus que la Lune et les villes.
+- **Images communes.** Entre Metal et Direct3D 12, la Terre est passée de 1,13 à 0,04 niveau d'écart moyen.
+- **Limite.** La mesure de référence attend un créneau calme, puis le Mac mini.
+
 ## 2026-12-31 · J03 · Tests expliqués à l'écran, même Terre partout
 
 - **Bandeau de test.** Demande de Sam. Tout parcours dit à l'écran ce que fait l'étape, ce qu'on doit voir, le temps écoulé et la durée estimée. B garde l'instant et l'écran. Un parcours muet est refusé, avec son essai.

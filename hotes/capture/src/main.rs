@@ -75,6 +75,7 @@ fn executer(args: &[String]) -> Resultat<()> {
     };
     let (mut taille, mut finesse, mut adaptateur, mut quand) =
         ((1920, 1080), Finesse::Haute, Adaptateur::Materiel, scene.date);
+    let mut mesurees = 0u32;
     for (k, v) in cles {
         let degres = || v.parse().map(Radians::depuis_degres);
         let corps = || Nom::new(&format!("kerr:{v}")).map_err(|_| "nom de corps refusé");
@@ -92,6 +93,7 @@ fn executer(args: &[String]) -> Resultat<()> {
                 }
             }
             "adaptateur" if v == "logiciel" => adaptateur = Adaptateur::Logiciel,
+            "mesurer" => mesurees = v.parse()?,
             "date" => quand = date(v)?,
             "ancre" => p.ancre = corps()?,
             "cible" => p.cible = corps()?,
@@ -176,6 +178,36 @@ fn executer(args: &[String]) -> Resultat<()> {
     moteur
         .dessiner(&gpu, &mut s, &demande)
         .map_err(|e| e.to_string())?;
+    // Même image, encore et encore, une à la fois : le plus court est le moins gêné par les autres programmes.
+    let mut durees: Vec<_> = (0..mesurees)
+        .filter_map(|_| {
+            let fluide = Demande {
+                coupe: false,
+                ..demande
+            };
+            moteur.dessiner(&gpu, &mut s, &fluide).ok()?;
+            gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+            moteur.durees()
+        })
+        .collect();
+    if !durees.is_empty() {
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        for (k, n) in kerr_rendu::moteur::ETAPES.iter().enumerate() {
+            durees.sort_by_key(|d| d[k]);
+            print!(
+                "{n} {:.2} ({:.2})  ",
+                ms(durees[0][k]),
+                ms(durees[durees.len() / 2][k])
+            );
+        }
+        durees.sort_by_key(|d| d.iter().sum::<Duration>());
+        let total = |i: usize| ms(durees[i].iter().sum());
+        println!(
+            "total {:.2} ms au plus court, {:.2} médiane",
+            total(0),
+            total(durees.len() / 2)
+        );
+    }
     let octets = gpu.lire_image(&image).map_err(|e| e.to_string())?;
     let (facteur, mesure) = moteur.exposition(&gpu).map_err(|e| e.to_string())?;
     println!("exposition {facteur:.3e}, luminance de référence {mesure:.3e} cd/m²");

@@ -20,19 +20,26 @@ fn maille() -> f32 {
     return 2.0 * PI / f32(textureDimensions(relief).x);
 }
 
-// Hauteur [rayons] vue avec cette finesse [rad].
+fn hauteur_de_base(n: vec3f, largeur: f32) -> f32 {
+    return textureSampleLevel(relief, carte, place_equirect(n), max(log2(largeur / maille()), 0.0)).r * corps.a.x;
+}
+
+// Hauteur [rayons] vue avec cette finesse [rad]. La carte de base n'est lue que si une tuile ne la remplace pas toute.
 fn hauteur(n: vec3f, largeur: f32) -> f32 {
-    let base = textureSampleLevel(relief, carte, place_equirect(n), max(log2(largeur / maille()), 0.0)).r * corps.a.x;
     let part = corps.fines[1].z * (1.0 - smoothstep(0.6, 1.0, largeur / maille()));
     if part <= 0.0 {
-        return base;
+        return hauteur_de_base(n, largeur);
     }
     let p = placer(grille_relief, n, corps.fines[1]);
     if !p.presente {
-        return base;
+        return hauteur_de_base(n, largeur);
     }
     let m = 0.5 * PI / TUILE_GRANDE / p.echelle;
     let f = textureSampleLevel(pile_relief, carte, p.a, p.couche.x, max(log2(largeur / m.x), 0.0)).r * corps.a.x;
+    if part >= 1.0 && p.part >= 1.0 {
+        return f;
+    }
+    let base = hauteur_de_base(n, largeur);
     var avant = base;
     if p.part < 1.0 && p.couche.y >= 0 {
         avant = textureSampleLevel(pile_relief, carte, p.b, p.couche.y, max(log2(largeur / m.y), 0.0)).r * corps.a.x;
@@ -181,7 +188,7 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
     var total = vec3f(0.0);
     for (var j = 0; j < 2; j++) {
         let source = corps.lumieres[j];
-        if source.eclairement.w <= 0.0 {
+        if source.eclairement.w <= 0.0 || (j == 1 && total.g > 4.0 * source.eclairement.g) {
             continue;
         }
         let u = source.direction.xyz;
@@ -196,7 +203,8 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let part = clamp(1.0 + d * (-0.019 + d * (2.42e-4 - 1.46e-6 * d)), 0.0, 1.0);
         let loi = part * 2.0 * mu0 / (mu0 + mu) + (1.0 - part) * mu0;
         var lumiere = source.eclairement.rgb * (loi * table_phase(g) / PI);
-        if corps.b.x > 0.0 && dot(n, u) < 0.85 {
+        // Le clair de Terre est dix mille fois plus faible que le Soleil : ses ombres ne se voient que la nuit.
+        if corps.b.x > 0.0 && dot(n, u) < 0.85 && (j == 0 || dot(n, corps.lumieres[0].direction.xyz) < 0.0) {
             lumiere *= ombre(p + n * (largeur * 0.5), u, source.direction.w, largeur, fine);
         }
         if j == 0 {

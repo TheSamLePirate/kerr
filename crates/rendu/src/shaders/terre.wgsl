@@ -31,8 +31,8 @@ fn multiple(r: f32, mus: f32) -> vec3f {
     return textureSampleLevel(diffusion, lisse, (clamp(x, vec2f(0.0), vec2f(1.0)) * (t - 1.0) + 0.5) / t, 0.0).rgb;
 }
 fn eclairement_ciel(r: f32, mus: f32) -> vec3f {
-    let t = vec2f(64.0, 16.0);
-    let x = vec2f((mus + 0.2) / 1.2, (r - 1.0) / (0.2 * (air.bornes.x - 1.0)));
+    let t = vec2f(72.0, 16.0);
+    let x = vec2f((mus + 0.35) / 1.35, (r - 1.0) / (0.2 * (air.bornes.x - 1.0)));
     return textureSampleLevel(ciel, lisse, (clamp(x, vec2f(0.0), vec2f(1.0)) * (t - 1.0) + 0.5) / t, 0.0).rgb;
 }
 
@@ -45,12 +45,19 @@ fn eclipse(p: vec3f) -> f32 {
     return part_visible(corps.lumieres[0].direction.w, e.y, e.x);
 }
 
+// Sources qui comptent quand la première se tient entre les hauteurs (sinus) `bas` et `haut` : premier et dernier rang.
+// Soleil à 6° sous l'horizon, le crépuscule éclaire encore cent fois plus que la pleine Lune. À 20°, il n'éclaire plus.
+fn sources(bas: f32, haut: f32) -> vec2i {
+    return vec2i(select(0, 1, haut < -0.35), select(1, 0, bas > -0.1 || corps.lumieres[1].eclairement.w <= 0.0));
+}
+
 struct Trajet {
     lumiere: vec3f,
     passe: vec3f,
 };
 
 // Lumière diffusée par l'air entre les abscisses a et b, vue depuis a. `serre` : où regrouper les pas.
+// Contre 96, 48 et 192 pas, les nombres retenus (8, 3 et 20) s'écartent de deux niveaux sur 255 au plus : sol, limbe, soir.
 fn traverser(r: Rayon, a: f32, b: f32, pas: i32, serre: f32) -> Trajet {
     var t = Trajet(vec3f(0.0), vec3f(1.0));
     let g = air.aerosols.w;
@@ -59,6 +66,10 @@ fn traverser(r: Rayon, a: f32, b: f32, pas: i32, serre: f32) -> Trajet {
         let c = dot(r.d, normalize(corps.lumieres[j].direction.xyz));
         phases[j] = vec2f(phase_molecules(c), phase_aerosols(g, c));
     }
+    let soleil = corps.lumieres[0].direction.xyz;
+    let mu_a = dot(normalize(r.q + r.d * a), soleil);
+    let mu_b = dot(normalize(r.q + r.d * b), soleil);
+    let j_utiles = sources(min(mu_a, mu_b), max(mu_a, mu_b));
     let n = f32(pas);
     // Variation quadratique autour de `serre` : dense là où l'air l'est.
     let va = sqrt(max(serre - a, 0.0));
@@ -77,7 +88,7 @@ fn traverser(r: Rayon, a: f32, b: f32, pas: i32, serre: f32) -> Trajet {
         let m = milieu(air, h);
         let u = p / l;
         var source = vec3f(0.0);
-        for (var j = 0; j < 2; j++) {
+        for (var j = j_utiles.x; j <= j_utiles.y; j++) {
             let source_j = corps.lumieres[j];
             if source_j.eclairement.w <= 0.0 {
                 continue;
@@ -167,7 +178,9 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
     let bosse = mix(normale_relief(n, largeur), n, mer);
     let vue = -r.d;
     var total = vec3f(0.0);
-    for (var j = 0; j < 2; j++) {
+    let hauteur_soleil = dot(n, corps.lumieres[0].direction.xyz);
+    let j_utiles = sources(hauteur_soleil, hauteur_soleil);
+    for (var j = j_utiles.x; j <= j_utiles.y; j++) {
         let l = corps.lumieres[j];
         if l.eclairement.w <= 0.0 {
             continue;
@@ -210,7 +223,9 @@ fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32) -> vec3f {
 fn nuage(n: vec3f, r: Rayon, c: f32, v: Voile, q: Prises) -> vec3f {
     var total = vec3f(0.0);
     let haut = 1.0 + corps.a.y;
-    for (var j = 0; j < 2; j++) {
+    let hauteur_soleil = dot(n, corps.lumieres[0].direction.xyz);
+    let j_utiles = sources(hauteur_soleil, hauteur_soleil);
+    for (var j = j_utiles.x; j <= j_utiles.y; j++) {
         let l = corps.lumieres[j];
         if l.eclairement.w <= 0.0 {
             continue;
@@ -275,7 +290,7 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
 
     if c.sol < 1.0 {
         // Au-dessus du bord : l'air seul, d'un côté à l'autre.
-        lumiere += (1.0 - c.sol) * traverser(r, entree, sortie, 32, 0.0).lumiere;
+        lumiere += (1.0 - c.sol) * traverser(r, entree, sortie, 20, 0.0).lumiere;
     }
     if c.sol > 0.0 {
         let haut = 1.0 + corps.a.y;
@@ -285,10 +300,10 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let q = prises(n_nuage, empreinte(r, s_nuage, n_nuage));
         let brut = lire_cube(nuages, n_nuage, q).r;
         let v = voile(brut);
-        let dessus = traverser(r, entree, s_nuage, 14, s_nuage);
+        let dessus = traverser(r, entree, s_nuage, 8, s_nuage);
         var fond = vec3f(0.0);
         if v.opacite < 0.995 {
-            let dessous = traverser(r, s_nuage, c.fin, 6, c.fin);
+            let dessous = traverser(r, s_nuage, c.fin, 3, c.fin);
             let p = r.q + r.d * c.fin;
             fond = dessous.lumiere + dessous.passe * sol(p, normale(p), r, c.fin);
         }

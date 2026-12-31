@@ -87,7 +87,7 @@ fn calculer_diffusion(@builtin(global_invocation_id) id: vec3u) {
 fn calculer_ciel(@builtin(global_invocation_id) id: vec3u) {
     let t = vec2f(textureDimensions(sortie));
     let x = vec2f(id.xy) / (t - 1.0);
-    let mus = x.x * 1.2 - 0.2;
+    let mus = x.x * 1.35 - 0.35;
     let r = 1.0 + x.y * 0.2 * (air.bornes.x - 1.0);
     let soleil = vec3f(sqrt(max(1.0 - mus * mus, 0.0)), 0.0, mus);
     let o = vec3f(0.0, 0.0, r);

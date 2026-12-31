@@ -85,7 +85,7 @@ impl Tables {
                 })
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
-        let (transmission, diffusion, ciel) = (table(256, 64), table(32, 32), table(64, 16));
+        let (transmission, diffusion, ciel) = (table(256, 64), table(32, 32), table(72, 16));
         let mut e = p
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -141,7 +141,7 @@ impl Tables {
             "calculer_ciel",
             &ciel,
             &[(2, &transmission), (3, &diffusion)],
-            (64, 16),
+            (72, 16),
         );
         p.queue.submit([e.finish()]);
         Self {
