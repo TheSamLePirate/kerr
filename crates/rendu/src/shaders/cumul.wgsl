@@ -87,8 +87,13 @@ fn cumuler(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let moyenne = m1 / 9.0;
     let ecart = sqrt(max(m2 / 9.0 - moyenne * moyenne, vec4f(0.0)));
     // Immobile, toute l'histoire est bonne. En mouvement, ce qui sort du voisinage n'est plus vrai.
-    let marge = ecart * mix(6.0, 1.25, smoothstep(0.02, 0.6, bouge)) + 1e-4;
-    let vieux = clamp(lire_histoire(avant), moyenne - marge, moyenne + marge);
+    let vif = smoothstep(0.02, 0.6, bouge);
+    let marge = ecart * mix(6.0, 1.25, vif) + vec4f(moyenne.rgb, 1.0) * (1.0 - vif) + 1e-4;
+    // Lumière et transparence reviennent ensemble vers le voisinage. Bornées une à une, une trouée se refermerait sans
+    // recevoir de lumière : un point noir.
+    let passe = lire_histoire(avant) - moyenne;
+    let exces = abs(passe) / marge;
+    let vieux = moyenne + passe / max(max(max(exces.r, exces.g), max(exces.b, exces.a)), 1.0);
     // Seul un point calculé ici même corrige vraiment l'histoire. Un voisin ne ferait que l'adoucir.
     // Au premier tour, il la remplace.
     let tours = floor(reprise.o.w / (image.demi.z * image.demi.z));

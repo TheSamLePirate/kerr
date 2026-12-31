@@ -282,12 +282,13 @@ fn finir(f: vec4f, q: vec3f, large: f32, garde: f32) -> vec3f {
 // Chemin franchi d'un pas [km] à cette distance d'un bord, sans doute vide.
 // Au loin, on accepte de déborder un peu : la recherche par moitiés revient au bord. `large` : finesse de l'image [km].
 fn franchir(d: f32, taille: f32, large: f32) -> f32 {
-    if d < -1.0 {
-        // Vide sûr, calculé par `pres.wgsl`.
-        return -d - 1.0;
-    }
     let hardi = mix(0.45, 0.85, smoothstep(0.003, 0.014, large));
     return max(0.8 * (-d - 0.45 * taille), hardi * max(-d - 0.05, 0.0));
+}
+
+// La même chose dans un volume proche : une extinction négative y est un vide sûr [km], calculé par `pres.wgsl`.
+fn libre_pres(f: vec4f, large: f32) -> f32 {
+    return select(franchir(f.x, f.z, large), -f.y, f.y < 0.0);
 }
 
 // Vrai si cette forme, bourgeons compris, ne peut rien contenir ici.
@@ -302,7 +303,7 @@ fn goutte_lue(p: vec3f, lu: Lue, largeur: f32) -> Goutte {
     let f = lu.f;
     var g = Goutte(0.0, clamp(f.w, 0.0, 1.0), 0.0, PLAFOND, 0.0, 1.0, 0.0, f.y * f.z * 2080.0, 0.0);
     if vide_ici(f, lu.garde) {
-        g.libre = franchir(f.x, f.z, largeur * km) / km;
+        g.libre = libre_pres(f, largeur * km) / km;
         return g;
     }
     let v = finir(f, p * km, largeur * km, lu.garde);
@@ -616,7 +617,9 @@ fn marcher_pres(e: ptr<function, Marche>, r: Rayon, b: f32, graine: f32, serre: 
     }
     var saut = 0.0;
     var dedans = 0.0;
-    for (var i = 0; i < 400; i++) {
+    // Une image de contrôle ne se fie pas aux distances : elle avance à petits pas, même dans l'air clair.
+    let prudence = select(1.0e9, 30.0 * m, serre < 1.0);
+    for (var i = 0; i < i32(400.0 / serre); i++) {
         let p = r.q + r.d * (*e).s;
         // Un point s'élargit avec la distance : fin près de la caméra, il suit l'image au loin.
         let loin = (*e).s - r.camera;
@@ -627,18 +630,18 @@ fn marcher_pres(e: ptr<function, Marche>, r: Rayon, b: f32, graine: f32, serre: 
             return;
         }
         if vide_ici(lu.f, lu.garde) {
-            saut = max(franchir(lu.f.x, lu.f.z, largeur * 0.001 / m) * 1000.0 * m, fin);
-            if lu.f.y <= 0.0 {
+            saut = max(libre_pres(lu.f, largeur * 0.001 / m) * 1000.0 * m, fin);
+            if serre >= 1.0 && lu.f.y <= 0.0 {
                 saut = max(saut, sortie_pres(altitude(p), dot(r.d, normalize(p))) - loin);
             }
-            (*e).s += saut;
+            (*e).s += min(saut, prudence);
             dedans = 0.0;
             continue;
         }
         var k = goutte_lue(p, lu, largeur);
         if k.extinction <= 0.0 {
             // Le bord le plus proche est connu. Tirage au sort sur les petits pas seulement.
-            saut = max(k.libre, 1.2 * fin * (0.7 + 0.6 * graine));
+            saut = min(max(k.libre, 1.2 * fin * (0.7 + 0.6 * graine)), prudence);
             (*e).s += saut;
             dedans = 0.0;
             continue;
@@ -793,21 +796,28 @@ fn ombre_pres(p: vec3f, u: vec3f, mu: f32, largeur: f32) -> vec2f {
         return vec2f(1.0, 0.0);
     }
     let haut = (proches[2].haut.w - altitude(p)) * m / mu;
-    // Le Soleil a un disque : plus le nuage est haut, plus le bord de son ombre est doux.
-    let sol = min(largeur, 3.0e-5);
-    var s = bas;
-    var tau = 0.0;
-    for (var i = 0; i < 24 && s < haut && tau < 9.0; i++) {
-        let g = goutte_pres(p + u * s, max(sol, 0.0093 * s));
-        if g.extinction <= 0.0 {
-            s += max(g.libre, 60.0 * m);
-        } else {
-            let pas = 90.0 * m;
-            tau += g.extinction * pas;
-            s += pas;
-        }
+    let km = 0.001 / m;
+    // La profondeur du nuage est déjà rangée dans la lumière des volumes : ne reste à chercher que son bord.
+    let fond = lumiere_sous(tau_lueur(relire_pres(p + u * bas, u, clamp(log2(largeur / (62.0 * m)), 0.0, 3.0)).v.r));
+    if fond > 0.995 {
+        return vec2f(1.0, part);
     }
-    return vec2f(lumiere_sous(tau), part);
+    var s = bas;
+    var couvert = 0.0;
+    for (var i = 0; i < 32 && s < haut && couvert < 1.0; i++) {
+        let q = p + u * s;
+        let lu = lire_forme(q);
+        // Le Soleil a un disque : plus le nuage est haut, plus le bord de son ombre est doux. Et jamais plus net que l'image.
+        let bord = max(2.0 * largeur, 0.0093 * s) * km;
+        if vide_ici(lu.f, lu.garde) {
+            s += max(libre_pres(lu.f, bord) / km, 60.0 * m);
+            continue;
+        }
+        let d = finir(lu.f, q * km, bord, lu.garde).y;
+        couvert = max(couvert, smoothstep(-0.5 * bord, 0.5 * bord, d));
+        s += max(franchir(d, lu.f.z, bord) / km, 45.0 * m);
+    }
+    return vec2f(mix(1.0, fond, couvert), part);
 }
 
 // Part de la lumière qui atteint le sol à travers les nuages, vers la source u.

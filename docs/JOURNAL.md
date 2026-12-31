@@ -2,6 +2,27 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Ombres douces des nuages, et plus un point noir à l'horizon
+
+- **Ombres au sol.** Leur bord tout ou rien faisait un escalier, et leur profondeur, comptée par pas de 90 m, un moutonnement. La profondeur était déjà rangée dans le volume de lumière : elle s'y relit. Le trajet vers le Soleil ne cherche plus que le bord, avec la pénombre du disque solaire et jamais plus fin que l'image. Le cœur d'un nuage épais fait maintenant une ombre vraiment sombre. Même temps de calcul.
+- **Points noirs.** Une trouée d'un point ou deux entre deux nuages, vers l'horizon, devenait noire. L'accumulation ramenait l'image précédente vers ses voisins canal par canal : la transparence se refermait, sans rendre la lumière. Les quatre canaux reviennent maintenant ensemble. À l'arrêt, l'histoire garde aussi plus de liberté.
+- **Fausse piste.** Le budget de pas, quoique épuisé sur ces rayons, n'y était pour rien : doublé ou terminé en moyenne, l'écart à une référence fine reste le même. Rien n'a été ajouté.
+- **Preuve.** `aucune_trouee_ne_devient_noire` : 47 points noirs avec l'ancien code, 0 avec le nouveau. Contre une image de référence à 400 pas, vue d'avion : 0,82 % de points faux avant ce lot et le précédent, 0,21 % après.
+
+## 2026-12-31 · J03 · Fissures dans les nuages proches
+
+- **Défaut.** Des traits sombres et nets coupaient les bords des cumulus, vus du sol et d'avion. Les volumes proches rangeaient dans un même nombre la distance au bord et le vide sûr, avec un saut de valeur entre les deux. Le mélange entre cases voisines en faisait un bond de plusieurs centaines de mètres, par-dessus la lisière.
+- **Correction.** Le vide sûr prend la place de l'extinction, en négatif, là où elle ne sert à rien. Mélangé, il ne peut que raccourcir. Coût dans le bruit de la mesure.
+- **Pourquoi l'essai ne le voyait pas.** `les_sauts_ne_ratent_aucun_nuage` regardait depuis 370 km, et sa référence faisait les mêmes sauts dans les volumes proches. Il a maintenant une vue du sol et une d'avion, une référence qui ne fait jamais plus de 30 m d'un coup, et compte les points faux un par un : une fissure se perd dans la moyenne d'un carré.
+- **Preuve.** Points faux, avant et après : du sol 0,040 % puis 0,001, d'avion 0,066 puis 0,008. L'ancien code échoue au nouvel essai.
+
+## 2026-12-31 · J03 · Lune fine : couleur à 83 m, relief à 167 m
+
+- **Données.** Deux fois plus fines que les précédentes, tirées des sources à 100 m (LROC WAC) et 118 m (LOLA et Kaguya, 60 m aux pôles). Recette `contenu/fabrique/lune.py`, exécutée sur GitHub, publication `tuiles-lune`. Le catalogue `contenu/FINES.tsv` dit désormais dans quelle publication se trouve chaque archive.
+- **Regardé.** Cinq vues avant et après, de Copernic et de Tycho au limbe : remparts, terrasses et rayons plus nets, aucune couture. Coût égal sur M1 Max en 1 280 × 720 : 4,2 et 3,6 ms.
+- **Prix.** 2,9 Go sur le disque. La carte graphique n'en garde pas plus : le nombre de tuiles présentes ne change pas.
+- **Limites.** Par calcul, un point de couleur couvre un point d'écran vers 50 km de distance (720 lignes, champ de 60°) : plus près, le détail mesuré manque. La suite vient des images de NAC, à 2 m autour de Tycho.
+
 ## 2026-12-31 · J03 · Marche des nuages : du profil à la bonne structure
 
 - **Point de départ.** Au sol, 100 ns par rayon pour une trentaine de lectures : dix fois trop. Baisser les réglages un par un ne donnait presque rien.

@@ -28,8 +28,6 @@ fn sculpter_pres(@builtin(global_invocation_id) id0: vec3u) {
         return;
     }
     var f = sculpter(point_pres(id, t), ici.etat.y, ici.etat.y, COEUR);
-    // Au-delà d'un kilomètre, la place est prise par le vide sûr. `vider`.
-    f.x = max(f.x, -1.0);
     textureStore(forme_ecrite, id, f);
 }
 
@@ -67,8 +65,9 @@ fn vider(@builtin(global_invocation_id) id0: vec3u) {
     var f = textureLoad(brouillon, id, 0);
     if f.x < 0.0 {
         let vide = vide_pres(point_pres(id, t));
+        // À la place de l'extinction, qui ne sert à rien ici. Le mélange entre cases voisines ne peut que raccourcir le saut.
         if vide > 0.08 {
-            f.x = -1.0 - vide;
+            f.y = -vide;
         }
     }
     textureStore(forme_ecrite, id, f);

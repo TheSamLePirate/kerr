@@ -64,7 +64,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Partie sans fenêtre : date, vitesse, visée, sauvegarde, réouverture | Fait, le parcours demandé passe |
 | Rendu : Terre, air, nuages, Lune en relief, Soleil, étoiles, éclipses, exposition | Fait sans fenêtre, vérifié en lux et en cd/m² |
 | Nuages mesurés par satellite, en volume, lumière et ombres | Fait : sommet, base et épaisseur VIIRS, quatre familles de formes, de l'orbite au sol, au Soleil et sous la Lune. Reste : Mac mini à 30 images par seconde, vent |
-| Tuiles fines : Terre à 611 m, Lune à 333 m par point | Fait, 2 archives par astre, à télécharger par `contenu/telecharger.sh`. Sans elles, la scène garde ses cartes |
+| Tuiles fines : Terre à 611 m, Lune à 83 m en couleur et 167 m en relief | Fait, 2 archives par astre (3,1 Go), à télécharger par `contenu/telecharger.sh`. Sans elles, la scène garde ses cartes |
 | Mêmes images sur Metal et Direct3D 12 | Huit vues de référence, comparées par la CI |
 | Fenêtre, chargement en arrière-plan, reprise après perte du GPU | Fait sur Mac, ouvert sous Windows par la CI seulement |
 | Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
