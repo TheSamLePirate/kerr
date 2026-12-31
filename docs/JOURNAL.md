@@ -11,7 +11,15 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Trouvé et corrigé, KR-17.** Vers cinquante kilomètres, les volumes proches prenaient la place du calcul lointain d'un coup, et le ciel perdait bosses et ombres en approchant. Le calcul lointain est plus beau à 20, 28 et 40 km : il va maintenant jusqu'à dix kilomètres au-dessus des nuages, puis cède peu à peu. Jusqu'à 0,6 ms de plus sur M1 Max en 1 280 × 720 à cette hauteur. Mac mini non mesuré.
 - **Trouvé et corrigé, KR-18.** Après une coupe, l'exposition partait de celle de la vue d'avant : la même vue finissait à un niveau près.
 - **Trouvé, reste ouvert.** Mont-Blanc, vers 25 km : le passage d'un niveau de tuile au suivant traverse le massif comme une onde, KR-19, transmis à la session du sol. Battements de 3 à 10 % sur de petits carrés dans les nuages vus de l'orbite, et sur les ombres rasantes de la Lune. Petites reprises près du limbe et dans le ciel étoilé pendant les voyages.
-- **Le contrat du lot n'est donc pas tenu** : « ne rien signaler sur le trajet sain » demande de corriger d'abord ces défauts. `outils/preuves-suite.sh`, qui rejoue ces preuves sur le vrai moteur, est écrit et n'a pas encore tourné.
+- **Le contrat du lot n'est donc pas tenu** : « ne rien signaler sur le trajet sain » demande de corriger d'abord ces défauts. `outils/preuves-suite.sh`, qui rejoue ces preuves sur le vrai moteur, donne sur M1 Max : images identiques au bit près d'une prise à l'autre, partie intacte, film qui avance la partie vu, battement de 1 % vu à son image, tuiles surgies au Mont-Blanc vues à une image près. La sixième, « rien à dire du trajet sain », échoue : au-dessus de Tycho, à 880 km, une zone de sol bas éclairé change de 15 % en quelques images.
+## 2026-12-31 · J04 · Le sol inventé ne se répète plus
+
+- **Trouvé en regardant Toulon** : là où aucune photo fine n'existe, le sol vu de mille mètres montrait un damier. Le grain vient d'un bruit périodique en trois dimensions, et un sol plat en relisait toujours la même tranche, tous les 150 mètres.
+- **Corrigé** (`matiere_du_sol`, `sol.wgsl`) : la tranche glisse doucement d'une période à l'autre. Aucune lecture de plus.
+- **Preuve.** `le_grain_du_sol_ne_se_repete_pas` : sur un sol tout à fait plat, l'image ressemble à elle-même à 0,09, décalée d'une période ; à 0,99 si l'on remet le défaut.
+- **Une image de référence réécrite**, « sous les nuages », après l'avoir regardée : le ciel et les nuages n'y bougent pas, seul le dessin du grain change. Les onze autres sont restées.
+- **Mesures, Mac mini M1, 1 920 × 1 080 à 100 %, sans nuages, trois vues, médianes.** De 0,03 à 0,2 ms de plus. Un premier essai avec des sinus en coûtait le double.
+- **Limites.** Chaque taille de grain revient au même au bout de huit périodes : 1,2 km pour celle de 150 m. La carte en couleur, elle, a changé entre-temps. Direct3D 12 par la CI seulement.
 
 ## 2026-12-31 · J03 · Clôture
 

@@ -17,6 +17,8 @@ fn matiere_du_sol(l: Lieu, hauteur: f32, point: f32, mesure: f32) -> Matiere {
     // Une unité de lieu [m]. Un nombre entier de périodes par huit unités : le compte entier de la caméra peut sauter.
     let unite = 0.5 * PI * corps.rayons.x / LIEUX;
     let place = (vec2f(l.base & vec2i(7)) + l.reste);
+    // Le même compte, huit fois plus loin : de quoi changer lentement, et repasser juste là où le compte entier saute.
+    let loin = 0.125 * (vec2f(l.base & vec2i(63)) + l.reste);
     var tours = 0.125;
     for (var i = 0; i < 5; i++) {
         let periode = unite / tours;
@@ -26,7 +28,13 @@ fn matiere_du_sol(l: Lieu, hauteur: f32, point: f32, mesure: f32) -> Matiere {
         let niveau = log2(point / periode * 64.0) + 0.5;
         if neuf > 0.0 && niveau < 4.0 {
             let e = exp2(max(niveau, 0.0)) / 64.0;
-            let p = vec3f(place * tours, hauteur / periode) + f32(i) * vec3f(0.37, 0.61, 0.17);
+            // Sur un sol plat, la même tranche de bruit revenait à chaque période : un damier, de loin. Elle glisse d'une période à l'autre, et
+            // huit de suite sont différentes.
+            let a = loin * tours;
+            let onde = fract(vec2f(a.x + 2.0 * a.y, 2.0 * a.x - a.y + 0.3));
+            let bosse = onde * (1.0 - onde);
+            let tranche = 10.0 * dot(bosse, bosse);
+            let p = vec3f(place * tours, hauteur / periode + tranche) + f32(i) * vec3f(0.37, 0.61, 0.17);
             let n = max(niveau, 0.0);
             // Le bruit, et ce dont il change au point suivant dans chaque sens : quatre lectures en une.
             let lu = textureSampleLevel(bruit_du_sol, repete, p, n);

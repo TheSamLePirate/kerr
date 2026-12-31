@@ -24,7 +24,7 @@ trouve() {
   sed -n "s/^$2 : image \([0-9]*\).*/\1/p" "$t/$1/examen/constats.txt" | awk -v n="$3" '{ if ($1 >= n - 2 && $1 <= n + 12) vu = 1 } END { exit !vu }'
 }
 
-# Au ras de Tycho : un sol fin, des tuiles qui arrivent, un horizon.
+# Au-dessus de Tycho, le Soleil bas.
 filmer sain de=50 a=51.5
 filmer encore de=50 a=51.5
 "$examen" "$t/sain" "$t/encore" >"$t/aa.log" && grep -q "91 identiques au bit près" "$t/aa.log" && code=0 || code=1
@@ -46,7 +46,8 @@ trouve bat scintillement 40 || code=1
 dire $code "un scintillement de 1 % est vu, à son image"
 sed -n 's/^✗/   /p' "$t/bat.log"
 
-filmer saute defaut=saut:100 de=48 a=50.5
+# Au-dessus du Mont-Blanc, où chaque kilomètre de descente demande des tuiles.
+filmer saute defaut=saut:100 nuages=non de=23.5 a=25.5
 "$examen" "$t/saute" >"$t/saute.log" && code=1 || code=0
 trouve saute "saut de détail" 100 || code=1
 dire $code "des tuiles qui surgissent sont vues, à leur image"
