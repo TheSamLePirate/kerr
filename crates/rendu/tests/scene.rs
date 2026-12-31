@@ -1961,6 +1961,117 @@ fn les_ombres_s_ouvrent_sous_le_ciel_seulement() {
     }
 }
 
+/// La lumière du sol traverse un nuage épais en désordre : à quelques kilomètres au-dessus, on n'en lit plus le dessin. Le même lieu, sol clair
+/// puis sol noir : sous une couverture, la différence ne doit presque plus se voir. Les quais de Toulon se lisaient à travers une nappe.
+#[test]
+fn un_nuage_epais_cache_le_dessin_du_sol() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let lieu = (5.93, 43.11);
+    let (lon, lat) = (f64::to_radians(lieu.0), f64::to_radians(lieu.1));
+    let d = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+    let archives = Archives {
+        tables: [("fin/terre-jour.ktui".to_owned(), table_de_lieu(d, 7))].into(),
+        pile: 64,
+    };
+    let mut p = point("terre", "terre", lieu, 6.3932e6, 50.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 6, 21, 9, 0));
+    let mut voir = |gris: u8| {
+        let tuile = Image {
+            largeur: GRAND,
+            hauteur: GRAND,
+            canaux: Canaux::Rgba,
+            octets: [gris, gris, gris, 255].repeat(GRAND * GRAND),
+        };
+        let tuile = Tuile::Texture(comprimer_tuile(tuile, Codage::Srgb, NIVEAUX));
+        let ancienne = b.nuages_fins_et(&archives);
+        loop {
+            let demandes = b.gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                break;
+            }
+            for d in demandes {
+                b.gpu.poser(&b.p, d.carte, d.cle, Some(&tuile));
+            }
+        }
+        let deux = [false, true].map(|nuages| {
+            b.moteur.effets.nuages = nuages;
+            // Le temps que les tuiles paraissent.
+            for i in 0..3 {
+                let demande = Demande {
+                    cliche: &c,
+                    vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+                    taille: TAILLE,
+                    dt: Duration::from_secs(1),
+                    coupe: i == 0,
+                };
+                b.moteur.dessiner(&b.p, &mut b.gpu, &demande).unwrap();
+            }
+            b.rendre(&c).0
+        });
+        b.gpu = ancienne;
+        deux
+    };
+    let (blanc, noir) = (voir(200), voir(20));
+    let ecart = |k: usize, i: usize| f64::from(blanc[k][i][1] - noir[k][i][1]);
+    let mut parts: Vec<f64> = (0..blanc[0].len())
+        .map(|i| ecart(1, i) / ecart(0, i).max(1e-3))
+        .collect();
+    parts.sort_by(f64::total_cmp);
+    let q = |q: f64| parts[(q * (parts.len() - 1) as f64) as usize];
+    println!(
+        "part du dessin du sol qui se voit : {:.4} au quart, {:.4} à la moitié, {:.3} au plus",
+        q(0.25),
+        q(0.5),
+        q(1.0)
+    );
+    // Dans une trouée, le sol se voit.
+    assert!(q(0.5) < 0.02 && q(1.0) > 0.5, "{} {}", q(0.5), q(1.0));
+}
+
+/// Juste après une coupe, chaque point des nuages n'a que quelques tirages. Une trame de points s'y voyait pendant deux secondes.
+#[test]
+fn les_nuages_naissent_sans_trame() {
+    let mut b = banc();
+    let ancienne = b.nuages_fins();
+    let mut p = point("terre", "terre", (5.93, 43.11), 6.3859e6, 50.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 6, 21, 9, 0));
+    let neuve = b.rendre(&c).0;
+    let mut posee = Vec::new();
+    for _ in 0..if b.lent() { 120 } else { 600 } {
+        posee = b.suivre(&c, false).0;
+    }
+    b.gpu = ancienne;
+    let large = TAILLE.0 as usize;
+    // Ce qui change d'un point au suivant et n'est pas dans l'image posée.
+    let ecart: Vec<f64> = neuve
+        .iter()
+        .zip(&posee)
+        .map(|(a, b)| f64::from(a[1] - b[1]))
+        .collect();
+    let (mut trame, mut n) = (0.0, 0.0);
+    for y in 1..TAILLE.1 as usize - 1 {
+        for x in 1..large - 1 {
+            let moyenne: f64 = (0..9)
+                .map(|k| ecart[(y + k / 3 - 1) * large + x + k % 3 - 1])
+                .sum::<f64>()
+                / 9.0;
+            let d = ecart[y * large + x] - moyenne;
+            trame += d * d;
+            n += 1.0;
+        }
+    }
+    let clair = posee.iter().map(|x| f64::from(x[1])).sum::<f64>() / posee.len() as f64;
+    let trame = f64::sqrt(trame / n) / clair;
+    println!(
+        "trame après une coupe : {:.2} % de la clarté moyenne",
+        100.0 * trame
+    );
+    assert!(trame < 0.045, "{trame}");
+}
+
 /// De loin une nappe, de près un volume : au raccord, la même lumière. Le fondu cacherait sinon un changement d'éclat.
 #[test]
 fn nappe_et_volume_ont_le_meme_eclat() {

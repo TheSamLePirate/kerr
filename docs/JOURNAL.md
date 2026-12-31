@@ -2,10 +2,19 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Un nuage épais cache le sol, et naît sans trame
+
+- **KR-20, corrigé.** Le calcul lointain ajoutait la lumière qui remonte du sol à travers la nappe, nette ; le proche l'oubliait. Un voile où la ville se lisait devenait donc opaque en descendant. Cette lumière sort du nuage floue, sur une largeur égale à sa hauteur : un point d'image plus fin ne reçoit que la couleur moyenne du sol alentour, éclairé par ce que la même colonne laisse passer, et ses villes la nuit. Les deux calculs font maintenant la même chose (`traverser_nuages`).
+- **Preuve.** À 25 km au-dessus de Toulon, un sol clair et un sol noir se distinguaient encore à 63 % à travers les nuages, valeur médiane ; à 0,01 % maintenant. Dans les trouées, rien ne change. Vues comparées de 400 à 9 km, de jour et de nuit.
+- **KR-26, trouvé en regardant ces images, corrigé.** Autour de 18 km d'altitude, les volumes proches laissent la place au calcul lointain, et chaque point tire au sort celui qu'il montre. Après une coupe, une trame de points restait visible environ deux secondes. Dans ce passage seulement, un point dont l'histoire est courte prend la moyenne des neuf calculés autour de lui, puis il s'affine. À la première image, la trame baisse de 8,3 à 2,6 % de la clarté moyenne. En vol lent aussi, elle s'efface presque.
+- **Essayé et retiré.** Le même lissage partout : la trame partait, mais les nuages épars, qui n'en avaient pas, devenaient flous. Les images de référence l'ont montré.
+- **Non mesuré.** Le coût sur le GPU : le Mac était en surchauffe. Non mesuré sur kerr-mini.
+- **Limites.** La hauteur du nuage est comptée depuis la mer : au-dessus d'un plateau, le flou est un peu trop large. À 17,7 km, le grain des nuages change encore d'aspect par rapport à 25 km.
+
 ## 2026-12-31 · J04 · Crédits du Mont-Blanc, et une couleur gardée en réserve
 
 - **Un crédit manquait, ajouté.** L'archive de couleur publiée contient 0,27 % de points de swisstopo, au bord suisse du massif. Ni `FINES.tsv` ni la page de publication ne le disaient. Relevé de la session Terre : 256 points relus par tuile, avec les lectures de la recette. swisstopo permet de distribuer et de transformer ses géodonnées, [source obligatoire](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices). La fiche de licence propre à SWISSIMAGE n'a pas été lue. Les fichiers n'ont pas changé.
-- **Reste en ligne, à trancher par Sam.** La même archive a 0,15 % de points de la photo large de l'IGN. Les deux tiers sont sur le versant italien, val Veny et Courmayeur : des images dont ni le propriétaire ni la licence ne sont connus. Le reste, aux niveaux 7 à 9, couvre tout le rectangle.
+- **Reste en ligne jusqu'à son remplacement, choix de Sam (D-045).** La même archive a 0,15 % de points de la photo large de l'IGN. Les deux tiers sont sur le versant italien, val Veny et Courmayeur : des images dont ni le propriétaire ni la licence ne sont connus. Le reste, aux niveaux 7 à 9, couvre tout le rectangle.
 - **La nouvelle couleur, celle qui corrige KR-19, n'est pas publiée.** Elle va jusqu'à 100 km autour du massif : 6,1 % de swisstopo, 12 % de photo large de l'IGN. Hors de France, rien trouvé qui dise à qui sont ces images larges, ni sous quelle licence. L'accord D-040 ne couvre pas non plus cet élargissement. Retenu avec la session Terre : les composites Sentinel-2 de WorldCover hors du cœur, l'IGN fine en France seulement. Le [registre AWS](https://registry.opendata.aws/esa-worldcover-vito-composites/) les donne en CC BY 4.0 ; la page de l'ESA, en panne ce soir, reste à lire.
 
 ## 2026-12-31 · J04 · Rayons crépusculaires, brume, ombres ouvertes

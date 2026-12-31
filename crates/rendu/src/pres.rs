@@ -142,6 +142,8 @@ struct Etage {
 
 pub(crate) struct Pres {
     pub d_lire: wgpu::BindGroupLayout,
+    /// `partage`.
+    partage: f64,
     etages: [Etage; ETAGES],
     /// Boîtes des volumes lus par l'image.
     boites: wgpu::Buffer,
@@ -408,6 +410,7 @@ impl Pres {
                 .map(|plein| calcul_regle(p, &r, "reduire", &[Some(&d.reduire)], &[("PLEIN", plein)])),
             d_lire,
             version: 0,
+            partage: 0.0,
             etages,
             boites,
             g_lire,
@@ -434,6 +437,12 @@ impl Pres {
         &self.g_lire[choix]
     }
 
+    /// Combien l'image mêle ces volumes au calcul lointain, d'après l'altitude : zéro quand l'un des deux fait tout, un à parts égales.
+    /// Chaque point tire alors au sort celui qu'il montre.
+    pub fn partage(&self) -> f64 {
+        self.partage
+    }
+
     /// Où sont les nuages des volumes prêts, s'il y en a.
     pub fn etendue(&self) -> Option<Etendue> {
         let prets = || self.etages.iter().filter_map(|e| e.suivi.fait);
@@ -458,10 +467,13 @@ impl Pres {
         let travaux = prevoir(&mut suivis, voulus, coupe);
         let altitude = vue.map_or(0.0, |(v, rayon, _)| (v.o.norme() - 1.0) * rayon);
         let mut nombres = Vec::with_capacity(20 * ETAGES);
+        self.partage = 0.0;
         for (e, suivi) in self.etages.iter_mut().zip(suivis) {
             self.version += u32::from(e.suivi.fait != suivi.fait);
             e.suivi = suivi;
-            nombres.extend(suivi.fait.map_or([0.0; 20], |r| r.nombres(0, r.part(altitude))));
+            let part = suivi.fait.map_or(0.0, |r| r.part(altitude));
+            self.partage = self.partage.max(4.0 * part * (1.0 - part));
+            nombres.extend(suivi.fait.map_or([0.0; 20], |r| r.nombres(0, part)));
         }
         for t in &travaux {
             let premiere = if t.tout { 0 } else { passe_de(t.etape).1 };

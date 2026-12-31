@@ -1846,7 +1846,12 @@ impl Moteur {
             v(b, 0.0),
             v(c, 0.0),
             v(vue.map_or(Vec3::NUL, |n| n.0.o - avant.o), f64::from(faites)),
-            [avant.reference.0, avant.reference.1, plancher, 0.0],
+            [
+                avant.reference.0,
+                avant.reference.1,
+                plancher,
+                self.pres.partage(),
+            ],
         ];
         p.queue.write_buffer(&self.reprise, 0, &octets(l.as_flattened()));
         // En mouvement, l'histoire ancienne ne compte plus : l'arrêt repart d'un compte court.
