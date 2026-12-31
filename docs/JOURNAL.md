@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Où passe le temps des nuages, et le niveau de départ
+
+- **Mesuré, M1 Max, 1 920 × 1 080, passe des corps, au plus court.** Avion 17,9 ms : marche des rayons 12 à 13, réunion des images 0,6, ombres des nuages 1 à 3, sol et air le reste. Sans nuages : 4,4.
+- **Un point sur seize au lieu d'un sur neuf.** Avion 17,9 → 13,3 ms, sol 17,4 → 11,9, orbite 12,3 → 10,5. Écart à une image entière après 48 images de mouvement, en niveaux sur 255 : vol 2,01 → 2,06, tête qui tourne vite 1,58 → 1,82, sous les nuages 1,83 → 1,94. Côte à côte, je ne vois pas la différence.
+- **Changé.** Le jeu démarre au niveau « équilibré », qui faisait déjà cela (D-038). Un réglage enregistré reste le sien.
+- **Limites.** Mac mini pas encore mesuré à ce niveau. `kerr-capture` et les essais gardent « beau ».
+
 ## 2026-12-31 · J03 · Deux nappes de nuages l'une sur l'autre
 
 - **Avant.** Là où une nappe basse touche une nappe haute, la carte passe de l'une à l'autre en pente. Le moteur y tendait un rideau : arches, filets verticaux, plafonds affaissés. C'est aussi l'origine des filets du cirrus que je cherchais.

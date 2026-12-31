@@ -141,10 +141,22 @@ const LIGNES: [Ligne; 18] = [
 ];
 const NEUTRE: usize = LIGNES.len() - 1;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Niveau au premier lancement. D-038.
+const DEPART: usize = 1;
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Reglages {
     pub effets: Effets,
     pub choisie: usize,
+}
+
+impl Default for Reglages {
+    fn default() -> Self {
+        Self {
+            effets: niveau(DEPART),
+            choisie: 0,
+        }
+    }
 }
 
 impl Reglages {
@@ -201,7 +213,7 @@ impl Reglages {
         match LIGNES[self.choisie].genre {
             _ if self.choisie == NEUTRE => developper(e, !neutre(e)),
             Genre::Niveau => {
-                let n = self.niveau().map_or(2, |n| cran(n, NIVEAUX.len()));
+                let n = self.niveau().map_or(DEPART, |n| cran(n, NIVEAUX.len()));
                 self.prendre(n);
             }
             Genre::Oui(f) => *f(e) ^= true,
@@ -323,9 +335,14 @@ mod essais {
                 ..Reglages::default()
             };
             let avant = r.lignes()[i].1.clone();
+            // Une valeur déjà au plus bas part dans l'autre sens.
             r.changer(false);
+            let au_bout = r.lignes()[i].1 == avant;
+            if au_bout {
+                r.changer(true);
+            }
             assert_ne!(r.lignes()[i].1, avant, "{}", l.nom);
-            r.changer(true);
+            r.changer(!au_bout);
             assert_eq!(r.lignes()[i].1, avant, "{}", l.nom);
             // Au bout de sa course, une valeur reste dans ses bornes et se relit.
             for _ in 0..40 {
@@ -339,7 +356,7 @@ mod essais {
     #[test]
     fn niveaux_et_gouts() {
         let mut r = Reglages::default();
-        assert_eq!(r.lignes()[0].1, "beau");
+        assert_eq!(r.lignes()[0].1, "équilibré");
         assert!(r.poser("contraste", "1") && r.poser("etoiles", "non") && r.poser("niveau", "maximum"));
         assert!(r.effets.maille_nuages == 1 && !r.effets.etoiles && r.effets.contraste == 1.0);
         assert!(r.poser("nuages", "non"));
@@ -359,7 +376,7 @@ mod essais {
             Reglages::lire("nuages\nvolume abc\n\nair non\n").effets,
             Effets {
                 air: false,
-                ..Effets::default()
+                ..niveau(DEPART)
             }
         );
     }

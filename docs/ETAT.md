@@ -71,7 +71,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Commandes, textes, aide, saisie de date, clic sur un corps | Fait |
 | Mesure des images et du délai geste-image, parcours rejouables | Fait |
 | Autonomie : fichiers, requêtes, cent changements entre deux scènes, coupures, mémoire | Fait sur Mac par `outils/autonomie.sh`, aucune fuite détectée. Sous Windows par la CI, sur rendu logiciel |
-| Relevé de référence sur M1 Max | À refaire. Près de la Terre avec les nuages, 21 à 27 ms par image en 1 920 × 1 080 : le plancher de 30 images par seconde tient, la cible de 60 **non** |
+| Relevé de référence sur M1 Max | À refaire. Au niveau « beau », 13 à 20 ms par image près de la Terre en 1 920 × 1 080, 28 sous deux nappes serrées. Au niveau « équilibré », celui du départ, 4 à 5 ms de moins : la cible de 60 images par seconde devient possible, pas encore mesurée dans le jeu |
 | Revue indépendante | Faite, puis contre-revue : ne pas clore. Quatorze constats : sept corrigés ici, sept par la session Terre, à réunir. Une relecture suivra |
 
 ## Limites connues
