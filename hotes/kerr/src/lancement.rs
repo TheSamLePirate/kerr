@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use kerr_jeu::parcours::{self, Parcours};
 use kerr_rendu::cartes::Finesse;
-
-use crate::parcours::Parcours;
+use kerr_rendu::reglages::Reglages;
 
 pub struct Options {
     pub scene: String,
@@ -77,7 +77,7 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
             }
             "parcours" => {
                 let t = std::fs::read_to_string(Path::new(v)).map_err(|e| format!("{v} : {e}"))?;
-                o.parcours = crate::parcours::lire(&t)?;
+                o.parcours = parcours::lire(&t, &|cle, valeur| Reglages::default().poser(cle, valeur))?;
             }
             "devant" => o.devant = v == "oui",
             "avance" => {

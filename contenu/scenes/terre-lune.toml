@@ -24,9 +24,9 @@ nuages = "terre/nuages"
 eau = "terre/eau"
 relief = "terre/relief.elv"
 # La Terre entière à 305 m, puis des lieux au LiDAR.
-jour-fin = ["fin/terre-jour.ktui", "fin/mont-blanc-couleur.ktui"]
+jour-fin = ["fin/terre-jour.ktui", "fin/mont-blanc-couleur.ktui", "fin/toulon-couleur.ktui"]
 eau-fine = "fin/terre-eau.ktui"
-relief-fin = ["fin/terre-relief.ktui", "fin/mont-blanc-relief.ktui"]
+relief-fin = ["fin/terre-relief.ktui", "fin/mont-blanc-relief.ktui", "fin/toulon-relief.ktui"]
 luminance-nuit = 0.6
 altitude-nuages = 6000.0
 

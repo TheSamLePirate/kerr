@@ -2,7 +2,7 @@
 //!
 //! Ils n'appartiennent pas à la partie : la même sauvegarde s'ouvre sur une machine rapide ou lente.
 
-use kerr_rendu::moteur::Effets;
+use crate::moteur::Effets;
 
 pub const FICHIER: &str = "image.txt";
 

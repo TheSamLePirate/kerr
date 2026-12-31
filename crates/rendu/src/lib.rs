@@ -6,6 +6,7 @@
 pub mod aerien;
 mod bornes;
 mod bruit;
+pub mod canaux;
 pub mod cartes;
 mod cretes;
 pub mod epreuves;
@@ -21,6 +22,7 @@ pub mod photometrie;
 mod pres;
 pub mod programmes;
 mod regard;
+pub mod reglages;
 mod regolithe;
 mod tables;
 mod terrain;

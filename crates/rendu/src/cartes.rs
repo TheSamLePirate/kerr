@@ -397,7 +397,7 @@ fn demi(v: f32) -> u16 {
 }
 
 /// Valeur d'un demi-flottant. Les infinis et les non-nombres le restent.
-pub(crate) fn depuis_demi(h: u16) -> f32 {
+pub fn depuis_demi(h: u16) -> f32 {
     let signe = if h & 0x8000 == 0 { 1.0 } else { -1.0 };
     let (e, m) = (h >> 10 & 31, f32::from(h & 0x3ff));
     signe

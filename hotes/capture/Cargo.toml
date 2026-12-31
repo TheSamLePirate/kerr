@@ -12,9 +12,12 @@ workspace = true
 [dependencies]
 kerr-contenu.workspace = true
 kerr-hote.workspace = true
+kerr-jeu.workspace = true
 kerr-mesures.workspace = true
 kerr-monde.workspace = true
 kerr-rendu.workspace = true
+kerr-session.workspace = true
+kerr-suite.workspace = true
 kerr-vue.workspace = true
 png.workspace = true
 wgpu.workspace = true

@@ -2,6 +2,37 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Toulon et la Provence, de l'orbite aux rues
+
+- **Un second lieu fin**, de Toulon à Hyères : photos jusqu'à 30 cm, relief LiDAR à 1,2 m. Deux archives, 953 et 276 Mio, pas publiées : l'accord de Sam ne porte que sur le Mont-Blanc.
+- **Plus de bord droit.** Un mètre par point à côté de 305 se voyait de l'orbite. Les photos continuent maintenant autour du lieu, de moins en moins fines : 10 km, puis 25, 60 et 100 (`ANNEAU`, `fabrique/lieu.py`). Trois photos près, toutes étaient déjà dans la réserve du jeu web.
+- **Des couleurs qui se suivent.** L'IGN change de source au-dessous du niveau 13 : la large prend toute la teinte de la fine, sans quoi l'anneau faisait une mosaïque. Au large, à plus d'un kilomètre et demi des côtes, la carte du monde remplace vingt photos aux bleus différents.
+- **Pas de photo n'est pas du blanc.** Là où sa couverture s'arrête en mer, l'IGN complète en blanc : ce blanc s'efface, sans toucher à la neige ni aux bateaux.
+- **La fabrique s'arrête et reprend** par lots de 480 tuiles, avec `KERR_MINUTES`, pour partager une machine.
+- **Vérifié** : huit vues regardées, de 250 km à 150 m, avec et sans nuages. Relief LiDAR au niveau 16 : 60 images absentes, dont 58 en mer. Les deux autres, au port, redemandées une fois : vides à l'IGN. Le niveau 15 y suffit.
+- **Mesures, Mac mini M1, descente jouée dans l'application, 1 920 × 1 080 à 66 %.** Images par seconde : 59,5 en orbite, 51,8 dans les nuages, 59,8 à l'arrivée, 53,8 en tournant au sol, 58,8 à la remontée.
+- **Rejouée sur M1 Max**, 3 024 × 1 890 à 66 %, le 21 juin à 9 h UTC : 71,6 en orbite, 64,1 dans les nuages, 103,1 à l'arrivée, 60,4 en tournant au sol, 52,8 à la remontée. Près du port, la photo est en gros carrés, sans doute le masquage de la base navale par l'IGN, à confirmer.
+- **Limites.** Pas de bâtiments en volume : la ville est une photo posée sur le relief, plate au ras des rues. Le contour de la mer garde un point tous les 305 m. Le relief n'a pas d'anneau. Le Mont-Blanc garde son bord droit au nord, jusqu'à ce que sa couleur soit refaite de la même façon.
+
+## 2026-12-31 · J04 · Suites d'images et examen du mouvement, et ce qu'ils ont trouvé
+
+- **Contribution.** Premier lot de C06, écrit. `kerr-capture <scène> <dossier> parcours=<fichier>` joue un trajet écrit avec la vraie partie, à pas exact (60 ou 24000/1001), et garde pour chaque image la lumière linéaire, la distance en mètres, le corps, la part des nuages, la finesse montrée et possible. `kerr-examen <suite>` cherche seul scintillements, sauts, images perdues ou répétées ; `kerr-examen <a> <b>` compare deux suites. `outils/suite.sh` écrit le trajet de J03.
+- **Choix.** OpenEXR sans perte (paquet `exr`, Rust sans code non sûr, BSD), lié aux outils seulement. Chaque point du monde est retrouvé d'une image à l'autre par sa distance exacte, donc sans deviner son mouvement. Les mesures de vidéo récentes comparent à une référence (ColorVideoVDP, CGVQM) ou estiment le mouvement d'après les couleurs : ici le moteur le connaît.
+- **Preuve.** `crates/suite/tests/suite.rs`, sur un monde calculé sans carte graphique : 1 % de battement est trouvé, à son image et à sa place ; un niveau de tuile, une marche de lumière, une image perdue, doublée, échangée ou répétée aussi ; une suite saine ne dit rien, une date choisie non plus. `les_canaux_disent_vrai_et_ne_coutent_rien_fermes` : 117 000 distances relues à huit millionièmes de la distance calculée au processeur, un décalage d'un demi-point se verrait 3 500 fois plus ; canaux fermés, ni mémoire ni image changée.
+- **Trouvé et corrigé, KR-16.** De plus de 12 000 km, le voile d'air changeait de moitié toutes les seize images. L'air du sol prenait la distance du milieu d'un point pour un rayon qui passe à côté : un tiers de point sur une planète vue en biais fait plusieurs kilomètres.
+- **Trouvé et corrigé, KR-17.** Vers cinquante kilomètres, les volumes proches prenaient la place du calcul lointain d'un coup, et le ciel perdait bosses et ombres en approchant. Le calcul lointain est plus beau à 20, 28 et 40 km : il va maintenant jusqu'à dix kilomètres au-dessus des nuages, puis cède peu à peu. Jusqu'à 0,6 ms de plus sur M1 Max en 1 280 × 720 à cette hauteur. Mac mini non mesuré.
+- **Trouvé et corrigé, KR-18.** Après une coupe, l'exposition partait de celle de la vue d'avant : la même vue finissait à un niveau près.
+- **Trouvé, reste ouvert.** Mont-Blanc, vers 25 km : le passage d'un niveau de tuile au suivant traverse le massif comme une onde, KR-19, transmis à la session du sol. Battements de 3 à 10 % sur de petits carrés dans les nuages vus de l'orbite, et sur les ombres rasantes de la Lune. Petites reprises près du limbe et dans le ciel étoilé pendant les voyages.
+- **Le contrat du lot n'est donc pas tenu** : « ne rien signaler sur le trajet sain » demande de corriger d'abord ces défauts. `outils/preuves-suite.sh`, qui rejoue ces preuves sur le vrai moteur, donne sur M1 Max : images identiques au bit près d'une prise à l'autre, partie intacte, film qui avance la partie vu, battement de 1 % vu à son image, tuiles surgies au Mont-Blanc vues à une image près. La sixième, « rien à dire du trajet sain », échoue : au-dessus de Tycho, à 880 km, une zone de sol bas éclairé change de 15 % en quelques images.
+## 2026-12-31 · J04 · Le sol inventé ne se répète plus
+
+- **Trouvé en regardant Toulon** : là où aucune photo fine n'existe, le sol vu de mille mètres montrait un damier. Le grain vient d'un bruit périodique en trois dimensions, et un sol plat en relisait toujours la même tranche, tous les 150 mètres.
+- **Corrigé** (`matiere_du_sol`, `sol.wgsl`) : la tranche glisse doucement d'une période à l'autre. Aucune lecture de plus.
+- **Preuve.** `le_grain_du_sol_ne_se_repete_pas` : sur un sol tout à fait plat, l'image ressemble à elle-même à 0,09, décalée d'une période ; à 0,99 si l'on remet le défaut.
+- **Une image de référence réécrite**, « sous les nuages », après l'avoir regardée : le ciel et les nuages n'y bougent pas, seul le dessin du grain change. Les onze autres sont restées.
+- **Mesures, Mac mini M1, 1 920 × 1 080 à 100 %, sans nuages, trois vues, médianes.** De 0,03 à 0,2 ms de plus. Un premier essai avec des sinus en coûtait le double.
+- **Limites.** Chaque taille de grain revient au même au bout de huit périodes : 1,2 km pour celle de 150 m. La carte en couleur, elle, a changé entre-temps. Direct3D 12 par la CI seulement.
+
 ## 2026-12-31 · J03 · Clôture
 
 - **Validé par Sam**, avec trois choix : 66 % de définition au premier lancement (D-039), publication du Mont-Blanc (D-040), clôture de J03 avant J01 et J02 (D-041). Le niveau « équilibré » est confirmé (D-038).

@@ -749,7 +749,13 @@ fn rendu_reproductible() {
         date(2026, 6, 21, 12, 0),
     );
     let a = b.rendre(&c).1;
-    assert_eq!(a, b.rendre(&c).1);
+    // Une autre vue entre les deux : rien d'elle ne reste.
+    let nuit = b.cliche(
+        &point("terre", "terre", (120.0, 10.0), 1.0e7, 60.0),
+        date(2026, 6, 21, 12, 0),
+    );
+    b.rendre(&nuit);
+    assert!(a == b.rendre(&c).1, "la vue d'avant se voit encore");
 }
 
 /// Écart entre deux images : moyenne des écarts, et part des points qui diffèrent de plus de huit niveaux.
@@ -2472,6 +2478,79 @@ fn un_fondu_part_de_la_tuile_d_avant() {
     b.moteur.effets = effets_de_mesure();
 }
 
+/// Le grain inventé vient d'un bruit périodique. Sur un sol tout à fait plat et d'une seule couleur, vu de haut, il ne se répète pas pour
+/// autant d'une période à l'autre : un damier se voyait jusqu'à deux kilomètres.
+#[test]
+fn le_grain_du_sol_ne_se_repete_pas() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    b.moteur.effets = Effets {
+        nuages: false,
+        air: false,
+        reflets: false,
+        villes: false,
+        halo: false,
+        ..effets_de_mesure()
+    };
+    let lon = f64::to_radians(20.0);
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 9);
+    let archives = Archives {
+        tables: ["jour", "relief"]
+            .map(|n| (format!("fin/terre-{n}.ktui"), lieu()))
+            .into(),
+        pile: 128,
+    };
+    let neuve = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let vraie = std::mem::replace(&mut b.gpu, neuve);
+    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + 800.0, 60.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 3, 21, 8, 0));
+    loop {
+        let demandes = b.gpu.demander(&c, TAILLE);
+        if demandes.is_empty() {
+            break;
+        }
+        for d in demandes {
+            let tuile = if d.nature == Nature::Hauteurs {
+                Tuile::Hauteurs(Hauteurs::new(vec![0; GRAND * GRAND], 0.0, 1.0))
+            } else {
+                tuile_de_motif(d.cle, None)
+            };
+            b.gpu.poser(&b.p, d.carte, d.cle, Some(&tuile));
+        }
+    }
+    let l: Vec<f64> = b.rendre(&c).0.iter().map(|p| f64::from(p[1])).collect();
+    b.gpu = vraie;
+    b.moteur.effets = effets_de_mesure();
+    let (large, haut) = (TAILLE.0 as usize, TAILLE.1 as usize);
+    let moyenne = l.iter().sum::<f64>() / l.len() as f64;
+    let e: Vec<f64> = l.iter().map(|v| v / moyenne - 1.0).collect();
+    let force = (e.iter().map(|v| v * v).sum::<f64>() / e.len() as f64).sqrt();
+    // Une période de 150 m environ tient sur quarante à soixante points. La ressemblance de l'image avec elle-même, décalée d'autant.
+    let ressemblance = |d: usize| {
+        let (mut croise, mut a2, mut b2) = (0.0, 0.0, 0.0);
+        for y in 0..haut {
+            for x in 0..large - d {
+                let (a, b) = (e[y * large + x], e[y * large + x + d]);
+                croise += a * b;
+                a2 += a * a;
+                b2 += b * b;
+            }
+        }
+        croise / (a2 * b2).sqrt()
+    };
+    let (pire, ou) = (30..80)
+        .map(|d| (ressemblance(d), d))
+        .fold((0.0, 0), |m, v| if v.0 > m.0 { v } else { m });
+    println!("grain de {force:.3}, ressemblance {pire:.3} à {ou} points");
+    assert!(force > 0.01, "aucun grain : {force}");
+    assert!(pire < 0.35, "le grain se répète : {pire} à {ou} points");
+}
+
 /// Un programme plus court dessine le sol quand toutes ses tuiles sont là : il ne sait plus lire la carte de base. Au milieu d'un lieu, puis
 /// à cheval sur son bord, l'image reste celle du programme entier.
 #[test]
@@ -2808,6 +2887,25 @@ fn on_se_pose_sur_la_lune() {
         p.distance.0 -= hauteur - 1.7;
     }
     assert!((hauteur - 1.7).abs() < 0.01, "{hauteur} m");
+    // Sur le relief aussi, la distance relue est la hauteur que le processeur connaît.
+    b.moteur.ouvrir_canaux(&b.p, &a_la_suite).unwrap();
+    for monte in [0.0, 30.0, 3_000.0] {
+        let mut p = p.clone();
+        p.distance.0 += monte;
+        p.ecart.1 = Radians(0.0);
+        let c = b.cliche(&p, t);
+        b.rendre(&c);
+        let r = b.moteur.relever(&b.p).unwrap().unwrap();
+        let (sue, lue) = (
+            b.gpu.survol(&c, lune).unwrap(),
+            r.place[(TAILLE.1 / 2 * TAILLE.0 + TAILLE.0 / 2) as usize][0],
+        );
+        println!("hauteur {sue:.3} m, distance relue {lue:.3} m");
+        // Le processeur donne le plus haut sol à un demi-mètre à la ronde, l'image celui du milieu.
+        let ecart = f64::from(lue) - sue;
+        assert!((-0.02..0.15 + 0.002 * sue).contains(&ecart), "{sue} {lue}");
+    }
+    b.moteur.fermer_canaux();
     let mut vide = |baisse: f64| {
         let mut p = p.clone();
         p.distance.0 -= baisse;
@@ -2844,6 +2942,127 @@ fn on_se_pose_sur_la_lune() {
         lissee.0 < 0.85 * seule.0 && (lissee.1 / seule.1 - 1.0).abs() < 0.01,
         "{seule:?} {lissee:?}"
     );
+}
+
+/// De très loin, chaque point fait son trajet dans l'air, un sur seize par image. L'air du sol gardait la distance du milieu d'un point pour
+/// un rayon qui passe à côté : toutes les seize images, la mer changeait de moitié.
+#[test]
+fn l_air_vu_de_loin_ne_bat_pas() {
+    let mut b = banc();
+    b.moteur.effets.nuages = false;
+    b.moteur.effets.maille_nuages = 4;
+    let p = point("terre", "terre", (85.0, 5.0), 2.3e7, 35.0);
+    let c = b.cliche(&p, date(2026, 10, 2, 8, 30));
+    // En plus petit, la planète n'a pas ses triangles, et le défaut ne se voit pas.
+    let grande = b.p.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: 2 * TAILLE.0,
+            height: 2 * TAILLE.1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    // Un point sur deux de chaque côté : l'image des autres essais.
+    let mut prendre = |coupe| {
+        let l = b.dessiner(&c, coupe, &grande).0;
+        let large = TAILLE.0 as usize;
+        carres(
+            &(0..large * TAILLE.1 as usize)
+                .map(|i| l[i / large * 4 * large + i % large * 2])
+                .collect::<Vec<_>>(),
+        )
+    };
+    let mut avant = prendre(true);
+    let mut pire = 0.0f64;
+    // Le tour de trame change à la treizième, puis toutes les seize.
+    for _ in 0..30 {
+        let ici = prendre(false);
+        for (a, i) in avant.iter().zip(&ici).filter(|(a, _)| **a > 100.0) {
+            pire = pire.max((i / a - 1.0).abs());
+        }
+        avant = ici;
+    }
+    println!(
+        "changement d'une image à la suivante, pire carré : {:.2} %",
+        100.0 * pire
+    );
+    assert!(pire < 0.03, "{pire}");
+}
+
+/// La distance que relit l'analyse est celle qu'on calcule sans carte graphique, au bon point. Fermés, les canaux ne pèsent rien et ne
+/// changent rien à l'image.
+#[test]
+fn les_canaux_disent_vrai_et_ne_coutent_rien_fermes() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    // Une ellipse lisse : la seule surface qui se calcule exactement.
+    b.moteur.effets.relief = false;
+    let mut p = point("terre", "terre", (20.0, 35.0), 7_400_000.0, 45.0);
+    p.ecart.1 = Radians::depuis_degres(38.0);
+    let c = b.cliche(&p, date(2026, 6, 20, 11, 0));
+    let nue = b.rendre(&c).1;
+    let avant = b.moteur.octets();
+    assert!(b.moteur.relever(&b.p).unwrap().is_none());
+    b.moteur.ouvrir_canaux(&b.p, &a_la_suite).unwrap();
+    assert!(b.rendre(&c).1 == nue, "la mesure change l'image");
+    let r = b.moteur.relever(&b.p).unwrap().unwrap();
+    assert!(b.moteur.octets() > avant && r.taille == TAILLE);
+    b.moteur.fermer_canaux();
+    assert!(b.rendre(&c).1 == nue);
+    assert_eq!(b.moteur.octets(), avant, "mémoire gardée après l'analyse");
+
+    let terre = b.systeme.rang(&Nom::new("kerr:terre").unwrap()).unwrap();
+    let vu = &c.corps[terre];
+    let focale = f64::from(TAILLE.1) * 0.5 / tan(c.champ * 0.5);
+    let unite = |v: Vec3| Vec3::new(v.x / vu.rayons.0, v.y / vu.rayons.0, v.z / vu.rayons.1);
+    let o = unite(vu.axes.appliquer(-vu.vers));
+    let vraie = |x: f64, y: f64| {
+        let d = Vec3::new(
+            (x - f64::from(TAILLE.0) * 0.5) / focale,
+            (f64::from(TAILLE.1) * 0.5 - y) / focale,
+            -1.0,
+        );
+        let d = c.axes.transposee().appliquer(d).unitaire().unwrap();
+        let u = unite(vu.axes.appliquer(d));
+        let (k, m) = (u.scalaire(u), o.scalaire(u));
+        let r = m * m - k * (o.scalaire(o) - 1.0);
+        (r > 0.0).then(|| (-m - r.sqrt()) / k)
+    };
+    let (mut points, mut pire, mut decale) = (0, 0.0f64, 0.0f64);
+    for (i, v) in r.place.iter().enumerate() {
+        let (x, y) = (
+            (i % TAILLE.0 as usize) as f64 + 0.5,
+            (i / TAILLE.0 as usize) as f64 + 0.5,
+        );
+        let juste = vraie(x, y);
+        if v[1] == 0.0 {
+            // Un ciel n'a pas de distance. Au bord, un point à demi couvert peut aller d'un côté ou de l'autre.
+            assert!(v[0] == 0.0 && (juste.is_none() || vraie(x, y - 1.5).is_none()));
+        } else if let (true, Some(t)) = (v[2] >= 1.0, juste) {
+            assert_eq!(v[1] as usize, terre + 1);
+            points += 1;
+            pire = pire.max((f64::from(v[0]) / t - 1.0).abs());
+            if let Some(t) = vraie(x, y + 0.5) {
+                decale = decale.max((f64::from(v[0]) / t - 1.0).abs());
+            }
+        }
+    }
+    println!("{points} points, pire écart {pire:.1e}, à un demi-point près {decale:.1e}");
+    assert!(points > 40_000 && pire < 1e-5 && decale > 100.0 * pire);
+    // La lumière est celle des essais, à l'exposition près.
+    let l = b.moteur.luminances(&b.p).unwrap();
+    let relue = r.lumiere.as_chunks::<8>().0[l.len() / 2 + 200];
+    let vert = f64::from(kerr_rendu::cartes::depuis_demi(u16::from_le_bytes([
+        relue[2], relue[3],
+    ])));
+    assert!((vert / f64::from(r.exposition) / f64::from(l[l.len() / 2 + 200][1]) - 1.0).abs() < 1e-3);
 }
 
 /// Une tuile au mètre tombe à sa place, la caméra à mille mètres du sol. Le lieu passe par le maillage, la distance, puis la

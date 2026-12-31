@@ -6,7 +6,7 @@ struct Proche {
     haut: vec4f,
     // Direction de l'astre qui l'éclaire. w : première tranche à calculer.
     source: vec4f,
-    // x : 1 si le volume est prêt. y : côté d'une case de forme [km].
+    // x : sa part dans l'image, zéro s'il n'est pas prêt. y : côté d'une case de forme [km].
     etat: vec4f,
 };
 @group(3) @binding(8) var forme_0: texture_3d<f32>;
@@ -49,7 +49,8 @@ struct Lue {
     // Côté des cases lues [km]. Zéro : hors des volumes.
     garde: f32,
 };
-// Au bord d'un volume, chaque rayon passe au suivant à une distance tirée au sort : le raccord se fond.
+// Au bord d'un volume, chaque rayon passe au suivant à une distance tirée au sort : le raccord se fond. De même en altitude, avec le
+// calcul lointain.
 var<private> TIRAGE: f32 = 0.0;
 fn lire_forme(p: vec3f) -> Lue {
     if !PROCHES {
@@ -57,7 +58,7 @@ fn lire_forme(p: vec3f) -> Lue {
     }
     for (var i = 0; i < 3; i++) {
         let v = place_pres(proches[i], p);
-        if v.w <= select(TIRAGE, 0.0, i == 2) {
+        if v.w <= TIRAGE {
             continue;
         }
         let garde = proches[i].etat.y;

@@ -2,4 +2,5 @@
 //! mêmes commandes, et reçoivent les mêmes refus.
 
 pub mod commande;
+pub mod parcours;
 pub mod partie;
