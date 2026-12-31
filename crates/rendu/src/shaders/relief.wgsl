@@ -1,7 +1,19 @@
 // Relief d'un astre : carte de base, tuiles fines par-dessus, pentes et ombres portées. Commun à la Lune et à la Terre.
 
-// Les tuiles rangent des mètres entiers dans des nombres de −1 à 1.
-const METRES = 32767.0;
+// Plus haut horizon gardé dans une tuile [rad], le pied d’une falaise sous un Soleil d’été. Sa racine y est rangée : moins de deux
+// dixièmes de degré près de l’horizon, sous le rayon du Soleil.
+const HORIZON_MAX = 1.5;
+
+fn direction_de_face(face: u32, s: f32, t: f32) -> vec3f {
+    switch face {
+        case 0u: { return normalize(vec3f(1.0, -t, -s)); }
+        case 1u: { return normalize(vec3f(-1.0, -t, s)); }
+        case 2u: { return normalize(vec3f(s, 1.0, t)); }
+        case 3u: { return normalize(vec3f(s, -1.0, -t)); }
+        case 4u: { return normalize(vec3f(s, -t, 1.0)); }
+        default: { return normalize(vec3f(-s, -t, -1.0)); }
+    }
+}
 
 fn maille() -> f32 {
     return 2.0 * PI / f32(textureDimensions(relief).x);
@@ -11,27 +23,36 @@ fn hauteur_de_base(n: vec3f, largeur: f32) -> f32 {
     return textureSampleLevel(relief, carte, place_equirect(n), max(log2(largeur / maille()), 0.0)).r * corps.a.x;
 }
 
+// Une couche de tuile, en rayons.
+fn hauteur_de_tuile(uv: vec2f, couche: i32, echelle: f32, largeur: f32) -> f32 {
+    let maille = 0.5 * PI / TUILE_GRANDE / echelle;
+    let k = index_tuiles[2].couches[couche];
+    let v = textureSampleLevel(pile_relief, carte, uv, couche, max(log2(largeur / maille), 0.0)).r;
+    return (k.y + k.z * v) * corps.a.x;
+}
 // Hauteur [rayons] vue avec cette finesse [rad]. La carte de base n'est lue que si une tuile ne la remplace pas toute.
-fn hauteur(n: vec3f, largeur: f32) -> f32 {
+fn hauteur_au(l: Lieu, n: vec3f, largeur: f32) -> f32 {
     let part = corps.fines[2].z * (1.0 - smoothstep(0.6, 1.0, largeur / maille()));
     if part <= 0.0 {
         return hauteur_de_base(n, largeur);
     }
-    let p = placer(grille_relief, n, corps.fines[2]);
+    let p = placer(2u, l, n, largeur, corps.fines[2]);
     if !p.presente {
         return hauteur_de_base(n, largeur);
     }
-    let m = 0.5 * PI / TUILE_GRANDE / p.echelle;
-    let f = textureSampleLevel(pile_relief, carte, p.a, p.couche.x, max(log2(largeur / m.x), 0.0)).r * (METRES * corps.a.x);
+    let f = hauteur_de_tuile(p.a, p.couche.x, p.echelle.x, largeur);
     if part >= 1.0 && p.part >= 1.0 {
         return f;
     }
     let base = hauteur_de_base(n, largeur);
     var avant = base;
     if p.part < 1.0 && p.couche.y >= 0 {
-        avant = textureSampleLevel(pile_relief, carte, p.b, p.couche.y, max(log2(largeur / m.y), 0.0)).r * (METRES * corps.a.x);
+        avant = hauteur_de_tuile(p.b, p.couche.y, p.echelle.y, largeur);
     }
     return mix(base, mix(avant, f, p.part), part);
+}
+fn hauteur(n: vec3f, largeur: f32) -> f32 {
+    return hauteur_au(lieu_de(n), n, largeur);
 }
 
 // Plus petit écart qui ait un sens entre deux hauteurs, à cet endroit.
@@ -39,7 +60,7 @@ fn maille_ici(n: vec3f, largeur: f32) -> f32 {
     if corps.fines[2].z <= 0.0 || largeur >= maille() {
         return maille();
     }
-    let p = placer(grille_relief, n, corps.fines[2]);
+    let p = placer(2u, lieu_de(n), n, largeur, corps.fines[2]);
     if !p.presente {
         return maille();
     }
@@ -51,6 +72,13 @@ fn maille_ici(n: vec3f, largeur: f32) -> f32 {
 fn pente_mesuree(n: vec3f, b: Base, pas: f32) -> vec2f {
     let x = hauteur(normalize(n + b.est * pas), pas) - hauteur(normalize(n - b.est * pas), pas);
     let y = hauteur(normalize(n + b.nord * pas), pas) - hauteur(normalize(n - b.nord * pas), pas);
+    return vec2f(x, y) / (2.0 * pas);
+}
+
+// La même sur la carte de base seule : à sa finesse ou plus large, aucune tuile n'y ajoute rien.
+fn pente_de_base(n: vec3f, b: Base, pas: f32) -> vec2f {
+    let x = hauteur_de_base(normalize(n + b.est * pas), pas) - hauteur_de_base(normalize(n - b.est * pas), pas);
+    let y = hauteur_de_base(normalize(n + b.nord * pas), pas) - hauteur_de_base(normalize(n - b.nord * pas), pas);
     return vec2f(x, y) / (2.0 * pas);
 }
 

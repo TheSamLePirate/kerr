@@ -30,6 +30,12 @@ struct Corps {
     b: vec4f,
     // Réglages de lecture des archives de tuiles, voir `tuiles.wgsl` : couleur, eau, relief.
     fines: array<vec4f, 3>,
+    // Lieu sous la caméra sur chaque face : compte de tuiles du niveau 16, puis reste. w négatif : face trop loin.
+    lieux: array<vec4f, 6>,
+    // Verticale sous la caméra. w : passage des mètres à cette direction.
+    sous_camera: vec4f,
+    // Écrasement de la verticale, sa variation avec la hauteur, inverse du diamètre [1/m].
+    aplati: vec4f,
 };
 
 @group(1) @binding(0) var<uniform> corps: Corps;
@@ -85,6 +91,14 @@ fn empreinte(r: Rayon, s: f32, n: vec3f) -> Empreinte {
 // Normale géodésique dans les axes du corps, pour un point de l'espace unité.
 fn normale(p: vec3f) -> vec3f {
     return normalize(p / corps.rayons.xyz);
+}
+
+// La même pour un point au-dessus de l'ellipsoïde : sa verticale ne passe pas par le même lieu qu'au niveau de la mer.
+fn normale_haute(p: vec3f) -> vec3f {
+    let n = normale(p);
+    let w = length(n * corps.rayons.xyz);
+    let h = (length(p) - 1.0) * corps.rayons.x;
+    return normalize(p * corps.rayons.xyz / (corps.rayons.xyz * corps.rayons.xyz + h * w));
 }
 
 // Part visible d'une étoile de rayon apparent rs derrière un disque de rayon ra, centres séparés de s [rad].

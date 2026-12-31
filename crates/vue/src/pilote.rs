@@ -20,6 +20,8 @@ const PASSAGE_PAR_E: f64 = 0.12;
 const PASSAGE_MAX: f64 = 4.0;
 /// Hauteur gardée au-dessus d'un corps traversé par le trajet, en rayons.
 const GARDE: f64 = 0.05;
+/// Hauteur gardée au-dessus du sol [m] : celle d'un regard debout.
+const DEBOUT: f64 = 1.7;
 
 /// Geste continu du joueur, dans l'unité de l'image : 1 vaut la hauteur de la fenêtre.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -56,6 +58,8 @@ pub struct Pilote {
     montre: Point,
     passage: Option<Passage>,
     pose: Option<Pose>,
+    /// Distance du centre au sol sous la caméra [m], une fois ce sol connu.
+    sol: Option<f64>,
 }
 
 impl Pilote {
@@ -67,7 +71,31 @@ impl Pilote {
             destination: point,
             passage: None,
             pose: None,
+            sol: None,
         }
+    }
+
+    /// Reprend une vue enregistrée, au-dessus du sol qu'elle survolait. Sans lui, une caméra posée au sol remonterait au plancher
+    /// de la scène : le relief n'est pas encore chargé. Un sol à plus d'un centième du rayon n'est pas cru.
+    pub fn rouvrir(systeme: &Systeme, mut point: Point, sol: Option<f64>) -> Self {
+        let figure = systeme.rang(&point.ancre).map(|i| systeme.astres()[i].figure);
+        let sol = sol.filter(|s| {
+            figure.is_some_and(|f| (0.99 * f.demi_petit_axe().0..=1.01 * f.demi_grand_axe().0).contains(s))
+        });
+        let brut = point.clone();
+        point.borner_sur(systeme, &brut, sol.map(|s| s + DEBOUT));
+        Self {
+            montre: point.clone(),
+            destination: point,
+            passage: None,
+            pose: None,
+            sol,
+        }
+    }
+
+    /// Distance du centre au sol sous la destination [m], si ce sol est connu.
+    pub fn sol(&self) -> Option<f64> {
+        self.sol
     }
 
     /// Ce que le joueur a choisi, même si l'image n'y est pas encore.
@@ -82,28 +110,48 @@ impl Pilote {
         self.passage.is_some()
     }
 
+    /// Hauteur de la dernière caméra montrée au-dessus du sol [m], telle que l'image la connaît. Les gestes s'y mesurent, et la
+    /// caméra ne descend pas plus bas que lui.
+    pub fn survoler(&mut self, systeme: &Systeme, hauteur: f64) {
+        // En passage, l'image n'est pas encore au-dessus de la destination.
+        if self.passage.is_some() {
+            return;
+        }
+        let ici = systeme.rang(&self.montre.ancre);
+        self.sol = self
+            .pose
+            .filter(|p| Some(p.astre) == ici && hauteur.is_finite())
+            .map(|p| p.ecart.norme() - hauteur);
+    }
+    fn plancher(&self) -> Option<f64> {
+        self.sol.map(|s| s + DEBOUT)
+    }
+
     pub fn geste(&mut self, systeme: &Systeme, g: Geste) {
-        let avant = self.destination.clone();
+        let (avant, sol, plancher) = (self.destination.clone(), self.sol, self.plancher());
         let p = &mut self.destination;
         let rayon = systeme
             .rang(&p.ancre)
             .map_or(0.0, |i| systeme.astres()[i].figure.demi_grand_axe().0);
-        let altitude = (p.distance.0 - rayon).max(0.0);
+        let pied = sol.unwrap_or(rayon);
+        // Au ras du sol, un geste garde de quoi avancer et remonter.
+        let altitude = (p.distance.0 - pied).max(if sol.is_some() { DEBOUT } else { 0.0 });
         // Le sol suit la main : le même geste tourne moins quand on est près, ou à la loupe.
         let angle = (p.champ.0 * altitude / rayon.max(1.0)).min(PI);
         p.longitude.0 -= g.orbite.0 * angle;
         p.latitude.0 += g.orbite.1 * angle;
-        p.distance = Metres(rayon + altitude * exp(-0.18 * g.approche));
+        p.distance = Metres(pied + altitude * exp(-0.18 * g.approche));
         p.ecart.0.0 += g.regard.0 * p.champ.0;
         p.ecart.1.0 += g.regard.1 * p.champ.0;
         p.champ.0 *= exp(-0.12 * g.loupe);
-        p.borner(systeme, &avant);
+        p.borner_sur(systeme, &avant, plancher);
     }
 
     pub fn corriger_exposition(&mut self, systeme: &Systeme, diaphragmes: f64) {
         let avant = self.destination.clone();
         self.destination.correction += diaphragmes;
-        self.destination.borner(systeme, &avant);
+        let plancher = self.plancher();
+        self.destination.borner_sur(systeme, &avant, plancher);
     }
 
     /// Change de point de vue. L'image y va en continu, sauf `coupe` ou si rien n'a encore été montré.
@@ -112,7 +160,11 @@ impl Pilote {
             rang(systeme, n)?;
         }
         let avant = self.destination.clone();
-        point.borner(systeme, &avant);
+        // Regarder ailleurs sans bouger : le sol sous la caméra reste le même.
+        let lieu = |p: &Point| (p.ancre.clone(), p.solidaire, p.longitude, p.latitude, p.distance);
+        self.sol = self.sol.filter(|_| lieu(&point) == lieu(&avant));
+        let plancher = self.plancher();
+        point.borner_sur(systeme, &avant, plancher);
         self.passage = self.pose.filter(|_| !coupe).map(|depart| Passage {
             depart,
             ecoule: 0.0,
@@ -157,6 +209,10 @@ impl Pilote {
     pub fn camera(&mut self, systeme: &Systeme, t: Instant<Tai>, dt: Duree) -> Result<Camera, ErreurVue> {
         let dt = dt.en_secondes().clamp(0.0, 1.0);
         self.suivre(1.0 - exp(-dt / SUIVI));
+        // Le relief monte sous une caméra qui avance : elle passe au-dessus, puis retrouve sa hauteur.
+        if let Some(p) = self.plancher() {
+            self.montre.distance.0 = self.montre.distance.0.max(p);
+        }
         let arrivee = self.montre.camera(systeme, t)?;
         let tdb = t.vers_tt().vers_tdb();
         let centre = |i: usize| {

@@ -3,6 +3,17 @@
 //
 // corps.a : inverse du rayon [1/m], altitude moyenne des nuages (espace unité), luminance des villes [cd/m²], pente² des vagues.
 
+// Ce qu'une vue peut demander. `moteur.rs` ferme ce qui ne sert pas à la sienne : même jamais pris, un chemin pris dans le
+// programme coûte des registres à chaque point, sept millisecondes sur vingt-trois près du sol.
+// Chaque point sait refaire son trajet dans l'air, et l'ombre des nuages. Sinon, le volume et la demi-définition suffisent.
+override TRAJETS: bool = true;
+// Des nuages assez lointains pour être plats.
+override NAPPES: bool = true;
+// Des nuages assez proches pour les volumes de `pres.rs`.
+override PROCHES: bool = true;
+// Un corps peut cacher le Soleil.
+override ECLIPSES: bool = true;
+
 // Ce qui varie doucement, calculé juste avant à demi-définition. Lumières exposées.
 // Volume des nuages accumulé d'image en image, à pleine définition [cd/m² / 16], puis part du fond qui passe.
 @group(2) @binding(0) var volume_plein: texture_2d<f32>;
@@ -30,6 +41,9 @@ fn eclairement_ciel(r: f32, mus: f32) -> vec3f {
 
 // Part de l'étoile laissée par le corps écran, au point p de l'espace unité.
 fn eclipse(p: vec3f) -> f32 {
+    if !ECLIPSES {
+        return 1.0;
+    }
     let e = vers_ecran(p * corps.rayons.xyz);
     if e.x < 0.0 {
         return 1.0;
@@ -100,6 +114,36 @@ fn traverser(r: Rayon, a: f32, b: f32, pas: i32, serre: f32) -> Trajet {
     return t;
 }
 
+// Le même trajet depuis la caméra, lu dans le volume de cette image.
+fn air_vu(r: Rayon, s: f32) -> Trajet {
+    let e = atan2(r.camera, sqrt(r.b2)) - aerien.haut.w;
+    let c = course(aerien, e);
+    let profondeur = cran_du_trajet(e, (s - r.camera + c.camera - c.debut) / max(c.longueur, 1e-9));
+    let azimut = atan2(dot(r.d, aerien.cote.xyz), dot(r.d, aerien.devant.xyz)) / aerien.devant.w;
+    let n = vec3f(vec3u(AZIMUTS, HAUTEURS, PROFONDEURS));
+    let place = (vec3f(clamp(0.5 + 0.5 * azimut, 0.0, 1.0) * (n.x - 1.0), cran_de(aerien, e), profondeur * (n.z - 1.0)) + 0.5) / n;
+    let k = dot(r.d, normalize(corps.lumieres[source_vive(aerien)].direction.xyz));
+    let lumiere = textureSampleLevel(volume_air, lisse, place, 0.0).rgb
+        + textureSampleLevel(volume_brume, lisse, place, 0.0).rgb * phase_aerosols(air.aerosols.w, k);
+    return Trajet(lumiere * UNITE_VOLUME, textureSampleLevel(volume_passe, lisse, place, 0.0).rgb);
+}
+// Air entre les abscisses a et b, par le volume s'il est prêt. Les autres nombres servent au trajet point par point.
+fn air_entre(r: Rayon, a: f32, b: f32, pas: i32, serre: f32) -> Trajet {
+    if b <= a || !effet(AIR) {
+        return Trajet(vec3f(0.0), vec3f(1.0));
+    }
+    if TRAJETS && aerien.cote.w <= 0.0 {
+        return traverser(r, a, b, pas * max(i32(-aerien.cote.w), 1), serre);
+    }
+    let loin = air_vu(r, b);
+    if a <= max(r.camera, -sqrt(max(air.bornes.x * air.bornes.x - r.b2, 0.0))) {
+        return loin;
+    }
+    let pres = air_vu(r, a);
+    let passe = max(pres.passe, vec3f(1e-4));
+    return Trajet(max(loin.lumiere - pres.lumiere, vec3f(0.0)) / passe, min(loin.passe / passe, vec3f(1.0)));
+}
+
 // Lecture d'une carte en cube sous une empreinte allongée : plusieurs prises rondes le long du grand axe.
 // Le filtrage anisotrope d'un cube laisse trop de liberté aux machines : Metal et Direct3D ne rendaient pas la même Terre.
 struct Prises {
@@ -136,85 +180,6 @@ fn lire_cube(t: texture_cube<f32>, n: vec3f, p: Prises) -> vec3f {
     return somme / f32(p.nombre);
 }
 
-// Le plus haut sommet de la Terre, en mètres.
-const EVEREST = 8900.0;
-
-// `ombre_lue` : ombre des nuages déjà calculée pour la première source. Négative : à calculer ici.
-fn sol(p: vec3f, n: vec3f, r: Rayon, s: f32, ombre_lue: f32) -> vec3f {
-    let e = empreinte(r, s, n);
-    let q = prises(n, e);
-    let fine = lire_fine(grille_jour, pile_jour, carte, n, e.x, e.y, corps.fines[0]);
-    var couleur = fine.rgb;
-    if fine.a < 1.0 {
-        couleur = mix(lire_cube(jour, n, q).rgb, fine.rgb, fine.a);
-    }
-    let rivage = lire_fine(grille_eau, pile_eau, carte, n, e.x, e.y, corps.fines[1]);
-    var mer = rivage.r;
-    if rivage.a < 1.0 {
-        mer = mix(lire_cube(eau, n, q).r, rivage.r, rivage.a);
-    }
-    let largeur = sqrt(length(e.x) * length(e.y));
-    var bosse = n;
-    let fine_ici = maille_ici(n, largeur);
-    if effet(RELIEF) {
-        let b = base_locale(n);
-        let pente = pente_mesuree(n, b, max(largeur, fine_ici)) * (1.0 - mer);
-        bosse = normalize(n - b.est * pente.x - b.nord * pente.y);
-    }
-    let vue = -r.d;
-    var total = vec3f(0.0);
-    let hauteur_soleil = dot(n, corps.lumieres[0].direction.xyz);
-    let j_utiles = sources(hauteur_soleil, hauteur_soleil);
-    for (var j = j_utiles.x; j <= j_utiles.y; j++) {
-        let l = corps.lumieres[j];
-        if l.eclairement.w <= 0.0 {
-            continue;
-        }
-        let u = l.direction.xyz;
-        let mu = dot(n, u);
-        if mu < -0.12 {
-            continue;
-        }
-        var ombre = ombre_lue;
-        if ombre < 0.0 || j > 0 {
-            ombre = ombre_nuages(p, u, mu, largeur);
-        }
-        let cache = select(1.0, eclipse(p), j == 0);
-        let direct = l.eclairement.rgb * vers_source(1.0, mu, l.direction.w) * (ombre * cache);
-        let diffus = l.eclairement.rgb * eclairement_ciel(1.0, mu) * (mix(0.22, 1.0, ombre) * cache);
-        var frappe = max(dot(bosse, u), 0.0) * smoothstep(-0.01, 0.02, mu);
-        // Au-delà de deux kilomètres par point, une vallée dans l'ombre ne se voit plus.
-        if j == 0 && frappe > 0.0 && mu < 0.6 && largeur < 3.0e-4 && effet(OMBRES_RELIEF) && effet(RELIEF) {
-            let h = hauteur(n, largeur);
-            frappe *= ombre_relief(n * (1.0 + h + 0.3 * largeur), u, l.direction.w, largeur, fine_ici, vec2f(0.0, EVEREST * corps.a.x));
-        }
-        // Un versant voit moins de ciel, et un peu du sol d'en face.
-        let ouvert = 0.5 + 0.5 * dot(bosse, n);
-        total += couleur / PI * (direct * frappe + diffus * ouvert);
-        if mer > 0.0 && effet(REFLETS) {
-            // Reflet sur les pentes de vagues de Cox et Munk, Fresnel de l'eau.
-            let m = normalize(vue + u);
-            let cn = max(dot(n, m), 1e-3);
-            let tan2 = (1.0 - cn * cn) / (cn * cn);
-            let pentes = exp(-tan2 / corps.a.w) / (PI * corps.a.w);
-            let f = 0.02 + 0.98 * pow(1.0 - max(dot(vue, m), 0.0), 5.0);
-            let muv = max(dot(n, vue), 0.05);
-            let eclat = f * pentes / (4.0 * cn * cn * cn * cn * muv);
-            let fv = 0.02 + 0.98 * pow(1.0 - muv, 5.0);
-            total += mer * (direct * smoothstep(0.0, 0.02, mu) * eclat + diffus / PI * fv);
-        }
-    }
-    let soir = 1.0 - smoothstep(-0.10, 0.05, hauteur_soleil);
-    if !effet(VILLES) || soir <= 0.0 {
-        return total;
-    }
-    // Sodium en périphérie, diodes plus blanches dans les centres denses. Éteintes le jour.
-    let code = lire_cube(nuit, n, q).r;
-    let villes = select(pow((code + 0.055) / 1.055, 2.4), code / 12.92, code <= 0.04045);
-    total += mix(vec3f(1.55, 0.88, 0.32), vec3f(1.2, 0.97, 0.72), sqrt(villes)) * (villes * soir * corps.a.z);
-    return total;
-}
-
 struct Couverture {
     // Part du point d'image occupée par le sol.
     sol: f32,
@@ -226,6 +191,66 @@ fn couverture(r: Rayon) -> Couverture {
     // Le point le plus bas est derrière la caméra : elle regarde vers le ciel, sans sol, même tout près de lui.
     let part = select(clamp(0.5 + (1.0 - b) / max(point_a(r, 0.0), 1e-9), 0.0, 1.0), 0.0, r.camera > 0.0);
     return Couverture(part, -sqrt(max(1.0 - r.b2, 0.0)));
+}
+
+// Sol vu par un point d'image. Le maillage donne une ou deux surfaces, la crête et ce qu'elle laisse voir derrière elle. La
+// sphère comble le reste : tout le sol de très loin, et les fentes qu'un maillage peut laisser.
+struct SolVu {
+    // Part du point d'image occupée par le sol.
+    sol: f32,
+    // Abscisse de la surface la plus proche, puis de l'autre, et la part de celle-ci dans le sol.
+    fin: f32,
+    fin2: f32,
+    part2: f32,
+    // Leurs distances à la caméra, avec toute leur précision.
+    t: f32,
+    t2: f32,
+};
+fn sol_ici(r: Rayon, place: vec2f) -> SolVu {
+    var t: vec4f;
+    for (var k = 0; k < 4; k++) {
+        t[k] = textureLoad(sol_vu, vec2i(place), k).r;
+    }
+    let c = couverture(r);
+    if max(max(t.x, t.y), max(t.z, t.w)) <= 0.0 {
+        return SolVu(c.sol, c.fin, c.fin, 0.0, c.fin - r.camera, 0.0);
+    }
+    if touche_le_sol(r) {
+        t = select(t, vec4f(c.fin - r.camera), t <= vec4f(0.0));
+    }
+    let vus = t > vec4f(0.0);
+    let u = select(vec4f(1e9), t, vus);
+    let proche = min(min(u.x, u.y), min(u.z, u.w));
+    let un = select(vec4f(0.0), vec4f(1.0), u < vec4f(1.03 * proche));
+    let deux = select(vec4f(0.0), vec4f(1.0), vus) - un;
+    let n1 = dot(un, vec4f(1.0));
+    let n2 = dot(deux, vec4f(1.0));
+    let t1 = dot(t, un) / n1;
+    let t2 = select(t1, dot(t, deux) / max(n2, 1.0), n2 > 0.0);
+    return SolVu(0.25 * (n1 + n2), r.camera + t1, r.camera + t2, n2 / (n1 + n2), t1, t2);
+}
+// Abscisse du sol en ce point, une seule prise : pour ce qui varie doucement. Après la caméra, ou rien : la sortie `sinon`.
+fn bout_au_sol(r: Rayon, place: vec2f, sinon: f32) -> f32 {
+    let t = textureLoad(sol_vu, vec2i(place), 0).r;
+    if t > 0.0 {
+        return r.camera + t;
+    }
+    return select(sinon, -sqrt(max(1.0 - r.b2, 0.0)), touche_le_sol(r));
+}
+
+// Le même pour la demi-définition. Au bord d'une crête, le ciel reprend le sol d'à côté : son ombre s'étale jusque-là, sinon un
+// liseré clair suivrait la crête. Avant la caméra : aucun sol ici.
+fn sol_voisin(r: Rayon, place: vec2f) -> f32 {
+    let rien = r.camera - 1.0;
+    var s = bout_au_sol(r, place, rien);
+    let k = image.demi.z;
+    let bord = image.taille.xy - 1.0;
+    for (var i = 0; i < 4 && s < r.camera; i++) {
+        let ecart = select(vec2f(0.0, k), vec2f(k, 0.0), (i & 1) == 0) * select(-1.0, 1.0, i < 2);
+        let t = textureLoad(sol_vu, vec2i(clamp(place + ecart, vec2f(0.0), bord)), 0).r;
+        s = select(rien, r.camera + t, t > 0.0);
+    }
+    return s;
 }
 
 // Vrai si le sol est devant la caméra, et non derrière elle.
@@ -241,7 +266,7 @@ fn volume_ici(r: Rayon, place: vec2f, entree: f32) -> Volume {
     }
     let demi = sqrt(plafond * plafond - r.b2);
     let debut = max(-demi, entree);
-    let bout = select(demi, -sqrt(max(1.0 - r.b2, 0.0)), touche_le_sol(r));
+    let bout = min(demi, bout_au_sol(r, place * image.demi.z + image.demi.xy, demi));
     if bout <= debut {
         return Volume(vec3f(0.0), 1.0, debut);
     }
@@ -265,6 +290,22 @@ const VOLUME_MAX = 5.0e-4;
 const UNITE_VOLUME = 16.0;
 // Passe à demi-définition : volume des nuages, air et ombre au sol. Le volume bouge d'une fraction de point à chaque image,
 // `cumul.wgsl` réunit les images.
+// Ombre des nuages au sol, à l'abscisse `s`. Un seul appel par programme : recopiée à chaque endroit qui en a besoin, cette longue
+// recherche en faisait un que le rendu logiciel de Windows n'arrivait plus à traduire.
+fn ombre_au_sol(r: Rayon, s: f32, vue: bool) -> f32 {
+    let p = r.q + r.d * s;
+    let n = normale_haute(p);
+    // L'astre qui éclaire ce lieu : la Lune quand le Soleil ne touche plus le sol.
+    let la_nuit = dot(n, corps.lumieres[0].direction.xyz) <= -0.12 && corps.lumieres[1].eclairement.w > 0.0;
+    let u = corps.lumieres[select(0, 1, la_nuit)].direction.xyz;
+    let mu = dot(n, u);
+    if mu <= -0.12 {
+        return 1.0;
+    }
+    let e = empreinte(r, s, n);
+    return ombre_nuages(p, u, mu, sqrt(length(e.x) * length(e.y)), vue);
+}
+
 @fragment
 fn nuager(@builtin(position) place: vec4f) -> Doux {
     var o = Doux(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(0.0, 0.0, 0.0, 1.0), vec4f(0.0));
@@ -292,7 +333,7 @@ fn nuager(@builtin(position) place: vec4f) -> Doux {
             // loin : il s'accumule avec lui.
             let bout = select(sortie, -sqrt(max(1.0 - r.b2, 0.0)), sol_devant);
             let ici = clamp(v.s, entree, bout);
-            let devant = traverser(r, entree, ici, 10, clamp(0.0, entree, ici));
+            let devant = air_entre(r, entree, ici, 10, clamp(0.0, entree, ici));
             v.lumiere = devant.lumiere * (1.0 - v.passe) + devant.passe * v.lumiere;
         }
         o.volume = vec4f(min(v.lumiere / UNITE_VOLUME, vec3f(ECRETAGE)), v.passe);
@@ -300,20 +341,17 @@ fn nuager(@builtin(position) place: vec4f) -> Doux {
             o.dessous.a = v.s - r.camera;
         }
     }
-    if !sol_devant {
+    let sol = sol_voisin(r, place.xy * image.demi.z + image.demi.xy);
+    if sol < r.camera {
         return o;
     }
-    let fin = -sqrt(max(1.0 - r.b2, 0.0));
-    o.dessus = vec4f(exposer(traverser(r, entree, s, 8, s).lumiere), 1.0);
-    o.dessous = vec4f(exposer(traverser(r, s, fin, 3, fin).lumiere), o.dessous.a);
-    let p = r.q + r.d * fin;
-    let ns = normale(p);
-    let u = corps.lumieres[0].direction.xyz;
-    let mu = dot(ns, u);
-    if mu > -0.12 {
-        let es = empreinte(r, fin, ns);
-        o.dessus.a = ombre_nuages(p, u, mu, sqrt(length(es.x) * length(es.y)));
+    let fin = max(sol, s);
+    if TRAJETS && aerien.cote.w <= 0.0 {
+        o.dessus = vec4f(exposer(traverser(r, entree, s, 8, s).lumiere), 1.0);
+        o.dessous = vec4f(exposer(traverser(r, s, fin, 3, fin).lumiere), o.dessous.a);
     }
+    // Un rayon qui frôle l'horizon a son point le plus bas loin derrière la montagne qui l'arrête.
+    o.dessus.a = ombre_au_sol(r, sol, o.volume.a > 0.02);
     return o;
 }
 fn doux(t: texture_2d<f32>, place: vec2f) -> vec4f {
@@ -346,7 +384,7 @@ fn eteindre(@builtin(position) place: vec4f) -> @location(0) vec4f {
     if r.b2 >= sommet * sommet || r.camera >= sqrt(sommet * sommet - r.b2) {
         return vec4f(1.0);
     }
-    let c = couverture(r);
+    let c = sol_ici(r, place.xy);
     var t = vec3f(1.0);
     if effet(AIR) {
         if dot(corps.o.xyz, corps.o.xyz) < sommet * sommet {
@@ -376,18 +414,18 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
     if sortie <= entree {
         discard;
     }
-    let c = couverture(r);
+    let c = sol_ici(r, place.xy);
     var lumiere = vec3f(0.0);
 
     if c.sol < 1.0 {
         // Au-dessus du bord : l'air d'un côté à l'autre, et les nuages qui dépassent de l'horizon.
-        let bord = traverser(r, entree, sortie, 20, max(entree, 0.0)).lumiere;
+        let bord = air_entre(r, entree, sortie, 20, max(entree, 0.0)).lumiere;
         let v = volume_de(r, 0.0, place.xy);
         lumiere += (1.0 - c.sol) * (v.rgb + v.a * bord);
     }
     if c.sol > 0.0 {
         let haut = 1.0 + corps.a.y;
-        let s_nuage = max(-sqrt(max(haut * haut - r.b2, 0.0)), entree);
+        let s_nuage = clamp(-sqrt(max(haut * haut - r.b2, 0.0)), entree, max(c.fin, entree));
         let p_nuage = normalize(r.q + r.d * s_nuage);
         let n_nuage = normale(p_nuage);
         let q = prises(n_nuage, empreinte(r, s_nuage, n_nuage));
@@ -400,26 +438,25 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         let p = r.q + r.d * c.fin;
         var dessus: Trajet;
         var dessous = Trajet(vec3f(0.0), vec3f(1.0));
-        var ombre = -1.0;
+        // Celle de la passe réduite, toujours : la chercher ici aussi faisait un programme que le rendu logiciel de Windows ne
+        // finissait pas de traduire.
+        let ombre = doux(dessus_demi, place.xy).a;
         // Près du bord, tout change d'un point à l'autre : le calcul s'y refait en entier.
         let loin_du_bord = 1.0 - sqrt(r.b2) > 12.0 * point_a(r, 0.0);
-        let demi = c.sol >= 1.0 && loin_du_bord && dot(corps.o.xyz, corps.o.xyz) >= sommet * sommet;
-        if c.sol >= 1.0 && loin_du_bord {
-            ombre = doux(dessus_demi, place.xy).a;
-        }
+        let demi = TRAJETS && c.sol >= 1.0 && loin_du_bord && dot(corps.o.xyz, corps.o.xyz) >= sommet * sommet && aerien.cote.w <= 0.0 && aerien.cote.w >= -1.0;
         if demi {
             let a = doux(dessus_demi, place.xy);
             dessus = Trajet(a.rgb / exposition.facteur, montee(r.q + r.d * ici, r.d));
             dessous = Trajet(doux(dessous_demi, place.xy).rgb / exposition.facteur, montee(p, r.d) / max(dessus.passe, vec3f(1e-4)));
         } else {
-            dessus = traverser(r, entree, ici, 8, ici);
+            dessus = air_entre(r, entree, ici, 8, ici);
         }
         if part > 0.0 {
             volume = textureLoad(volume_plein, vec2i(place.xy), 0);
             volume = vec4f(volume.rgb * UNITE_VOLUME, volume.a);
         }
         var plate = Nappe(vec3f(0.0), 1.0);
-        if part < 1.0 && effet(NUAGES) {
+        if NAPPES && part < 1.0 && effet(NUAGES) {
             plate = nappe(n_nuage, r, q, largeur);
         }
         let reste = mix(plate.passe, volume.a, part);
@@ -427,9 +464,15 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         if reste > 0.005 {
             if !demi {
                 // Depuis la couche ou plus bas, tout le trajet est ici.
-                dessous = traverser(r, ici, c.fin, select(3, 12, ici <= r.camera), c.fin);
+                dessous = air_entre(r, ici, c.fin, select(3, 12, ici <= r.camera), c.fin);
             }
-            fond = dessous.lumiere + dessous.passe * sol(p, normale(p), r, c.fin, ombre);
+            fond = dessous.lumiere + dessous.passe * sol(p, normale_haute(p), r, c.fin, c.t, ombre);
+            if c.part2 > 0.0 {
+                // Derrière une crête : son propre air et son propre sol, dans la proportion des prises.
+                let p2 = r.q + r.d * c.fin2;
+                let air2 = air_entre(r, ici, c.fin2, 6, c.fin2);
+                fond = mix(fond, air2.lumiere + air2.passe * sol(p2, normale_haute(p2), r, c.fin2, c.t2, ombre), c.part2);
+            }
         }
         let voilee = volume.rgb * part + plate.lumiere * (1.0 - part);
         lumiere += c.sol * (dessus.lumiere + dessus.passe * (fond * reste + voilee));

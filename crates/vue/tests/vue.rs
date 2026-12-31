@@ -84,6 +84,42 @@ fn la_cible_est_au_centre_de_l_image() {
     }
 }
 
+/// Une caméra liée à la Terre, au-dessus d'un lieu, a ce lieu sous elle et à la bonne distance, à toute heure. Orienter la Terre
+/// d'après la lumière de son centre décalait le sol de dix mètres. Corriger l'angle sans la distance le montait ou le descendait
+/// de six cents.
+#[test]
+fn le_sol_est_sous_la_camera() {
+    let s = systeme();
+    let t = date(2026, 3, 21, 11, 0, 0);
+    for longitude in [-1.1, 0.35, 1.76] {
+        for altitude in [10.0, 1_000.0, 4.0e5] {
+            let p = Point {
+                solidaire: true,
+                longitude: Radians(longitude),
+                latitude: Radians(0.0),
+                distance: Metres(6_378_137.0 + altitude),
+                ..point("k:terre", "k:terre")
+            };
+            let c = Cliche::prendre(&s, &p.camera(&s, t).unwrap(), 0.0, t).unwrap();
+            let terre = &c.corps[0];
+            let ici = terre.axes.appliquer(-terre.vers);
+            let est = (kerr_mesures::math::atan2(ici.y, ici.x) - longitude) * 6_378_137.0;
+            // La lumière met son temps depuis le sol lui-même, qui tourne à 465 m/s.
+            let admis = 0.05 + 1.1 * 465.0 * altitude / 299_792_458.0;
+            assert!(
+                est.abs() < admis,
+                "{altitude} m : le sol est décalé de {est:.2} m"
+            );
+            let haut = ici.norme() - 6_378_137.0 - altitude;
+            assert!(
+                ici.z.abs() < 0.05 && haut.abs() < 0.05,
+                "{altitude} m : écart de {haut:.2} m en hauteur, {:.2} m au nord",
+                ici.z
+            );
+        }
+    }
+}
+
 #[test]
 fn le_regard_s_ecarte_du_bon_cote() {
     let s = systeme();
@@ -273,6 +309,52 @@ fn gestes() {
 }
 
 /// Un geste a la même portée à l'écran partout : son effet se calcule d'avance.
+/// Le sol connu sous la caméra remplace le plancher de la scène : on descend jusqu'à hauteur d'homme, une montagne la soulève, et
+/// l'on repart de tout en bas.
+#[test]
+fn la_camera_descend_jusqu_au_sol() {
+    let s = systeme();
+    let t = date(2026, 12, 30, 21, 0, 0);
+    let mut p = Pilote::new(
+        &s,
+        Point {
+            solidaire: true,
+            distance: Metres(6.5e6),
+            ..point("k:terre", "k:terre")
+        },
+    );
+    let rayon = 6_376_000.0;
+    let mut relief = 1_000.0;
+    let suivre = |p: &mut Pilote, relief: f64, approche: f64| {
+        p.geste(
+            &s,
+            Geste {
+                approche,
+                ..Geste::default()
+            },
+        );
+        let terre = s.ephemeride().etat(Corps::TERRE, t.vers_tt().vers_tdb()).unwrap();
+        let c = p.camera(&s, t, image_60()).unwrap();
+        let hauteur = (c.position - terre.position).v.norme() - rayon - relief;
+        p.survoler(&s, hauteur);
+        hauteur
+    };
+    let mut hauteur = f64::INFINITY;
+    for _ in 0..200 {
+        hauteur = suivre(&mut p, relief, 1.0);
+    }
+    assert!((1.5..3.0).contains(&hauteur), "arrêtée à {hauteur} m du sol");
+    // La montagne arrive sous elle : au plus une image de retard.
+    relief += 400.0;
+    suivre(&mut p, relief, 0.0);
+    hauteur = suivre(&mut p, relief, 0.0);
+    assert!((1.5..3.0).contains(&hauteur), "sous la montagne : {hauteur} m");
+    for _ in 0..60 {
+        hauteur = suivre(&mut p, relief, -1.0);
+    }
+    assert!(hauteur > 1_000.0, "clouée au sol : {hauteur} m");
+}
+
 #[test]
 fn portee_exacte_des_gestes() {
     let s = systeme();

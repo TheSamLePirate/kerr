@@ -4,13 +4,13 @@
 #![cfg(any(target_os = "macos", windows))]
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use kerr_contenu::image::{Canaux, Image};
 use kerr_contenu::scene::{Apparence, Scene};
 use kerr_contenu::texture::{Codage, comprimer_tuile};
-use kerr_contenu::tuiles::{COTE, Cle, GRAND, MARGE, NIVEAUX, Table, Tuile};
+use kerr_contenu::tuiles::{COTE, Cle, GRAND, Hauteurs, MARGE, NIVEAUX, Nature, Table, Tuile};
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
@@ -73,13 +73,7 @@ fn banc() -> MutexGuard<'static, Banc> {
         println!("{}", p.fiche());
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let mut moteur = Moteur::new(&p, format).unwrap();
-        // La lumière se mesure sans ce qui n'appartient qu'au goût.
-        moteur.effets = Effets {
-            etoiles: false,
-            contraste: 1.0,
-            couleur: 1.0,
-            ..Effets::default()
-        };
+        moteur.effets = effets_de_mesure();
         let gpu = moteur
             .atelier()
             .charger(&p, &scene, &|f| prets.get(f).cloned(), &Archives::default())
@@ -109,7 +103,29 @@ fn banc() -> MutexGuard<'static, Banc> {
             image,
         })
     });
-    BANC.lock().unwrap_or_else(PoisonError::into_inner)
+    // Un essai qui échoue laisse son décor et ses réglages : sans ce retour au départ, tous les suivants échouaient avec lui.
+    BANC.lock().unwrap_or_else(|e| {
+        BANC.clear_poison();
+        let mut verrou = e.into_inner();
+        let b = &mut *verrou;
+        b.moteur.effets = effets_de_mesure();
+        b.gpu = b
+            .moteur
+            .atelier()
+            .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &Archives::default())
+            .unwrap();
+        verrou
+    })
+}
+
+/// La lumière se mesure sans ce qui n'appartient qu'au goût.
+fn effets_de_mesure() -> Effets {
+    Effets {
+        etoiles: false,
+        contraste: 1.0,
+        couleur: 1.0,
+        ..Effets::default()
+    }
 }
 
 fn date(a: i32, m: u8, j: u8, h: u8, min: u8) -> Instant<Tai> {
@@ -639,7 +655,7 @@ fn ecrire_png(f: &std::path::Path, o: &[u8]) {
     e.write_header().unwrap().write_image_data(o).unwrap();
 }
 
-/// La même scène sur Metal et sur Direct3D 12 : images écrites sur M1 Max, comparées partout. Une image changée
+/// La même scène sur Metal et sur Direct3D 12 : images écrites sur un Mac M1, comparées partout. Une image changée
 /// exprès se réécrit avec `KERR_REFERENCES=1`, après l'avoir regardée. Les images fautives vont dans `target/ecarts`.
 #[test]
 fn memes_images_sur_chaque_plateforme() {
@@ -743,6 +759,70 @@ fn vue_des_nuages() -> Point {
     p
 }
 
+/// Un sol à sa vraie hauteur garde l'ombre des nuages : ici un plateau à plus de mille mètres, sous des cumulus bas. L'ombre ne
+/// peut que raccourcir un peu, le nuage étant plus près. Vu d'orbite par le cache de lumière, et de plus bas par le court trajet.
+#[test]
+fn un_plateau_garde_l_ombre_des_nuages() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let t = date(2026, 6, 21, 6, 0);
+    let mut parts = Vec::new();
+    for distance in [6.7e6, 6.47e6] {
+        let mut p = vue_des_nuages();
+        p.distance = Metres(distance);
+        let c = b.cliche(&p, t);
+        let mut assombri = |relief: bool| {
+            b.moteur.effets.relief = relief;
+            b.moteur.effets.ombres_nuages = false;
+            let clair = b.rendre(&c).1;
+            b.moteur.effets.ombres_nuages = true;
+            let sombre = b.rendre(&c).1;
+            clair
+                .iter()
+                .zip(&sombre)
+                .map(|(&a, &b)| f64::from(a.saturating_sub(b)))
+                .sum::<f64>()
+        };
+        let (plat, haut) = (assombri(false), assombri(true));
+        println!(
+            "à {distance:.0} m : l'ombre du plateau vaut {:.2} fois celle d'un sol plat",
+            haut / plat
+        );
+        parts.push(haut / plat);
+    }
+    b.moteur.effets = depart;
+    assert!(parts.iter().all(|p| (0.6..1.3).contains(p)), "{parts:?}");
+}
+
+/// Sous un ciel couvert, la mer n'a plus de reflet du Soleil : la lumière qui traverse un nuage épais arrive de partout.
+#[test]
+fn un_ciel_couvert_eteint_le_reflet() {
+    let mut b = banc();
+    let mut p = point("terre", "terre", (60.0, -52.0), 6_365_260.0, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(100.0);
+    let c = b.cliche(&p, date(2026, 6, 21, 8, 0));
+    let mut contraste = |nuages: bool| {
+        b.moteur.effets.nuages = nuages;
+        let image = b.rendre(&c).0;
+        // Bas de l'image : la mer seule. Le plus clair de chaque rangée, contre sa moitié.
+        let large = TAILLE.0 as usize;
+        let rangees = image.chunks(large).skip(TAILLE.1 as usize * 5 / 6);
+        rangees
+            .map(|r| {
+                let mut l: Vec<f32> = r.iter().map(|c| c[1]).collect();
+                l.sort_by(f32::total_cmp);
+                l[large - 1] / l[large / 2].max(1e-12)
+            })
+            .fold(0.0, f32::max)
+    };
+    // Les nuages en dernier : le banc sert aux autres essais, avec eux.
+    let clair = contraste(false);
+    let couvert = contraste(true);
+    println!("reflet, contre le reste de la mer : {couvert:.2} fois sous les nuages, {clair:.1} sans");
+    assert!(couvert < 2.0 && clair > 10.0, "{couvert} {clair}");
+}
+
 /// Chaque interrupteur change l'image là où son effet se voit, et la rend une fois rallumé.
 #[test]
 fn chaque_effet_s_eteint() {
@@ -827,6 +907,137 @@ fn chaque_effet_s_eteint() {
         println!("{nom} : {ecart:.3} niveau");
         if ecart < seuil || retour > 0.05 {
             fautes.push((nom, ecart, retour));
+        }
+    }
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// L'air lu dans son volume est celui que chaque point calculerait seul, avec bien plus de pas : du ras du sol à l'orbite,
+/// de jour, au crépuscule et sous la Lune.
+#[test]
+fn l_air_du_volume_est_le_meme() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    b.moteur.effets.nuages = false;
+    let jour = date(2026, 6, 21, 8, 0);
+    let soir = date(2026, 6, 21, 15, 50);
+    let nuit = date(2026, 6, 29, 21, 0);
+    let mut vues = 0;
+    let mut fautes = Vec::new();
+    for (altitude, haut, champ) in [
+        (300.0, 90.0, 70.0),
+        (1_700.0, 80.0, 60.0),
+        (1_700.0, 150.0, 90.0),
+        (10_000.0, 86.0, 60.0),
+        (10_000.0, 87.0, 6.0),
+        (60_000.0, 80.0, 60.0),
+        (99_000.0, 80.0, 30.0),
+        (101_000.0, 80.0, 30.0),
+        (220_000.0, 70.0, 60.0),
+        (400_000.0, 71.0, 8.0),
+    ] {
+        for (nom, t) in [("jour", jour), ("soir", soir), ("nuit", nuit)] {
+            // Une vue sur six en rendu logiciel, chaque moment à son tour : trente y prenaient six minutes.
+            let rang = vues;
+            vues += 1;
+            if b.lent() && rang % 6 != rang / 6 {
+                continue;
+            }
+            let mut p = point("terre", "terre", (-20.0, -5.0), 6_378_000.0 + altitude, champ);
+            p.solidaire = true;
+            p.ecart.1 = Radians::depuis_degres(haut);
+            let c = b.cliche(&p, t);
+            let volume = b.rendre(&c).1;
+            b.moteur.effets.air_par_point = 16;
+            let juste = b.rendre(&c).1;
+            // Le trajet d'origine, vingt pas au plus : ce que le volume remplace.
+            b.moteur.effets.air_par_point = 1;
+            let avant = comparer(&b.rendre(&c).1, &juste);
+            b.moteur.effets.air_par_point = 0;
+            let (ecart, loin) = comparer(&volume, &juste);
+            println!(
+                "{altitude:>9} m {haut:>4}° champ {champ:>3} {nom} : {ecart:.3} niveau, {:.3} % au-delà de 8. Point par point : {:.3}, {:.3} %",
+                100.0 * loin,
+                avant.0,
+                100.0 * avant.1
+            );
+            if ecart > 0.6 || loin > 0.001 {
+                fautes.push((altitude, haut, nom, ecart, loin));
+            }
+            if let Ok(d) = std::env::var("KERR_AIR") {
+                for (sorte, o) in [("volume", &volume), ("juste", &juste)] {
+                    ecrire_png(
+                        &std::path::Path::new(&d).join(format!("air-{altitude}-{champ}-{nom}-{sorte}.png")),
+                        o,
+                    );
+                }
+            }
+        }
+    }
+    b.moteur.effets = depart;
+    assert!(fautes.is_empty(), "{fautes:?}");
+}
+
+/// Chaque allure du programme de la Terre a perdu ce qui ne sert pas à sa vue, et rien d'autre : l'image est celle du programme
+/// entier. Des montagnes devant l'horizon, une crête sous un nuage, la Lune seule, et de l'orbite.
+#[test]
+fn les_programmes_allegent_sans_rien_changer() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let (matin, nuit) = (date(2026, 6, 21, 7, 30), date(2026, 6, 29, 23, 0));
+    let mut fautes = Vec::new();
+    for (nom, (lon, lat), distance, haut, t) in [
+        ("montagnes", (6.868, 45.9), 6_369_700.0, 84.0, matin),
+        ("montagnes sous la Lune", (6.868, 45.9), 6_369_700.0, 84.0, nuit),
+        // Un sol plus haut que l'œil, là où un rayon frôle l'horizon sans jamais toucher la sphère.
+        (
+            "face aux Alpes",
+            (7.6, 45.2),
+            6368569.9,
+            88.0,
+            date(2026, 6, 21, 9, 0),
+        ),
+        ("avion", (6.9, 45.4), 6_379_000.0, 80.0, matin),
+        ("orbite", (6.9, 44.5), 6_588_000.0, 60.0, matin),
+        ("orbite, nuit", (6.9, 44.5), 6_588_000.0, 60.0, nuit),
+    ] {
+        // Une vue par genre de programme en rendu logiciel, et l'horizon.
+        if b.lent() && ["montagnes", "orbite"].contains(&nom) {
+            continue;
+        }
+        let mut p = point("terre", "terre", (lon, lat), distance, 60.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(haut);
+        let c = b.cliche(&p, t);
+        let allege = b.rendre(&c).1;
+        b.moteur.effets.air_par_point = 16;
+        let entier = b.rendre(&c).1;
+        b.moteur.effets = depart;
+        let (ecart, loin) = comparer(&allege, &entier);
+        // Une bande fausse à l'horizon se perd dans la moyenne de l'image, pas dans celle de sa rangée.
+        let rangee = 4 * TAILLE.0 as usize;
+        let pire = allege
+            .chunks(rangee)
+            .zip(entier.chunks(rangee))
+            .map(|(a, b)| comparer(a, b).0)
+            .fold(0.0, f64::max);
+        println!(
+            "{nom} : {ecart:.3} niveau, {pire:.2} dans la pire rangée, {:.3} % au-delà de 8",
+            100.0 * loin
+        );
+        // À l'horizon, l'ombre des nuages en définition réduite est un peu plus floue : jusqu'à 0,6 % des points.
+        if ecart > 0.6 || pire > 8.0 || loin > 0.008 {
+            fautes.push((nom, ecart, loin));
+            if let Ok(d) = std::env::var("KERR_AIR") {
+                ecrire_png(
+                    &std::path::Path::new(&d).join(format!("allure-{nom}-allege.png")),
+                    &allege,
+                );
+                ecrire_png(
+                    &std::path::Path::new(&d).join(format!("allure-{nom}-entier.png")),
+                    &entier,
+                );
+            }
         }
     }
     assert!(fautes.is_empty(), "{fautes:?}");
@@ -1179,6 +1390,38 @@ fn les_nuages_tiennent_en_mouvement() {
     assert!(fautes.is_empty(), "{fautes:?}");
 }
 
+/// Au Soleil bas, une ombre traverse des dizaines de kilomètres de nuages avant de toucher le sol. Un trajet coupé trop tôt
+/// y laissait des trous de lumière.
+#[test]
+fn les_ombres_vont_au_bout_au_soleil_bas() {
+    let mut b = banc();
+    if b.lent() {
+        return;
+    }
+    let depart = b.moteur.effets;
+    let mut p = point("terre", "terre", (31.2, -4.6), 6.3793e6, 60.0);
+    p.solidaire = true;
+    p.ecart.1 = Radians::depuis_degres(62.0);
+    let c = b.cliche(&p, date(2026, 6, 21, 14, 45));
+    let vite = b.rendre(&c).0;
+    b.moteur.effets.pas_nuages = b.dense();
+    let dense = b.rendre(&c).0;
+    b.moteur.effets.ombres_nuages = false;
+    let sans = b.rendre(&c).0;
+    b.moteur.effets = depart;
+    // Le sol est sombre : chaque point se compare à lui-même.
+    let faux = |a: &[[f32; 3]]| {
+        let combien = a
+            .iter()
+            .zip(&dense)
+            .filter(|(x, y)| (x[1] / y[1] - 1.0).abs() > 0.15);
+        combien.count() as f64 / dense.len() as f64
+    };
+    let (ici, sans) = (faux(&vite), faux(&sans));
+    println!("ombres au Soleil bas : {ici:.4} de points faux ; sans ombre {sans:.3}");
+    assert!(ici < 0.01 && sans > 0.1, "{ici}, {sans}");
+}
+
 /// Une trouée d'un point ou deux entre deux nuages, à l'horizon, garde la lumière du ciel. Ramener vers le voisinage la
 /// transparence sans la lumière en faisait un point noir.
 #[test]
@@ -1456,4 +1699,309 @@ fn une_pile_trop_petite_ne_relit_pas_sans_fin() {
         }
         assert!((1..=6).contains(&lues), "{lues}");
     }
+}
+
+/// Une tuile illisible n'est pas redemandée à chaque image, mais elle revient : un disque se remet d'une erreur.
+#[test]
+fn une_tuile_refusee_revient() {
+    let b = banc();
+    let archives = Archives {
+        tables: [("fin/lune-couleur.ktui".to_owned(), table_pleine())].into(),
+        pile: 64,
+    };
+    let mut s = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let mut p = point("lune", "lune", (0.0, 0.0), 1.7374e6 + 1.5e5, 60.0);
+    p.solidaire = true;
+    let c = b.cliche(&p, date(2026, 12, 23, 0, 0));
+    let mut absences = Vec::new();
+    let mut refusee = None;
+    let mut depuis = 0;
+    for _ in 0..2_000 {
+        depuis += 1;
+        for d in s.demander(&c, TAILLE) {
+            if *refusee.get_or_insert(d.cle) == d.cle && absences.len() < 3 {
+                absences.push(depuis);
+                depuis = 0;
+                s.poser(&b.p, d.carte, d.cle, None);
+            } else {
+                s.poser(&b.p, d.carte, d.cle, Some(&tuile_de_mire(d.cle, false)));
+            }
+        }
+    }
+    assert!(
+        absences.len() == 3 && absences[1] >= 60 && absences[2] > absences[1],
+        "{absences:?}"
+    );
+    // Enfin lue, elle reste.
+    assert!(s.demander(&c, TAILLE).is_empty());
+}
+
+/// Période du motif au sol [m].
+const PERIODE: f64 = 48.0;
+
+/// Couleur d'un lieu de l'équateur, d'après ses mètres vers l'est et le nord. `None` : sol uni.
+fn motif(d: Vec3, origine: Option<f64>) -> [f64; 3] {
+    let Some(longitude) = origine else {
+        return [0.3; 3];
+    };
+    let r = 6_378_137.0;
+    // Loin de l'origine, le compte de périodes garde sa précision : en double, un nanomètre.
+    let (est, nord) = ((atan2(d.y, d.x) - longitude) * r, asin(d.z) * 6_335_439.0);
+    let onde = |x: f64| 0.3 + 0.15 * sin(x / PERIODE * core::f64::consts::TAU);
+    [onde(est), onde(nord), 0.3]
+}
+
+/// Lieu fin : trois tuiles sur trois autour d'un point, du niveau 4 à celui d'un mètre.
+fn table_de_lieu(d: Vec3) -> Arc<Table> {
+    let mut cles = Vec::new();
+    for niveau in 4..=14u8 {
+        let n = f64::from(1u32 << niveau);
+        // Face +x ou +y ou −x ou −y : la même convention que `direction_de_tuile`.
+        let (face, s, t) = if d.x.abs() > d.y.abs() {
+            let k = d.x.signum();
+            // Face +x : (1, −t, −s). Face −x : (−1, −t, s).
+            (u64::from(k < 0.0), -k * d.z / d.x.abs(), -d.y / d.x.abs())
+        } else {
+            let k = d.y.signum();
+            // Face +y : (s, 1, t). Face −y : (s, −1, −t).
+            (2 + u64::from(k < 0.0), d.x / d.y.abs(), k * d.z / d.y.abs())
+        };
+        let place = |v: f64| ((v + 1.0) * 0.5 * n) as i64;
+        for (l, c) in (-1..=1).flat_map(|l| (-1..=1).map(move |c| (l, c))) {
+            let (l, c) = (place(t) + l, place(s) + c);
+            if (0..n as i64).contains(&l) && (0..n as i64).contains(&c) {
+                cles.push(u64::from(niveau) << 40 | face << 36 | (l as u64) << 18 | c as u64);
+            }
+        }
+    }
+    cles.sort_unstable();
+    let mut o = b"KTUI".to_vec();
+    for m in [2, COTE as u32, MARGE as u32, 4, 11, cles.len() as u32, 0] {
+        o.extend(m.to_le_bytes());
+    }
+    let debut = (32 + 24 * cles.len()) as u64;
+    for (i, c) in cles.iter().enumerate() {
+        o.extend(c.to_le_bytes());
+        o.extend((debut + i as u64).to_le_bytes());
+        o.extend([1u32, 0].map(u32::to_le_bytes).as_flattened());
+    }
+    o.resize(o.len() + cles.len(), 0);
+    Arc::new(Table::lire("lieu", &o[..], o.len() as u64).unwrap())
+}
+
+fn tuile_de_motif(cle: Cle, origine: Option<f64>) -> Tuile {
+    let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+    let code = |l: f64| {
+        ((1.055 * kerr_mesures::math::exp(kerr_mesures::math::ln(l) / 2.4) - 0.055) * 255.0).round() as u8
+    };
+    let octets = (0..GRAND * GRAND)
+        .flat_map(|i| {
+            let [r, v, b] = motif(
+                direction_de_tuile(cle, place(i % GRAND), place(i / GRAND)),
+                origine,
+            )
+            .map(code);
+            [r, v, b, 255]
+        })
+        .collect();
+    let image = Image {
+        largeur: GRAND,
+        hauteur: GRAND,
+        canaux: Canaux::Rgba,
+        octets,
+    };
+    Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
+}
+
+/// Un mur de 500 m, du sud au nord, lu dans une tuile de relief, porte son ombre à la bonne distance. Le parcours entier : la
+/// tuile, le maillage qui la lit, l'horizon cuit vers le Soleil, puis la lumière.
+#[test]
+fn l_ombre_d_un_relief_a_sa_longueur() {
+    const HAUT: f64 = 500.0;
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let effets = b.moteur.effets;
+    b.moteur.effets = Effets {
+        nuages: false,
+        air: false,
+        reflets: false,
+        villes: false,
+        halo: false,
+        ..effets
+    };
+    let lon = f64::to_radians(20.0);
+    let est = |d: Vec3| (atan2(d.y, d.x) - lon) * 6_378_137.0;
+    // Un plateau de 200 m de large, à pic.
+    let mur = |cle: Cle| {
+        let place = |i: usize| (i as f64 + 0.5 - MARGE as f64) / COTE as f64;
+        let v = (0..GRAND * GRAND)
+            .map(|i| {
+                let d = direction_de_tuile(cle, place(i % GRAND), place(i / GRAND));
+                (HAUT * ((130.0 - est(d).abs()) / 30.0).clamp(0.0, 1.0)) as i16
+            })
+            .collect();
+        Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0))
+    };
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0));
+    let archives = Archives {
+        tables: [
+            ("fin/terre-jour.ktui".to_owned(), lieu()),
+            ("fin/terre-relief.ktui".to_owned(), lieu()),
+        ]
+        .into(),
+        pile: 128,
+    };
+    let neuve = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let vraie = std::mem::replace(&mut b.gpu, neuve);
+    let hauteur = 3_000.0;
+    let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + hauteur, 60.0);
+    p.solidaire = true;
+    let mut lues = 0;
+    // Chaque heure recuit l'horizon de toutes les tuiles : une seule en rendu logiciel.
+    for &heure in if b.lent() { &[7][..] } else { &[7, 9] } {
+        let c = b.cliche(&p, date(2026, 3, 21, heure, 0));
+        loop {
+            let demandes = b.gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                break;
+            }
+            for d in demandes {
+                let tuile = if d.nature == Nature::Hauteurs {
+                    lues += 1;
+                    mur(d.cle)
+                } else {
+                    tuile_de_motif(d.cle, None)
+                };
+                b.gpu.poser(&b.p, d.carte, d.cle, Some(&tuile));
+            }
+        }
+        let u = |v: Vec3| v.unitaire().unwrap();
+        let soleil = b.systeme.rang(&Nom::new("kerr:soleil").unwrap()).unwrap();
+        let sinus = u(-c.corps[0].vers).scalaire(u(c.corps[soleil].vers));
+        let longueur = HAUT * (1.0 - sinus * sinus).sqrt() / sinus;
+        // Le bout de l'ombre, à l'ouest, sur la rangée du milieu.
+        let (large, haut) = (TAILLE.0 as usize, TAILLE.1 as usize);
+        let metres = 2.0 * hauteur * tan(f64::to_radians(30.0)) / haut as f64;
+        let bout = |b: &mut Banc, ombres: bool| {
+            b.moteur.effets.ombres_relief = ombres;
+            let l = b.rendre(&c).0;
+            let rangee = &l[haut / 2 * large..][..large];
+            let clair = rangee[large - 20][1];
+            rangee
+                .iter()
+                .position(|p| p[1] < 0.5 * clair)
+                .map(|x| (large as f64 / 2.0 - x as f64) * metres)
+        };
+        let (vu, sans) = (bout(b, true), bout(b, false));
+        let attendu = 100.0 + longueur;
+        println!("{heure} h : ombre jusqu'à {vu:?} m, {attendu:.0} attendus, {sans:?} sans ombres");
+        assert!(
+            vu.is_some_and(|v| (v - attendu).abs() < 0.06 * attendu),
+            "{vu:?} au lieu de {attendu}"
+        );
+        assert!(sans.is_none_or(|v| v < 200.0), "{sans:?}");
+    }
+    assert!(lues > 10, "{lues} tuiles de relief");
+    b.gpu = vraie;
+    b.moteur.effets = effets;
+}
+
+/// Une tuile au mètre tombe à sa place, la caméra à mille mètres du sol. Le lieu passe par le maillage, la distance, puis la
+/// place exacte sous la caméra : une simple direction en simple précision tremblerait d'un demi-mètre.
+#[test]
+fn une_tuile_au_metre_est_a_sa_place() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let effets = b.moteur.effets;
+    b.moteur.effets = Effets {
+        nuages: false,
+        air: false,
+        reflets: false,
+        villes: false,
+        halo: false,
+        ..effets
+    };
+    let (mut pire, mut pire_decale) = (0f64, f64::INFINITY);
+    // Congo, Sumatra, Amazonie : de la terre sur l'équateur, où la verticale passe par le centre. Midi au Soleil.
+    let (lieux, places) = if b.lent() { (1, 2) } else { (3, 6) };
+    for (longitude, heure) in [(20.0, 11), (101.0, 5), (-62.0, 16)].into_iter().take(lieux) {
+        let lon = f64::to_radians(longitude);
+        let archives = Archives {
+            tables: [(
+                "fin/terre-jour.ktui".to_owned(),
+                table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0)),
+            )]
+            .into(),
+            pile: 128,
+        };
+        let mut lire = |origine: Option<f64>| {
+            let neuve = b
+                .moteur
+                .atelier()
+                .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+                .unwrap();
+            let vraie = std::mem::replace(&mut b.gpu, neuve);
+            let mut vues = Vec::new();
+            for pas in 0..places {
+                let est = f64::from(pas) * 7.3;
+                let mut p = point("terre", "terre", (longitude, 0.0), 6_378_137.0 + 1000.0, 20.0);
+                p.longitude = Radians(lon + est / 6_378_137.0);
+                p.solidaire = true;
+                let c = b.cliche(&p, date(2026, 3, 21, heure, 0));
+                loop {
+                    let demandes = b.gpu.demander(&c, TAILLE);
+                    if demandes.is_empty() {
+                        break;
+                    }
+                    for d in demandes {
+                        b.gpu
+                            .poser(&b.p, d.carte, d.cle, Some(&tuile_de_motif(d.cle, origine)));
+                    }
+                }
+                let l = b.rendre(&c).0;
+                // Les quatre points autour du centre : leur moyenne y est.
+                let (x, y) = ((TAILLE.0 / 2) as usize, (TAILLE.1 / 2) as usize);
+                let quatre = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)]
+                    .map(|(x, y)| l[y * TAILLE.0 as usize + x]);
+                vues.push((
+                    est,
+                    [0, 1, 2].map(|k| quatre.iter().map(|p| p[k]).sum::<f32>() / 4.0),
+                ));
+            }
+            b.gpu = vraie;
+            vues
+        };
+        // Le même sol uni donne la lumière reçue : le rapport des deux ne garde que la couleur du lieu.
+        let uni = lire(None);
+        for (decale, pire) in [(0.0, &mut pire), (3.0, &mut pire_decale)] {
+            let mut ici = 0f64;
+            for ((est, vu), (_, plat)) in lire(Some(lon + decale / 6_378_137.0)).iter().zip(&uni) {
+                let attendu = motif(
+                    Vec3::new(cos(lon + est / 6_378_137.0), sin(lon + est / 6_378_137.0), 0.0),
+                    Some(lon),
+                );
+                let ecart = |k: usize| (f64::from(vu[k] / plat[k]) - attendu[k] / 0.3).abs();
+                ici = ici.max(ecart(0)).max(ecart(1));
+            }
+            *pire = if decale > 0.0 {
+                pire.min(ici)
+            } else {
+                pire.max(ici)
+            };
+        }
+    }
+    b.moteur.effets = effets;
+    println!("écart de couleur {pire:.4}, décalé de trois mètres {pire_decale:.4}");
+    // Six centièmes par mètre de décalage. La compression des tuiles en ajoute sept : le vert, égal partout sur cette ligne, y
+    // varie d'autant.
+    assert!(pire < 0.10, "{pire}");
+    assert!(pire_decale > 0.18, "{pire_decale}");
 }

@@ -32,6 +32,8 @@ const ETAPES: [u32; 4] = [16, 1, 2, 8];
 /// Au-dessus des nuages de cette hauteur [m], le grand cache suffit.
 const PORTEE: f64 = 45.0e3;
 const PLAFOND: f64 = 18.0e3;
+/// Plus haut que cette altitude [m], aucun volume n'est jamais prêt.
+pub(crate) const JAMAIS: f64 = PORTEE + PLAFOND + 1.0e3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Repere {

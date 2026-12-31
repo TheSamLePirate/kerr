@@ -2,6 +2,76 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Un essai trop lourd sous Windows faisait échouer les vingt suivants
+
+- **Défaut.** La correction précédente passait sous Windows essai par essai, avec 200 s d'attente laissées au GPU pour le diagnostic. La suite entière, avec les 20 s du jeu, échouait : 10 essais de scène sur 31. J'avais annoncé Windows corrigé trop tôt. `l_ombre_d_un_relief_a_sa_longueur` cuit d'un coup l'horizon de dizaines de tuiles, trop pour un processeur en 20 s, puis laissait son décor dans le banc commun. Aucune image n'était fausse.
+- **Correction.** L'attente passe à 120 s quand le processeur dessine à la place d'une carte ; elle reste à 20 s sur une vraie carte. Un essai qui échoue rend un banc remis à neuf. Quatre essais du sol perdent des étapes en rendu logiciel, à seuils égaux : 5 vues d'air sur 30, 4 vues de programmes sur 6, une heure d'ombre sur 2, un lieu au mètre sur 3.
+- **Preuve.** 31 sur 31 sur WARP, en cinq parts sur cinq machines, avec l'attente définitive. 31 sur 31 sur Mac mini.
+- **Limites.** Ces essais ajoutent environ sept minutes à la CI de Windows. `nuages.png` y est à 0,498 % de points au-delà de huit niveaux pour 0,5 permis : la prochaine retouche des nuages peut le franchir sans défaut réel.
+
+## 2026-12-31 · J03 · Sous Windows, le sol proche était noir
+
+- **Défaut.** Près du sol, le rendu logiciel de Windows (WARP) dessinait un ciel juste et un sol entièrement noir. Le Mac n'en montrait rien. Six machines hébergées, un réglage éteint à la fois, puis chaque valeur écrite une à une : les entrées de `relief_ici` étaient justes, sa sortie n'était pas un nombre. La même formule écrite de cinq autres façons donnait cinq nombres faux.
+- **Correction.** `relief_ici` n'a plus qu'une sortie, et la carte de base s'y mesure à un seul endroit (`pente_de_base`, sans chercher de tuile là où aucune n'ajoute rien). La recherche du niveau présent a un nombre de pas borné. Sur Mac, les valeurs contrôlées sont les mêmes au dernier chiffre ; sous Windows, elles s'en écartent de 2 % au plus. Quel passage le traducteur de Direct3D comprenait mal reste inconnu : c'est la réécriture entière qui a réglé le défaut.
+- **Première image qui ne finissait pas.** Mon entrée précédente disait la recherche d'ombre des nuages réduite à un seul appel : cela ne suffisait pas. La passe pleine n'en contient plus du tout et lit l'ombre de la passe réduite. L'ombre des nuages est un peu plus douce tout au bord de la Terre : `eclipse.png` refaite, 0,502 % des points au-delà de huit niveaux pour 0,5 permis, comparée à l'œil.
+- **Débordement.** `Regard::sous` décalait un rang de tuile de seize bits sur seize. Les essais de Windows l'ont arrêté, le calcul se fait en 32 bits.
+- **Mesure, Mac mini M1, 1 920 × 1 080, GPU, au plus court (médiane), deux passages.** Vallée 31,2 ms (31,6 à 32,0), orbite 24,3 à 24,9 (25,5), avion 31,3 à 31,7 (33,8 à 34,1). L'avion dépasse encore 33,3 ms en médiane.
+- **Limite.** WARP atteste un résultat, pas une vitesse. Aucune carte graphique de Windows n'a dessiné ce sol.
+
+## 2026-12-31 · J03 · Ombres du relief à leur longueur, sol sous la mer, Windows
+
+- **Ombres trop courtes.** Aucun essai ne chargeait de tuile de relief sur le GPU, la contre-revue l'a relevé. Le premier (`l_ombre_d_un_relief_a_sa_longueur`, un mur de 500 m) a trouvé deux défauts. La recherche de l'horizon avançait de 39 % à chaque pas et enjambait une crête étroite : 590 m d'ombre pour 864 attendus, 834 maintenant qu'elle s'affine autour de la crête. Et aucune ombre du relief n'existait au-dessus de 37° de Soleil : l'horizon cuit va maintenant jusqu'à 86°.
+- **Sous le niveau de la mer.** Au bord de la mer Morte ou de la Caspienne, le sol en triangles et les tuiles disparaissaient. `sous_le_niveau_de_la_mer`.
+- **Une tuile illisible** était abandonnée jusqu'à la fin de la partie. Elle revient après deux secondes, puis de plus en plus rarement. `une_tuile_refusee_revient`.
+- **Chronomètre.** La cuisson des horizons n'était pas comptée dans le temps GPU de l'image. Elle l'est.
+- **Windows bloqué.** Le rendu logiciel de la CI ne finissait plus la première image. Situé par six machines en parallèle, étape par étape et commit par commit : le programme complet contenait plusieurs copies de la recherche d'ombre des nuages. Elle s'appelle maintenant à un seul endroit.
+
+## 2026-12-31 · J03 · Le sol tient quand on enregistre, quand on vise et aux pôles
+
+Trois défauts reproduits par la contre-revue de J03.
+
+- **Partie rouverte à cent kilomètres.** Enregistrée au ras du sol, elle remontait au plancher de la scène, parce que le relief n'est pas encore chargé. J'avais écrit 15 km dans ce journal : c'était faux, la Terre n'a pas de plancher à elle et prend celui de 100 km. La partie garde maintenant la hauteur du sol qu'elle survolait. Une hauteur absurde est ignorée. `une_partie_se_rouvre_au_sol`.
+- **Viser un corps depuis le sol** envoyait la caméra aussi haut. Regarder ailleurs sans bouger garde le sol. `viser_depuis_le_sol_y_reste`.
+- **Altitude affichée.** Elle se comptait depuis le rayon de l'équateur, soit 21 km d'erreur aux pôles. Elle se compte depuis l'ellipsoïde. `altitude_au_dessus_de_l_ellipsoide`.
+
+## 2026-12-31 · J03 · Sous les nuages, la lumière arrive de partout
+
+- **Défaut.** Toute la lumière qui traversait un nuage gardait la direction du Soleil. Sous un ciel couvert, la mer avait un reflet éclatant, qui assombrissait tout le reste de l'image, et une forêt sur un versant à l'ombre devenait presque noire. Relevé par la session des nuages pour le reflet, dans la vallée de Chamonix pour la forêt.
+- **Correction** (`sol.wgsl`). Seule la part restée droite, exp(−τ), éclaire comme un rayon et se reflète. Le reste s'ajoute à la lumière du ciel, à énergie égale sur un sol plat.
+- **Preuve.** `un_ciel_couvert_eteint_le_reflet`, océan Austral : le reflet valait 81,8 fois le reste de la mer sous les nuages, il vaut 1,29. Sans nuages, 186 dans les deux cas. Cinq images de référence refaites après les avoir regardées côte à côte : au limbe, une tache claire au-dessus de nuages épais était ce faux reflet.
+- **Limite.** La lumière diffuse d'un nuage voisin n'éclaire pas encore un versant : seul le nuage traversé compte.
+
+## 2026-12-31 · J03 · Le sol de la Terre en relief, de l'orbite au LiDAR de l'IGN
+
+- **Demande de Sam.** « la terre AAA+ avec le maximum de details », « le but c'est d'arriver au lidar IGN france et autres zones couvertes », puis « Encore plus de detail, et une meilleure optimisation ». Tout est fait et mesuré sur Mac mini M1.
+- **Sol en triangles** (`terrain.rs`). Le relief a une vraie silhouette, une parallaxe et des crêtes nettes. La couleur et la lumière restent calculées une fois par point d'image, à partir de la distance que donnent les triangles. Une parcelle s'arrête quand ce qu'elle ignore ne se verrait pas (Ulrich, 2002) et glisse vers la suivante (Strugar, 2009). Celles qu'une crête cache à coup sûr sont retirées.
+- **Tuiles creuses jusqu'à 30 cm** (`KTUI` 2). Une archive ne contient que ce qui existe, une scène en superpose plusieurs, et une table de hachage de 20 Kio par carte dit au GPU quelles tuiles sont là. Un lieu au mètre ne coûte rien au reste du monde.
+- **Lumière cuite par tuile** (`horizon.wgsl`). L'horizon vers le Soleil remplace 48 lectures par point et par image : 6 ms deviennent 0,2. La part de ciel, cuite une seule fois, assombrit les fonds de vallée, et le sol d'en face y renvoie sa lumière.
+- **Air en volume** (`aerien.rs`). Un petit volume par image au lieu d'un trajet par point : près du sol, 14,8 ms deviennent 1,6. Contre un trajet seize fois plus dense, 30 vues du sol à 400 km : 0,5 niveau d'écart au pire, là où l'ancien calcul en faisait jusqu'à 2,2. À 300 m du sol, le soir et la nuit, l'ancien restait un peu plus juste (0,06 à 0,14 contre 0,22 à 0,50), sous ce que l'œil distingue.
+- **Programmes spécialisés** (`Allure`). Un chemin jamais pris coûte ses registres à chaque point. En retirer ce qui ne sert pas à une vue rend 7 ms sur 23, à image égale.
+- **Jusqu'au sol** (`Pilote::survoler`). Le relief chargé sous la caméra l'arrête à 1,7 m, la soulève quand une montagne arrive, et règle la vitesse des gestes. Sous 50 km, elle tourne avec la Terre. Sans relief chargé, l'ancien plancher de la scène reste.
+- **Matière sous la mesure** (`matiere_du_sol`). Un grain inventé prend la suite de la photo là où un de ses points couvre plusieurs points d'image. Il se dit ajouté dans les réglages, s'éteint, et reste à sa place.
+- **Fabrique d'un lieu** (`contenu/fabrique/lieu.py`, `recolter.py`). Le service de l'IGN copie le point le plus proche de sa grille : lues comme une image, ses hauteurs dessinaient des hachures sur toutes les pentes. La grille native se reconstruit exactement (28 tuiles de quatre lieux : 98,7 % des points au moins retombent dans la bonne case), puis se lit en bicubique. Chaque niveau se déduit du plus fin du même relevé, et là où le LiDAR s'arrête, le relevé suivant se ramène à lui en pente douce. Le service change aussi de source de photos selon le niveau : chaque niveau s'accorde à la Terre à 305 m pour lui-même, brume mesurée sur ses points les plus sombres, blancs intacts.
+- **Mesure, Mac mini M1, 1 920 × 1 080, GPU, au plus court.** Vallée de Chamonix sans nuages : 34,6 ms avant, 17,2 après, photos en plus. Avec les nuages : 58,6 pour le programme entier. Avec les nuages de `2649fa6`, vallée 32,4, avion à 11 km 32,5 (49,2 à 51,5 avant), orbite à 220 km 25,3 (50,3 avant). En médiane : 33,2, 33,9 et 26,7. À hauteur d'homme sans nuages, quatre lieux : 21,4 à 23,6.
+- **Défauts trouvés.** La caméra n'était pas à sa hauteur : la lumière était suivie depuis le centre de la Terre, et l'aberration corrigeait l'angle sans la distance. Près du sol, 640 m trop haut ou trop bas selon l'heure, et dix mètres de côté. Invisible de l'orbite, trouvé par un motif d'un mètre posé au sol (`le_sol_est_sous_la_camera`, `une_tuile_au_metre_est_a_sa_place`). Des points sombres au limbe venaient d'une distance lue au bord du point d'image et non à son centre. La première version de l'air assombrissait les montagnes au ras de l'horizon : l'essai ne le voyait pas, l'œil oui.
+- **Falaises qui n'existent pas.** Des pans verticaux coupaient le glacier et la forêt. J'ai d'abord accusé le retrait des parcelles cachées, à tort : l'éteindre ne changeait rien. Le RGE ALTI se trompe de 100 à 450 m le long de la frontière italienne et dans quelques hautes faces, et un niveau de tuiles sur trois en venait, faute de LiDAR servi à ce niveau. La fabrique compare désormais les bords de chaque tuile sans voisine : 590 bords, un centimètre d'écart médian, 20 cm au pire. Le retrait des parcelles compare maintenant la fin de l'une au début de l'autre. C'est plus sûr par raisonnement, mais aucun essai n'a su distinguer les deux ordres.
+- **Ombres des nuages perdues sur les plateaux.** Le calcul supposait un sol au niveau de la mer : à plus de mille mètres, il lisait déjà la lumière au-dessus du nuage. J'avais refait l'image de référence sans voir que les ombres y manquaient. Le rayon solaire se prolonge maintenant jusqu'à la mer. `un_plateau_garde_l_ombre_des_nuages` : 0,42 et 0,00 de l'ombre attendue avec l'ancien calcul, 0,85 et 0,77 avec le nouveau. Au passage, un nuage sur dix avait sa base sous le sol entre 1 000 et 2 000 m : la recette le relève (`nuages.py --sol`).
+- **Ligne droite sur les montagnes.** Juste au-dessus de l'horizon, l'ombre des nuages se calculait cent kilomètres derrière la montagne. `les_programmes_allegent_sans_rien_changer` n'avait aucun relief au-dessus de l'œil : il regarde maintenant les Alpes et retient la pire rangée de l'image, 34,5 niveaux avant, 3,5 après.
+- **Preuves.** `l_air_du_volume_est_le_meme`, `les_programmes_allegent_sans_rien_changer`, `seul_le_cache_est_retire` (chaque parcelle retirée, rayon par rayon), `pas_de_fente_entre_niveaux`, `seize_points_suffisent`, `detail_d_une_tuile`, `ce_qu_une_parcelle_ignore`, `le_champ_couvre_l_image`, `la_camera_descend_jusqu_au_sol`. Images de référence refaites après les avoir regardées.
+- **Limites.** Avec les nuages, la vallée et l'avion tiennent 30 images par seconde sur Mac mini sans aucune marge. Un seul lieu fin, le massif du Mont-Blanc. Le relief est celui du sol nu : ni arbres ni bâtiments en volume. Archives du Mont-Blanc encore sur le Mac mini, consignées « à publier » ; le relief de la Terre à 305 m est en préversion `relief-terre`. La descente au sol est vérifiée par essai et en images fixes, pas encore jouée dans l'application. Rien d'essayé sous Windows avant la CI.
+
+## 2026-12-31 · J03 · Ombres au Soleil bas, et le plancher du Mac mini
+
+- **Mac mini M1, 1 920 × 1 080, image entière, mesuré par la session Terre sur `450c478`.** Vallée de Chamonix 31,4 ms, avion à 11 km 34,6, orbite à 220 km 25,2. Avant les deux derniers lots : 30,8, 45 et 37. Trente images par seconde demandent 33,3 ms : il en manque 1,3 en avion.
+- **Défaut, venu de ma réécriture des ombres du matin.** Au Soleil bas, le trajet sous les nuages est long et les 32 pas s'épuisaient : l'ombre se trouait. Il en a maintenant 160, sans temps de plus sur M1 Max. Preuve : `les_ombres_vont_au_bout_au_soleil_bas`, 25,6 % de points faux avec 32 pas, 0,02 % avec 160.
+- **Allégé.** L'ombre d'un sol caché par un nuage se réduit à une lecture. Les petits bourgeons ne se calculent plus là où ils ne peuvent rien ajouter. Un rayon s'arrête quand il ne reste que 6 % à voir, au lieu de 3. M1 Max, passe des corps en 1 920 × 1 080 : avion 18,3 → 17,4 ms, sol 14,7 → 14,5, orbite 9,0 → 8,9.
+- **Essayé et écarté.** Pas plus longs au loin : deux fois plus de points faux vus de 17 km.
+- **Limites.** Mac mini à remesurer avec ce lot.
+
+## 2026-12-31 · J03 · Filets verticaux du cirrus : une cause écartée
+
+- Je croyais qu'ils venaient du bruit qui décale la lecture de la carte. Lissé à 0,5 puis à 1,2 km, le filet reste au même endroit. Rien n'est changé. Il faut chercher dans les colonnes mesurées (sommet, base, part de glace), avec le vent.
+
 ## 2026-12-31 · J03 · Nuages : éclairer ensemble
 
 - **Mesuré.** En avion, éclairer coûtait 4,5 ms sur 9, alors qu'un rayon n'éclaire que 1,6 point. Dans un paquet de 32 rayons, chacun éclairait à un tour différent, et tous attendaient.

@@ -63,10 +63,17 @@ impl From<ErreurEphemeride> for ErreurVue {
 impl Point {
     /// Ramène chaque valeur dans ses bornes. Une valeur non finie reprend celle de `secours`.
     pub fn borner(&mut self, systeme: &Systeme, secours: &Self) {
+        self.borner_sur(systeme, secours, None);
+    }
+
+    /// Les mêmes bornes, avec la plus petite distance au centre [m] quand le sol sous la caméra est connu.
+    pub(crate) fn borner_sur(&mut self, systeme: &Systeme, secours: &Self, plancher: Option<f64>) {
         let fini = |v: f64, s: f64| if v.is_finite() { v } else { s };
-        let plancher = systeme.rang(&self.ancre).map_or(0.0, |i| {
-            let a = &systeme.astres()[i];
-            a.figure.demi_grand_axe().0 + a.altitude_min
+        let plancher = plancher.unwrap_or_else(|| {
+            systeme.rang(&self.ancre).map_or(0.0, |i| {
+                let a = &systeme.astres()[i];
+                a.figure.demi_grand_axe().0 + a.altitude_min
+            })
         });
         let r = |v: Radians, s: Radians| Radians(fini(v.0, s.0));
         self.longitude = centrer(r(self.longitude, secours.longitude));

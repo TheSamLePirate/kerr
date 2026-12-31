@@ -1,5 +1,4 @@
-// Lecture des tuiles fines. La grille dit, pour chaque case du niveau le plus fin, la meilleure tuile présente et celle
-// qu'elle remplace. Réglage d'une carte : x premier niveau, y dernier niveau, z 1 si la carte a des tuiles.
+// Lecture des tuiles fines. Une table dit quelles tuiles sont là, et laquelle chacune remplace. Réglage d'une carte : x premier niveau, y dernier niveau, z 1 si la carte a des tuiles.
 
 const TUILE = 512.0;
 const TUILE_MARGE = 8.0;
@@ -27,6 +26,92 @@ fn face_de(d: vec3f) -> Face {
     return Face(select(5u, 4u, d.z > 0.0), vec3f(k, 0.0, 0.0), vec3f(0.0, -1.0, 0.0), vec3f(0.0, 0.0, k));
 }
 
+fn axes_de_face(rang: u32) -> Face {
+    switch rang {
+        case 0u: { return Face(0u, vec3f(0.0, 0.0, -1.0), vec3f(0.0, -1.0, 0.0), vec3f(1.0, 0.0, 0.0)); }
+        case 1u: { return Face(1u, vec3f(0.0, 0.0, 1.0), vec3f(0.0, -1.0, 0.0), vec3f(-1.0, 0.0, 0.0)); }
+        case 2u: { return Face(2u, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0)); }
+        case 3u: { return Face(3u, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, -1.0), vec3f(0.0, -1.0, 0.0)); }
+        case 4u: { return Face(4u, vec3f(1.0, 0.0, 0.0), vec3f(0.0, -1.0, 0.0), vec3f(0.0, 0.0, 1.0)); }
+        default: { return Face(5u, vec3f(-1.0, 0.0, 0.0), vec3f(0.0, -1.0, 0.0), vec3f(0.0, 0.0, -1.0)); }
+    }
+}
+
+// Un lieu d'une face, assez précis pour un caillou. L'unité est la tuile du niveau 16, 153 m sur Terre : un compte entier, et
+// un reste qui garde toute la précision autour de la caméra. Un seul nombre pour toute la face s'arrêterait au mètre.
+struct Lieu {
+    face: u32,
+    base: vec2i,
+    reste: vec2f,
+};
+const NIVEAU_LIEU = 16u;
+const LIEUX = 65536.0;
+
+fn lieu_de(d: vec3f) -> Lieu {
+    let f = face_de(d);
+    return Lieu(f.rang, vec2i(0), (vec2f(dot(d, f.s), dot(d, f.t)) / dot(d, f.m) * 0.5 + 0.5) * LIEUX);
+}
+// Lieu voisin : `d` sa direction, qui se déplace de `e`. Exact, sans soustraire de grands nombres.
+fn decaler(l: Lieu, d: vec3f, e: vec3f) -> Lieu {
+    let f = axes_de_face(l.face);
+    let m = dot(d, f.m);
+    let place = vec2f(dot(d, f.s), dot(d, f.t)) / m;
+    let em = dot(e, f.m);
+    return Lieu(l.face, l.base, l.reste + (vec2f(dot(e, f.s), dot(e, f.t)) - place * em) / (m + em) * (0.5 * LIEUX));
+}
+
+// Lieu d'un point du sol vu à `v` mètres de la caméra, de direction `d`. La caméra a sa place exacte sur chaque face.
+fn lieu_vu(v: vec3f, d: vec3f) -> Lieu {
+    let face = face_de(d).rang;
+    let ref_face = corps.lieux[face];
+    if ref_face.w < 0.0 {
+        return lieu_de(d);
+    }
+    let n0 = corps.sous_camera.xyz;
+    // Montée du point au-dessus de la caméra : sur un astre aplati, elle déplace un peu sa verticale.
+    let monte = dot(v, n0) + dot(v, v) * corps.aplati.z;
+    let e = vec3f(v.xy, v.z * corps.aplati.x + corps.aplati.y * monte) * corps.sous_camera.w;
+    return decaler(Lieu(face, vec2i(ref_face.xy), ref_face.zw), n0, e);
+}
+
+struct Rangement {
+    tuile: vec2u,
+    // Place dans la tuile, de 0 à 1.
+    dans: vec2f,
+};
+fn ranger(l: Lieu, niveau: u32) -> Rangement {
+    let k = NIVEAU_LIEU - niveau;
+    let t = (vec2f(l.base & vec2i((1 << k) - 1)) + l.reste) / f32(1u << k);
+    let e = floor(t);
+    // Au bord d'une face, la marge de la tuile prend la suite.
+    let tuile = clamp((l.base >> vec2u(k)) + vec2i(e), vec2i(0), vec2i((1 << niveau) - 1));
+    return Rangement(vec2u(tuile), t - e + vec2f((l.base >> vec2u(k)) + vec2i(e) - tuile));
+}
+
+// Tuiles présentes de chaque archive. Une table de hachage : elle ne pèse rien pour ce qui n'est pas là, à tout niveau.
+struct Index {
+    // Par couche : part de son fondu, base et pas de ses hauteurs [m].
+    couches: array<vec4f, 256>,
+    // Clé, puis couche et couche d'avant. `tuiles.rs` l'écrit.
+    cases: array<vec2u, 2048>,
+};
+fn chercher(rang: u32, face: u32, tuile: vec2u, niveau: u32) -> u32 {
+    let cle = tuile.x | tuile.y << 16u;
+    let bas = niveau | face << 5u;
+    var h = cle * 2654435761u ^ bas * 2246822519u;
+    h ^= h >> 15u;
+    for (var i = 0u; i < 16u; i++) {
+        let c = index_tuiles[rang].cases[(h + i) & 2047u];
+        if c.y == 0u {
+            return 0u;
+        }
+        if c.x == cle && (c.y & 255u) == bas {
+            return c.y;
+        }
+    }
+    return 0u;
+}
+
 struct PlaceTuile {
     presente: bool,
     // Part de la meilleure tuile, face à celle d'avant.
@@ -42,22 +127,43 @@ struct PlaceTuile {
     ma: f32,
 };
 
-fn placer(grille: texture_2d_array<u32>, d: vec3f, reglage: vec4f) -> PlaceTuile {
+// Meilleure tuile présente pour cette finesse [rad]. `rang` : l'archive. `d` : la direction du lieu.
+fn placer(rang: u32, l: Lieu, d: vec3f, largeur: f32, reglage: vec4f) -> PlaceTuile {
     var p: PlaceTuile;
-    p.face = face_de(d);
+    let premier = i32(reglage.x);
+    // Un point de tuile au plus aussi large que demandé : ses niveaux réduits font le reste.
+    let voulu = clamp(i32(ceil(log2(0.5 * PI / TUILE / largeur))), premier, i32(reglage.y));
+    var niveau = voulu;
+    var c = chercher(rang, l.face, ranger(l, u32(voulu)).tuile, u32(voulu));
+    if c == 0u {
+        // Rien d'aussi fin ici. Les niveaux présents se suivent depuis le plus large : on coupe en deux.
+        var bas = premier - 1;
+        var haut = voulu;
+        for (var k = 0; k < 5 && haut - bas > 1; k++) {
+            let m = (bas + haut) / 2;
+            let e = chercher(rang, l.face, ranger(l, u32(m)).tuile, u32(m));
+            if e != 0u {
+                bas = m;
+                c = e;
+            } else {
+                haut = m;
+            }
+        }
+        niveau = bas;
+    }
+    p.presente = c != 0u;
+    if !p.presente {
+        return p;
+    }
+    p.face = axes_de_face(l.face);
     p.ma = dot(d, p.face.m);
     p.uv = vec2f(dot(d, p.face.s), dot(d, p.face.t)) / p.ma * 0.5 + 0.5;
-    let cote = exp2(reglage.y);
-    let c = textureLoad(grille, vec2u(clamp(p.uv * cote, vec2f(0.0), vec2f(cote - 1.0))), p.face.rang, 0).r;
-    p.presente = (c >> 31u) == 1u;
-    p.part = f32((c >> 24u) & 127u) / 127.0;
-    let na = exp2(f32((c >> 8u) & 15u));
-    let rb = (c >> 20u) & 15u;
-    let nb = exp2(f32(rb));
-    p.couche = vec2i(i32(c & 255u), select(i32((c >> 12u) & 255u), -1, rb == 15u));
-    p.a = (fract(min(p.uv * na, vec2f(na - 1e-4))) * TUILE + TUILE_MARGE) / TUILE_GRANDE;
-    p.b = (fract(min(p.uv * nb, vec2f(nb - 1e-4))) * TUILE + TUILE_MARGE) / TUILE_GRANDE;
-    p.echelle = vec2f(na, nb) * (TUILE / TUILE_GRANDE);
+    p.couche = vec2i(i32((c >> 8u) & 255u), select(-1, i32((c >> 16u) & 255u), (c >> 28u) == 1u));
+    p.part = index_tuiles[rang].couches[p.couche.x].x;
+    let nb = (c >> 24u) & 15u;
+    p.a = (ranger(l, u32(niveau)).dans * TUILE + TUILE_MARGE) / TUILE_GRANDE;
+    p.b = (ranger(l, nb).dans * TUILE + TUILE_MARGE) / TUILE_GRANDE;
+    p.echelle = vec2f(exp2(f32(niveau)), exp2(f32(nb))) * (TUILE / TUILE_GRANDE);
     return p;
 }
 
@@ -82,17 +188,21 @@ fn borner(g: vec2f, autre: vec2f, echelle: f32) -> vec2f {
     return g * min(1.0, place / max(long, 1e-9));
 }
 
+// Côté d'un point de la dernière tuile lue par `lire_fine` [rad]. Zéro : aucune.
+var<private> POINT_LU: f32 = 0.0;
 // Couleur fine en rgb, sa part en a. ex et ey : empreinte du point d'image.
-fn lire_fine(grille: texture_2d_array<u32>, pile: texture_2d_array<f32>, s: sampler, d: vec3f, ex: vec3f, ey: vec3f, reglage: vec4f) -> vec4f {
+fn lire_fine(rang: u32, pile: texture_2d_array<f32>, s: sampler, l: Lieu, d: vec3f, ex: vec3f, ey: vec3f, reglage: vec4f) -> vec4f {
     // Le plus petit axe de l'empreinte fixe le détail, comme le filtrage anisotrope.
-    let part = part_fine(reglage, min(length(ex), length(ey)));
+    let fin = min(length(ex), length(ey));
+    let part = part_fine(reglage, fin);
     if part <= 0.0 {
         return vec4f(0.0);
     }
-    let p = placer(grille, d, reglage);
+    let p = placer(rang, l, d, fin, reglage);
     if !p.presente {
         return vec4f(0.0);
     }
+    POINT_LU = 0.5 * PI / TUILE_GRANDE / p.echelle.x;
     let gx = borner(glisser(p, ex), glisser(p, ey), p.echelle.x);
     let gy = borner(glisser(p, ey), glisser(p, ex), p.echelle.x);
     var c = textureSampleGrad(pile, s, p.a, p.couche.x, gx * p.echelle.x, gy * p.echelle.x).rgb;

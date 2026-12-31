@@ -28,6 +28,9 @@ fn place_pres(b: Proche, p: vec3f) -> vec4f {
     return vec4f(t * 0.5 + 0.5, v, select(0.0, bord * b.etat.x, z > 0.5));
 }
 fn part_pres(p: vec3f) -> f32 {
+    if !PROCHES {
+        return 0.0;
+    }
     return max(max(place_pres(proches[0], p).w, place_pres(proches[1], p).w), place_pres(proches[2], p).w);
 }
 
@@ -39,6 +42,9 @@ struct Lue {
 // Au bord d'un volume, chaque rayon passe au suivant à une distance tirée au sort : le raccord se fond.
 var<private> TIRAGE: f32 = 0.0;
 fn lire_forme(p: vec3f) -> Lue {
+    if !PROCHES {
+        return Lue(vec4f(0.0), 0.0);
+    }
     for (var i = 0; i < 3; i++) {
         let v = place_pres(proches[i], p);
         if v.w <= select(TIRAGE, 0.0, i == 2) {
