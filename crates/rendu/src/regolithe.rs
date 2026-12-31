@@ -286,6 +286,13 @@ fn bloc(u: f64, v: f64, loin: f64, s: [f64; 4]) -> f64 {
         let bord = entre(0.66, 0.95, (s[1] * (13.0 + 7.0 * i)).fract());
         h = tailler(h, raide * (bord - u * cos(a) - v * sin(a)));
     }
+    for i in 0..5 {
+        let i = f64::from(i);
+        let a = (i + 0.7 * (s[2] * (5.0 + 8.0 * i)).fract()) * 1.2566;
+        let doux = entre(0.45, 0.95, (s[3] * (9.0 + 4.0 * i)).fract());
+        let bord = haut * entre(0.78, 1.10, (s[0] * (17.0 + 5.0 * i)).fract());
+        h = tailler(h, bord + doux * (0.32 - u * cos(a) - v * sin(a)));
+    }
     tailler(h, 2.5 * (1.15 - loin))
 }
 

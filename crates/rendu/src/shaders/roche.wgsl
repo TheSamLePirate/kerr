@@ -100,6 +100,19 @@ fn table_phase(g: f32) -> f32 {
     return mix(a, b, x - f32(i));
 }
 
+// Tout sol lunaire renvoie plus de rouge que de vert, et plus de vert que de bleu. Dans les pentes à l'ombre, la carte dit parfois le
+// contraire : un versant turquoise.
+fn teinte_possible(c: vec3f) -> vec3f {
+    return vec3f(clamp(c.r, c.g, 1.25 * c.g), c.g, clamp(c.b, 0.75 * c.g, c.g));
+}
+
+// Éclat d'un sol poudreux. McEwen : Lommel-Seeliger près de l'opposition, vers Lambert aux grands angles.
+fn renvoi_du_sol(mu0: f32, mu: f32, g: f32) -> f32 {
+    let d = g * 180.0 / PI;
+    let part = clamp(1.0 + d * (-0.019 + d * (2.42e-4 - 1.46e-6 * d)), 0.0, 1.0);
+    return (part * 2.0 * mu0 / (mu0 + mu) + (1.0 - part) * mu0) * table_phase(g);
+}
+
 // Lumière de l'étoile après le corps écran : part directe, puis lueur rouge courbée par son air.
 fn eclairee(p: vec3f) -> vec3f {
     let e = vers_ecran(p * corps.rayons.xyz);
@@ -135,6 +148,12 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
     if c.part <= 0.0 {
         discard;
     }
+    return vec4f(exposer(eclairer(r, c)) * c.part, c.part);
+}
+
+// Luminance du sol en ce point [cd/m²].
+fn eclairer(r: Rayon, c: Contact) -> vec3f {
+    let maille = corps.aplati.w > 0.0;
     let p = r.q + r.d * c.s;
     let n = normale(normalize(p));
     // Comptée depuis la caméra : tout près, passer par le centre de l'astre perdrait dix centimètres.
@@ -149,7 +168,7 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
     let uv = place_equirect(n);
     let large = textureSampleGrad(couleur, carte, uv, variation_equirect(n, e.x), variation_equirect(n, e.y)).rgb;
     let detail = lire_fine(0u, pile_couleur, carte, lieu, n, e.x, e.y, corps.fines[0]);
-    var albedo = mix(large, detail.rgb, detail.a) * corps.a.w;
+    var albedo = teinte_possible(mix(large, detail.rgb, detail.a)) * corps.a.w;
 
     let b = base_locale(n);
     let ici = relief_ici(lieu, n, b, largeur);
@@ -181,11 +200,7 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
         }
         let mu = max(dot(m, vue), 0.02);
         let g = acos(clamp(dot(u, vue), -1.0, 1.0));
-        // McEwen : Lommel-Seeliger près de l'opposition, vers Lambert aux grands angles.
-        let d = g * 180.0 / PI;
-        let part = clamp(1.0 + d * (-0.019 + d * (2.42e-4 - 1.46e-6 * d)), 0.0, 1.0);
-        let loi = part * 2.0 * mu0 / (mu0 + mu) + (1.0 - part) * mu0;
-        var lumiere = source.eclairement.rgb * (loi * table_phase(g) / PI);
+        var lumiere = source.eclairement.rgb * (renvoi_du_sol(mu0, mu, g) / PI);
         // Le clair de Terre est dix mille fois plus faible que le Soleil : ses ombres ne se voient que la nuit.
         if effet(OMBRES_RELIEF) && corps.b.x > 0.0 && dot(n, u) < 0.85 && (j == 0 || dot(n, corps.lumieres[0].direction.xyz) < 0.0) {
             if j == 0 && ici.horizon >= 0.0 {
@@ -214,5 +229,5 @@ fn dessiner(@builtin(position) place: vec4f) -> @location(0) vec4f {
             total += albedo * alentour * (1.0 - ciel + 0.03);
         }
     }
-    return vec4f(exposer(total) * c.part, c.part);
+    return total;
 }

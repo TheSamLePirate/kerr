@@ -26,8 +26,9 @@ use crate::tuiles::Fines;
 pub(crate) const MAILLES: u32 = 32;
 /// Taille visée d'une maille à l'image [points].
 const MAILLE_VUE: f64 = 4.0;
-/// Portée d'un niveau, en côtés de parcelle. Plus court, deux voisines pourraient différer de deux niveaux.
-const RAPPORT_MIN: f64 = 6.0;
+/// Portée d'un niveau, en côtés de parcelle. Plus court, deux voisines pourraient différer de deux niveaux, ou changer de forme à leur
+/// bord commun : à six, un cas sur mille le montrait. À sept, aucun sur vingt mille.
+const RAPPORT_MIN: f64 = 7.0;
 /// Relief qu'une parcelle peut ignorer, à l'image [points]. Une borne : elle additionne les plus grands écarts de chaque niveau.
 /// Vallée de Chamonix, contre tout le détail : un point sur dix mille change, et un quart des triangles en moins.
 const ERREUR: f64 = 1.0;

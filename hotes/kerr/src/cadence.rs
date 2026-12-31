@@ -16,8 +16,8 @@ const ESSAI_MIN: f64 = 3.0;
 const ESSAI_MAX: f64 = 48.0;
 /// Coût, rapporté à celui d'un échec, sous lequel la scène a changé : l'horloge qui remonte ne suffit pas à l'expliquer.
 const ALLEGE: f64 = 0.45;
-/// Trente images par seconde au moins sur un écran à 120 Hz : plus lent, on ne ralentit pas exprès.
-const PAS_MAX: u32 = 4;
+/// Images par seconde sous lesquelles on ne ralentit jamais exprès : plus lente encore, la machine montre ce qu'elle peut.
+const PLANCHER: f64 = 30.0;
 
 pub struct Cadence {
     /// Durée d'un rafraîchissement de l'écran [s].
@@ -25,6 +25,7 @@ pub struct Cadence {
     /// Rafraîchissements par image.
     pas: u32,
     pas_min: u32,
+    pas_max: u32,
     couts: Vec<f64>,
     /// Images de la fenêtre montrées après leur tour.
     retards: usize,
@@ -51,10 +52,12 @@ impl Cadence {
         };
         // Un écran à 119,88 Hz tient 120.
         let pas_min = ((hertz / images_max - 0.01).ceil() as u32).max(1);
+        let pas_max = ((hertz / PLANCHER + 0.01) as u32).max(pas_min);
         Self {
             trame: 1.0 / hertz,
             pas: pas_min,
             pas_min,
+            pas_max,
             couts: Vec::with_capacity(FENETRE),
             retards: 0,
             au_large: 0,
@@ -71,20 +74,14 @@ impl Cadence {
         self.trame * f64::from(self.pas)
     }
 
-    /// Heure de l'image suivante, la dernière ayant commencé à `avant` [s].
+    /// Heure de l'image suivante, la dernière ayant commencé à `avant` [s]. L'écran ne donne pas le pas : sur Mac, il laisse passer des images
+    /// qu'il ne montrera jamais. Les heures se suivent donc sans cumuler les retards du réveil.
     pub fn suivante(&mut self, avant: f64) -> f64 {
         let periode = self.periode();
         let suite = self.prevue + periode;
-        self.prevue = if self.pas == 1 {
-            // L'écran donne le pas en rendant ses images : on arrive juste avant lui.
-            avant + 0.95 * periode
-        } else if (0.5..1.5).contains(&((suite - avant) / periode)) {
-            // Rien ne retient plus l'image. Les heures se suivent sans cumuler les retards : sinon une image sur vingt resterait un
-            // rafraîchissement de trop.
-            suite
-        } else {
-            avant + periode
-        };
+        // Trop loin de la dernière image : un arrêt, ou un autre rythme. On repart d'elle.
+        let suivie = (0.5..1.5).contains(&((suite - avant) / periode));
+        self.prevue = if suivie { suite } else { avant + periode };
         self.prevue
     }
 
@@ -106,10 +103,10 @@ impl Cadence {
         let place = |pas: u32| self.trame * f64::from(pas);
         self.depuis += FENETRE as f64 * place(self.pas);
         if retards > RETARDS {
-            if self.pas < PAS_MAX {
+            if self.pas < self.pas_max {
                 // Droit au rythme qui tient : une marche à la fois ferait durer les à-coups.
                 let tient = |pas: &u32| milieu <= SERRE * place(*pas);
-                self.pas = (self.pas + 1..PAS_MAX).find(tient).unwrap_or(PAS_MAX);
+                self.pas = (self.pas + 1..self.pas_max).find(tient).unwrap_or(self.pas_max);
                 // Vite retombé : l'essai était de trop. Tenu longtemps : la gêne est neuve, on réessaiera tôt.
                 self.essai = if self.monte && self.depuis < ESSAI_MIN {
                     (self.essai * 2.0).min(ESSAI_MAX)
@@ -175,6 +172,11 @@ mod essais {
         assert_eq!(apres(&mut Cadence::new(59.94, 120.0), |_| 4.0, 90), 60.0);
         assert_eq!(apres(&mut Cadence::new(240.0, 120.0), |_| 1.0, 900), 120.0);
         assert_eq!(apres(&mut Cadence::new(f64::NAN, 120.0), |_| 4.0, 90), 60.0);
+        // Trop lourd pour trente : on ne descend pas à quinze exprès, quel que soit l'écran.
+        for hertz in [59.94, 60.0, 120.0, 144.0] {
+            let lent = apres(&mut Cadence::new(hertz, 120.0), |_| 45.0, 200);
+            assert!((30.0..37.0).contains(&lent), "{lent} sur {hertz} Hz");
+        }
     }
 
     /// Part du temps passée au moins à ce rythme, sur une machine dont le coût dépend du rythme.
@@ -241,17 +243,19 @@ mod essais {
         assert!(tenu > 0.9, "{tenu}");
     }
 
-    /// Plus lent que l'écran, le rythme garde ses heures : un réveil en retard ne décale pas les images suivantes, un long arrêt repart de zéro.
+    /// Le rythme garde ses heures : un réveil en retard ne décale pas les images suivantes, un long arrêt repart de zéro.
     #[test]
     fn heures_regulieres() {
-        let mut c = Cadence::new(60.0, 30.0);
-        let mut t = 100.0;
-        let depart = c.suivante(t);
-        for i in 0..300 {
-            t = c.prevue + 0.002 * f64::from(i % 3);
-            let voulue = depart + f64::from(i + 1) / 30.0;
-            assert!((c.suivante(t) - voulue).abs() < 1e-9, "image {i}");
+        for images in [60.0, 30.0] {
+            let mut c = Cadence::new(60.0, images);
+            let mut t = 100.0;
+            let depart = c.suivante(t);
+            for i in 0..300 {
+                t = c.prevue + 0.002 * f64::from(i % 3);
+                let voulue = depart + f64::from(i + 1) / images;
+                assert!((c.suivante(t) - voulue).abs() < 1e-9, "image {i}");
+            }
+            assert!((c.suivante(t + 5.0) - (t + 5.0 + 1.0 / images)).abs() < 1e-9);
         }
-        assert!((c.suivante(t + 5.0) - (t + 5.0 + 1.0 / 30.0)).abs() < 1e-9);
     }
 }

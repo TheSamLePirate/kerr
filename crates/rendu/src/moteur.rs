@@ -21,6 +21,7 @@ use crate::bornes;
 use crate::cartes::{Carte, FORMES, Pret, depuis_demi, envoyer, envoyer_bornes, envoyer_relief};
 use crate::formes::{self, Formes};
 use crate::geometrie::{Projection, Rayons, Reprojection};
+use crate::lissage::{Lissage, Sujet};
 use crate::lueur::Lueur;
 use crate::peripherique::{ErreurGpu, Peripherique};
 use crate::photometrie::{self, ALBEDO_TERRE};
@@ -32,7 +33,7 @@ use crate::terrain::{self, Cuisson, Terrain};
 use crate::tuiles::{Archive, DemandeTuile, Fines, index_vide, pile_absente, sans_horizons};
 
 const UNITE_ASTRONOMIQUE: f64 = 149_597_870_700.0;
-const LUMIERE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+pub(crate) const LUMIERE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Part de la lumière que l'optique disperse hors du point visé.
 const DISPERSION: f64 = 0.03;
 const NIVEAUX_HALO: u32 = 7;
@@ -607,6 +608,9 @@ pub struct Moteur {
     d_sortie: wgpu::BindGroupLayout,
     etoile: wgpu::RenderPipeline,
     roche: wgpu::RenderPipeline,
+    roche_lisser: wgpu::RenderPipeline,
+    roche_poser: wgpu::RenderPipeline,
+    lissage: Lissage,
     terre_eteindre: wgpu::RenderPipeline,
     /// Un programme par allure, voir `Allure`.
     terre_ajouter: [wgpu::RenderPipeline; 4],
@@ -956,6 +960,7 @@ impl Moteur {
                 include_str!("shaders/relief_lu.wgsl"),
                 terrain::REGOLITHE,
                 include_str!("shaders/roche.wgsl"),
+                include_str!("shaders/lisser.wgsl"),
             ],
         );
         let sources_terre = [
@@ -1059,9 +1064,29 @@ impl Moteur {
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         );
         let bruit = crate::bruit::niveaux();
+        let lissage = Lissage::new(p);
         Self {
             etoile: corps(&m_etoile, "dessiner", &d_etoile, couvrir),
             roche: corps(&m_roche, "dessiner", &d_roche, couvrir),
+            roche_lisser: dessin(
+                &m_roche,
+                "plein_ecran",
+                "lisser",
+                &[&d_image, &d_roche, &lissage.d],
+                None,
+                LUMIERE,
+                false,
+            ),
+            roche_poser: dessin(
+                &m_roche,
+                "plein_ecran",
+                "poser_lisse",
+                &[&d_image, &d_roche, &lissage.d],
+                Some(couvrir),
+                LUMIERE,
+                false,
+            ),
+            lissage,
             terre_eteindre: dessin(
                 &m_terre,
                 "plein_ecran",
@@ -1423,6 +1448,7 @@ impl Moteur {
         );
 
         let commence = self.sol(p, scene, &lots, d.cliche, &proj, !commence) || commence;
+        let commence = self.lisser(p, scene, &lots, d, &proj, !commence) || commence;
         // Le cache de lumière des nuages d'abord : entier après une coupe, sinon une tranche par image.
         let terre = lots
             .iter()
@@ -1710,6 +1736,57 @@ impl Moteur {
         true
     }
 
+    /// Le sol sans air de cette image, réuni aux précédentes. Rend vrai si le chronomètre est parti.
+    fn lisser(
+        &mut self,
+        p: &Peripherique,
+        scene: &SceneGpu,
+        lots: &[Lot],
+        d: &Demande<'_>,
+        proj: &Projection,
+        premier: bool,
+    ) -> bool {
+        let lot = lots
+            .iter()
+            .rfind(|l| scene.corps[l.corps].terrain.is_some())
+            .filter(|l| {
+                let present = self.cible.as_ref().is_some_and(|c| c.sol_present);
+                present && matches!(scene.corps[l.corps].genre, Genre::Roche { .. })
+            });
+        let sujet = lot.map(|l| {
+            let c = &scene.corps[l.corps];
+            Sujet {
+                numero: c.numero,
+                reprojection: c.reprojection,
+                soleil: c.vue.soleil,
+                tuiles: c.fines.iter().flatten().map(|&f| scene.fines[f].revision).sum(),
+            }
+        });
+        let taille = (proj.largeur as u32, proj.hauteur as u32);
+        self.lissage
+            .preparer(p, &self.atelier.lisse, taille, sujet, d.coupe);
+        let (Some(l), Some(c), Some((vers, avant))) = (lot, &self.cible, self.lissage.ecrire()) else {
+            return false;
+        };
+        self.ecrire_image(p, d, proj);
+        let mut e = p
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        {
+            let noir = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+            let mut r = self.passe(&mut e, 0, (premier, false), vers, noir);
+            let (x, y, largeur, hauteur) = l.rectangle;
+            r.set_scissor_rect(x, y, largeur, hauteur);
+            r.set_bind_group(0, &c.g_image, &[]);
+            r.set_bind_group(1, &scene.corps[l.corps].groupe, &[]);
+            r.set_bind_group(2, avant, &[]);
+            r.set_pipeline(&self.roche_lisser);
+            r.draw(0..3, 0..1);
+        }
+        p.queue.submit([e.finish()]);
+        true
+    }
+
     fn allure(&self, c: &CorpsGpu, proj: &Projection) -> Allure {
         let e = &self.effets;
         let Some(champ) = c.champ.filter(|_| !c.ecran && (!e.air || e.air_par_point == 0)) else {
@@ -1746,7 +1823,12 @@ impl Moteur {
             }
             vues.into_iter().map(poids).sum()
         });
-        Pres::octets() + Lueur::octets() + Aerien::octets() + self.terrain.octets() + cible
+        Pres::octets()
+            + Lueur::octets()
+            + Aerien::octets()
+            + self.terrain.octets()
+            + self.lissage.octets()
+            + cible
     }
 
     /// Marque de départ du chronomètre, pour la première passe de l'image seulement.
@@ -1848,15 +1930,18 @@ impl Moteur {
         });
         let mut r = self.passe(e, 0, (premier, true), &c.lumiere, vide);
         r.set_bind_group(0, &c.g_image, &[]);
-        r.set_bind_group(2, &c.g_volume[c.neuve][self.lueur.avant()], &[]);
+        let volume = &c.g_volume[c.neuve][self.lueur.avant()];
         r.set_bind_group(3, self.pres.lire(), &[]);
         for l in lots {
             let c = &scene.corps[l.corps];
             let (x, y, largeur, hauteur) = l.rectangle;
             r.set_scissor_rect(x, y, largeur, hauteur);
             r.set_bind_group(1, &c.groupe, &[]);
+            let lisse = self.lissage.lire(c.numero);
+            r.set_bind_group(2, lisse.unwrap_or(volume), &[]);
             let programmes: &[_] = match c.genre {
                 Genre::Etoile { .. } => &[&self.etoile],
+                Genre::Roche { .. } if lisse.is_some() => &[&self.roche_poser],
                 Genre::Roche { .. } => &[&self.roche],
                 Genre::Terre { .. } => &[
                     &self.terre_eteindre,

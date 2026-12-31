@@ -162,6 +162,7 @@ fn regolithe(l: Lieu, n: vec3f, largeur: f32, a: vec3f, versant: f32, rasant: f3
         }
     }
     // Blocs, par champs plus ou moins denses. L'ombre du plus haut traverse d'autant plus de mailles que la source est basse.
+    var roche = vec2f(0.0);
     let pas_utiles = clamp(i32(ceil((0.25 / max(rasant - versant, 0.03) + 0.4) / 0.6)) + 1, 1, 6);
     for (var i = 0; i < TAILLES_BLOCS; i++) {
         let k = BLOCS + 2 * i;
@@ -172,35 +173,36 @@ fn regolithe(l: Lieu, n: vec3f, largeur: f32, a: vec3f, versant: f32, rasant: f3
             break;
         }
         let large = select(select(large_2, large_1, i == 1), large_0, i == 0);
+        let m = maille_de(l, k);
+        let s = semer(m.cellule, l.face, 40u + u32(i));
+        let r = mix(0.06, 0.26, s.z * s.z);
+        let g = (m.dans - 0.5 - (s.xy - 0.5) * (1.0 - 2.62 * r)) * echelle;
+        let vers = x * g.x + y * g.y;
+        let rayon = r * cote;
+        var sur = false;
+        if dot(vers, vers) <= 1.7 * rayon * rayon && s.w <= densite(m.cellule, i, s.w) {
+            let b = bloc(vers / rayon, sx, sy, semer(m.cellule, l.face, 50u + u32(i)));
+            let pose = vu * (1.0 - smoothstep(0.95, 1.3, length(vers) / rayon));
+            let pierre = vu * select(vec4f(0.0), vec4f(b.xyz, b.w * rayon), b.w > 0.0);
+            let dessus = mix(vec4f(o.pente, o.hauteur), large, pose) + pierre;
+            o.pente = dessus.xyz;
+            o.hauteur = dessus.w;
+            sur = b.w > 0.0;
+            if sur {
+                roche = vec2f(vu, vu * mix(-0.10, 0.35, s.x));
+            }
+            // Un bloc plus petit se pose sur celui-ci, pas au travers.
+            large_1 = mix(large_1, large, pose) + pierre;
+            large_2 = mix(large_2, large, pose) + pierre;
+        }
         if ombre {
-            let b = horizon_des_blocs(l, i, echelle, cote, x, y, a, pas_utiles);
+            let b = horizon_des_blocs(l, i, echelle, cote, x, y, a, pas_utiles, sur);
             let h = versant + dot(large.xyz, a) + b.x * vu;
             if b.x > 0.0 && h > o.horizon {
                 o.horizon = h;
                 o.flou = largeur * b.x / b.y;
             }
         }
-        let m = maille_de(l, k);
-        let s = semer(m.cellule, l.face, 40u + u32(i));
-        if s.w > densite(m.cellule, i, s.w) {
-            continue;
-        }
-        let r = mix(0.06, 0.26, s.z * s.z);
-        let g = (m.dans - 0.5 - (s.xy - 0.5) * (1.0 - 2.62 * r)) * echelle;
-        let vers = x * g.x + y * g.y;
-        let rayon = r * cote;
-        if dot(vers, vers) > 1.7 * rayon * rayon {
-            continue;
-        }
-        let b = bloc(vers / rayon, sx, sy, semer(m.cellule, l.face, 50u + u32(i)));
-        let pose = vu * (1.0 - smoothstep(0.95, 1.3, length(vers) / rayon));
-        let pierre = vu * select(vec4f(0.0), vec4f(b.xyz, b.w * rayon), b.w > 0.0);
-        let dessus = mix(vec4f(o.pente, o.hauteur), large, pose) + pierre;
-        o.pente = dessus.xyz;
-        o.hauteur = dessus.w;
-        // Un bloc plus petit se pose sur celui-ci, pas au travers.
-        large_1 = mix(large_1, large, pose) + pierre;
-        large_2 = mix(large_2, large, pose) + pierre;
     }
     if !ombre {
         o.hauteur += ondulations(l, largeur);
@@ -208,14 +210,15 @@ fn regolithe(l: Lieu, n: vec3f, largeur: f32, a: vec3f, versant: f32, rasant: f3
     }
     // Éclairé, le sol n'a besoin que de sa pente.
     let w = penchant(l, f, largeur);
-    o.pente += w.xyz;
-    o.clarte = w.w * (1.0 + 0.3 * frais);
+    // La roche est plus rugueuse que la poudre, et un peu plus claire, chaque bloc à sa façon.
+    o.pente += w.xyz * (1.0 + 2.5 * roche.x);
+    o.clarte = w.w * (1.0 + 0.3 * frais) * (1.0 + roche.y);
     return o;
 }
 
 // Les blocs d'une taille entre ici et la source, de maille en maille. Chacun compte pour un dôme de sa hauteur. Rend aussi la distance du plus
-// haut.
-fn horizon_des_blocs(l: Lieu, i: i32, echelle: f32, cote: f32, x: vec3f, y: vec3f, a: vec3f, pas_utiles: i32) -> vec2f {
+// haut. `sur` : on est sur un bloc de cette taille, que ses facettes éclairent déjà.
+fn horizon_des_blocs(l: Lieu, i: i32, echelle: f32, cote: f32, x: vec3f, y: vec3f, a: vec3f, pas_utiles: i32, sur: bool) -> vec2f {
     // La même direction, comptée en mailles.
     let xx = dot(x, x);
     let yy = dot(y, y);
@@ -235,6 +238,9 @@ fn horizon_des_blocs(l: Lieu, i: i32, echelle: f32, cote: f32, x: vec3f, y: vec3
             continue;
         }
         derniere = m.cellule;
+        if sur && j == 0 {
+            continue;
+        }
         let s = semer(m.cellule, l.face, 40u + u32(i));
         if s.w > densite(m.cellule, i, s.w) {
             continue;
@@ -245,12 +251,13 @@ fn horizon_des_blocs(l: Lieu, i: i32, echelle: f32, cote: f32, x: vec3f, y: vec3
         let vers = a * t - (x * c.x + y * c.y);
         let rayon = r * cote;
         let long = dot(vers, a);
-        let travers = 1.0 - (dot(vers, vers) - long * long) / (rayon * rayon);
-        if long > 0.8 * rayon && travers > 0.0 {
+        // Ses flancs s'arrêtent vers les huit dixièmes de son rayon. Au pied du bloc, l'ombre est déjà pleine.
+        let travers = 1.0 - (dot(vers, vers) - long * long) / (0.7 * rayon * rayon);
+        if long > 0.0 && travers > 0.0 {
             let s2 = semer(m.cellule, l.face, 50u + u32(i));
-            let h = mix(0.40, 0.95, s2.x) * rayon * sqrt(travers) / long;
+            let h = mix(0.40, 0.95, s2.x) * rayon * sqrt(travers) / max(long, 0.3 * rayon);
             if h > haut.x {
-                haut = vec2f(h, long);
+                haut = vec2f(h, max(long, 0.3 * rayon));
             }
         }
     }
@@ -278,7 +285,7 @@ fn tailler(a: Facette, pente: vec3f, h: f32) -> Facette {
     let e = clamp(0.5 + (a.h - h) / 0.24, 0.0, 1.0);
     return Facette(mix(a.pente, pente, e), mix(a.h, h, e) - 0.12 * e * (1.0 - e));
 }
-// Un bloc à facettes : deux pans pour le dessus, six flancs, les arêtes usées. Pente, puis hauteur en rayons.
+// Un bloc à facettes : deux pans pour le dessus, six flancs, cinq épaules entre les deux, les arêtes usées. Pente, puis hauteur en rayons.
 fn bloc(p: vec3f, x: vec3f, y: vec3f, s: vec4f) -> vec4f {
     let haut = mix(0.40, 0.95, s.x);
     let g1 = (x * (s.y - 0.5) + y * (s.z - 0.5)) * 0.9;
@@ -289,6 +296,12 @@ fn bloc(p: vec3f, x: vec3f, y: vec3f, s: vec4f) -> vec4f {
         let u = x * cos(a) + y * sin(a);
         let raide = mix(1.1, 3.0, fract(s.x * f32(11 + 3 * i)));
         f = tailler(f, -raide * u, raide * (mix(0.66, 0.95, fract(s.y * f32(13 + 7 * i))) - dot(p, u)));
+    }
+    for (var i = 0; i < 5; i++) {
+        let a = (f32(i) + 0.7 * fract(s.z * f32(5 + 8 * i))) * 1.2566;
+        let u = x * cos(a) + y * sin(a);
+        let doux = mix(0.45, 0.95, fract(s.w * f32(9 + 4 * i)));
+        f = tailler(f, -doux * u, haut * mix(0.78, 1.10, fract(s.x * f32(17 + 5 * i))) + doux * (0.32 - dot(p, u)));
     }
     // Un cône ferme tout : aucun flanc ne sort de la maille.
     let loin = length(p);

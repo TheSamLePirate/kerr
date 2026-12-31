@@ -1706,7 +1706,10 @@ fn direction_de_tuile(c: Cle, x: f64, y: f64) -> Vec3 {
 
 /// Mire : la couleur d'un lieu dit où il est. Un point mal rangé, une face tournée ou une marge fausse se voient.
 fn couleur_de_mire(d: Vec3) -> [f64; 3] {
-    [d.x, d.y, d.z].map(|v| 0.5 + 0.4 * sin(8.0 * v))
+    // Des teintes qu'un sol lunaire peut avoir : le moteur corrige les autres.
+    let [r, g, b] = [d.x, d.y, d.z].map(|v| 0.5 + 0.5 * sin(8.0 * v));
+    let g = 0.35 + 0.35 * g;
+    [g * (1.01 + 0.23 * r), g, g * (0.76 + 0.23 * b)]
 }
 
 fn tuile_de_mire(cle: Cle, tournee: bool) -> Tuile {
@@ -1815,9 +1818,10 @@ fn pire_ecart_de_mire(b: &mut Banc, tournee: bool) -> (f64, [usize; 6]) {
         let distance = k - (k * k - v.vers.scalaire(v.vers) + v.rayons.0 * v.rayons.0).sqrt();
         let lieu = v.axes.appliquer(d * distance - v.vers).unitaire().unwrap();
         let attendu = couleur_de_mire(lieu);
-        let total: f64 = attendu.iter().sum();
-        for (v, a) in vu.iter().zip(attendu) {
-            pire = pire.max((f64::from(*v) / somme - a / total).abs());
+        // Rouge et bleu face au vert, en part de ce que la mire fait varier.
+        for k in [0, 2] {
+            let teinte = f64::from(vu[k]) / f64::from(vu[1]);
+            pire = pire.max((teinte - attendu[k] / attendu[1]).abs() / 0.23);
         }
         faces[face.face as usize] += 1;
     }
@@ -1838,10 +1842,12 @@ fn chaque_tuile_est_a_sa_place() {
     let (pire, faces) = pire_ecart_de_mire(&mut b, false);
     assert!(faces.iter().all(|n| *n >= 4), "faces vues : {faces:?}");
     // Les codes BC7 et le halo mêlent un peu les couleurs voisines.
-    assert!(pire < 0.015, "{pire}");
+    println!("mire : pire écart {pire:.3}");
+    assert!(pire < 0.07, "{pire}");
     // Témoin : des tuiles posées en travers sont vues.
     let (pire, _) = pire_ecart_de_mire(&mut b, true);
-    assert!(pire > 0.06, "{pire}");
+    println!("en travers : {pire:.3}");
+    assert!(pire > 0.18, "{pire}");
 }
 
 /// Une pile plus petite que ce que la vue réclame : les lectures s'arrêtent quand elle est pleine.
@@ -2004,6 +2010,63 @@ fn tuile_de_motif(cle: Cle, origine: Option<f64>) -> Tuile {
     Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
 }
 
+/// Le sol de la Lune se lisse dans le temps. En mouvement, chaque image reste celle qu'on dessinerait seule : ni traînée, ni éclat d'un autre
+/// angle.
+#[test]
+fn le_sol_lisse_suit_la_camera() {
+    let mut b = banc();
+    b.moteur.effets = effets_de_mesure();
+    let t = date(2026, 12, 18, 1, 30);
+    // Près du terminateur, là où les ombres sont longues.
+    let vue = |i: i32| {
+        let mut p = point(
+            "lune",
+            "lune",
+            (25.0 + 0.15 * f64::from(i), 5.0),
+            1.7374e6 + 150_000.0,
+            50.0,
+        );
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(35.0);
+        p
+    };
+    let pas = 14;
+    for i in 0..=pas {
+        let c = b.cliche(&vue(i), t);
+        b.suivre(&c, i == 0);
+    }
+    let c = b.cliche(&vue(pas), t);
+    // Un pas de plus sans bouger, pour lire la dernière image du mouvement presque telle quelle.
+    let suivie = b.suivre(&c, false).0;
+    let seule = b.rendre(&c).0;
+    let mut fixe = Vec::new();
+    for _ in 0..24 {
+        fixe = b.suivre(&c, false).0;
+    }
+    let (l, h) = (TAILLE.0 as usize, TAILLE.1 as usize);
+    // Par carrés de huit points : une traînée déplace de la lumière, un bord lissé n'en déplace pas.
+    let carres = |v: &[[f32; 3]]| -> Vec<f64> {
+        (0..h / 8 * (l / 8))
+            .map(|k| {
+                let (x, y) = (k % (l / 8) * 8, k / (l / 8) * 8);
+                (0..64)
+                    .map(|j| f64::from(v[(y + j / 8) * l + x + j % 8][1]))
+                    .sum::<f64>()
+                    / 64.0
+            })
+            .collect()
+    };
+    let ecart = |a: &[[f32; 3]], b: &[[f32; 3]]| {
+        let (a, b) = (carres(a), carres(b));
+        let somme: f64 = b.iter().sum();
+        a.iter().zip(&b).map(|(a, b)| (a - b).abs()).sum::<f64>() / somme
+    };
+    let (mouvement, immobile) = (ecart(&suivie, &seule), ecart(&fixe, &seule));
+    println!("écart en mouvement {mouvement:.4}, immobile {immobile:.4}");
+    assert!(seule.iter().any(|x| x[1] > 0.0));
+    assert!(mouvement < 0.01 && immobile < 0.01, "{mouvement} {immobile}");
+}
+
 /// Les hauteurs du sol se gardent d'une image à l'autre. Des tuiles arrivent une par une, se fondent et se remplacent : à la fin, le sol est
 /// celui qu'on calcule d'un coup, toutes tuiles présentes.
 #[test]
@@ -2071,6 +2134,8 @@ fn le_sol_garde_suit_ses_tuiles() {
         for i in 0..12 {
             dessiner(b, &mut gpu, 1.0, !une_par_une && i == 0);
         }
+        // Sans les images d'avant : le sol seul, tel que ses hauteurs gardées le dessinent.
+        dessiner(b, &mut gpu, 0.0, true);
         (posees, b.moteur.luminances(&b.p).unwrap())
     };
     let (posees, suivi) = voir(true);
@@ -2416,6 +2481,23 @@ fn on_se_pose_sur_la_lune() {
         l.iter().filter(|l| l[1] < 1.0).count() as f64 / l.len() as f64
     };
     let (pose, dessous) = (vide(0.0), vide(1.9));
+    // Immobile, les prises s'ajoutent : les bords d'ombre et les cailloux perdent leur escalier, sans que la lumière change.
+    let c = b.cliche(&p, t);
+    let marches = |l: &[[f32; 3]]| {
+        let somme: f64 = l.iter().map(|x| f64::from(x[1])).sum();
+        // Un point plus clair ou plus sombre que ses deux voisins : l'escalier, pas la pente.
+        let sauts: f64 = l
+            .windows(3)
+            .map(|x| f64::from((2.0 * x[1][1] - x[0][1] - x[2][1]).abs()))
+            .sum();
+        (sauts / somme, somme)
+    };
+    let seule = marches(&b.rendre(&c).0);
+    let mut lissee = seule;
+    for _ in 0..24 {
+        lissee = marches(&b.suivre(&c, false).0);
+    }
+    println!("marches : {:.4} seule, {:.4} lissée", seule.0, lissee.0);
     println!(
         "sans sol : {:.3} % debout, {:.1} % dessous",
         100.0 * pose,
@@ -2423,6 +2505,10 @@ fn on_se_pose_sur_la_lune() {
     );
     b.gpu = vraie;
     assert!(pose < 1e-4 && dessous > 0.1, "{pose} {dessous}");
+    assert!(
+        lissee.0 < 0.85 * seule.0 && (lissee.1 / seule.1 - 1.0).abs() < 0.01,
+        "{seule:?} {lissee:?}"
+    );
 }
 
 /// Une tuile au mètre tombe à sa place, la caméra à mille mètres du sol. Le lieu passe par le maillage, la distance, puis la

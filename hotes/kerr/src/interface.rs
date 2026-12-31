@@ -6,8 +6,9 @@ use kerr_rendu::texte::{Couleur, Page, Plume, Police};
 use kerr_vue::cliche::Cliche;
 
 const CLAIR: Couleur = [0.93, 0.95, 0.98, 1.0];
-const DOUX: Couleur = [0.72, 0.78, 0.86, 0.85];
-const DISCRET: Couleur = [0.62, 0.68, 0.76, 0.6];
+// Le texte se lit sur l'espace noir comme sur un sol lunaire en plein soleil : clair, et cerné de sombre. La taille dit l'importance.
+const DOUX: Couleur = [0.88, 0.92, 0.97, 1.0];
+const DISCRET: Couleur = [0.78, 0.83, 0.89, 0.92];
 const ALERTE: Couleur = [1.0, 0.72, 0.38, 1.0];
 const VOILE: Couleur = [0.02, 0.03, 0.05, 0.78];
 

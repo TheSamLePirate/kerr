@@ -1004,10 +1004,12 @@ impl Application {
         self.montree = suivie.then_some(presentee);
         let _ = g.p.device.poll(wgpu::PollType::Poll);
         let fin = self.horloge.maintenant();
+        let travail = (dessinee - debut) - (pris - attente);
         if self.contexte.chargement.is_none() {
             let gpu: Duration = g.moteur.durees().map_or(Duration::ZERO, |d| d.iter().sum());
             // Une image d'avance de plus laisse le processeur et le GPU travailler ensemble.
-            let processeur = ((fin - debut) - (pris - attente)).en_secondes();
+            // L'envoi n'est pas du travail : il attend une carte en retard, et compterait son temps deux fois.
+            let processeur = travail.en_secondes();
             let cout = if self.options.avance > 1 {
                 processeur.max(gpu.as_secs_f64())
             } else {
@@ -1024,7 +1026,7 @@ impl Application {
                 Image {
                     periode,
                     attente: pris - attente,
-                    processeur: (fin - debut) - (pris - attente),
+                    processeur: travail,
                     dessin: dessinee - pris,
                     envoi: fin - dessinee,
                     gpu: g.moteur.durees(),

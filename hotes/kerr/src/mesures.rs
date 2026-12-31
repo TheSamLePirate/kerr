@@ -20,10 +20,11 @@ pub struct Image {
     pub periode: Duree,
     /// Attente d'une image libre de l'écran.
     pub attente: Duree,
-    /// Travail du processeur, hors attente de l'écran.
+    /// Travail du processeur, hors attente de l'écran et de la carte.
     pub processeur: Duree,
-    /// Ce que ce travail contient : préparer l'image, puis la remettre à l'écran.
+    /// Dans ce travail, préparer les commandes de la carte.
     pub dessin: Duree,
+    /// Après lui, remettre l'image. Une carte en retard s'attend ici.
     pub envoi: Duree,
     pub gpu: Option<Durees>,
 }

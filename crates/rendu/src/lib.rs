@@ -12,6 +12,7 @@ pub mod fenetre;
 pub mod formes;
 mod geometrie;
 mod hauteurs;
+mod lissage;
 mod lueur;
 pub mod moteur;
 pub mod peripherique;

@@ -2,6 +2,21 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · La Lune sans escaliers, des blocs qui ressemblent à des blocs, un rythme juste
+
+- **Lissage dans le temps du sol lunaire** (`lissage.rs`, `lisser.wgsl`). Un point d'image couvrait des bords d'ombre et des cailloux plus petits que lui : escaliers, scintillement au loin. Chaque image prend maintenant une prise un peu à côté et la réunit aux précédentes, ramenées à leur place. Le sol ne bouge pas : sa distance suffit à refuser une ancienne valeur, sans les réglages de voisinage des nuages. Un dixième de neuf par image en mouvement, jusqu'à trente-deux images réunies à l'arrêt.
+- **L'éclat suit le regard.** Un sol poudreux renvoie la lumière selon l'angle entre le Soleil et l'œil : l'ancienne valeur est ramenée à l'angle d'aujourd'hui. Sans cela, l'essai voyait 7,8 % d'écart en mouvement ; 0,2 % maintenant, et 3,9 % si l'on oublie le chemin de la caméra.
+- **Blocs.** Cinq épaules de plus entre le dessus et les flancs, une roche plus rugueuse que la poudre, plus ou moins claire selon le bloc. Leur ombre partait à 0,8 rayon du centre et dessinait une pointe de flèche : elle part du pied, à leur vraie largeur. Même forme au processeur, écart au GPU inchangé.
+- **Taches turquoise.** Dans la carte de couleur, le rouge y tombe à 0,58 fois le vert. Or tout sol lunaire renvoie davantage le rouge que le bleu : la teinte est bornée à ce qu'un sol peut être.
+- **Rythme** (relevé de la session Terre sur Mac mini). 63 images par seconde sur un écran à 60 : les heures sont maintenant exactes à tous les rythmes. Une marche à trois rafraîchissements sur 60 Hz, soit 20 images par seconde : le plancher se compte en temps, trente images par seconde. L'attente de la carte à l'envoi comptait comme du travail du processeur, jusqu'à 30 ms : elle a sa colonne.
+- **Une règle cassée, puis réparée.** Le découpage à la vraie taille des mailles laissait une parcelle changer de forme trop tôt au bord d'une voisine, de 1 à 3 %, un cas sur mille. Mes tirages ne l'avaient pas vu, ceux de la CI oui. Portée minimale à 7 côtés au lieu de 6 : aucun cas sur vingt mille.
+- **Mesures, Mac mini M1** (session Terre, sur `1d9a406`, avant ce lot). Lune debout 32,3 → 13,3 ms, en regardant ses pieds 44,4 → 23,5. Tour sur soi-même à Tycho, dans l'application : 18,3 → 50,0 images par seconde. Chamonix, `outils/tour.sh`, immobile 34,9 → 31,8, vite 38,4 → 36,6.
+- **Descente jouée dans l'application, M1 Max, ce lot.** Images par seconde depuis l'orbite, à l'approche, à l'arrivée, en tournant au sol, à la remontée. Lune : 119, 120, 96, 100, 113 (90, 116, 71, 48, 69 avant). Chamonix : 76, 74, 85, 60, 61 (34 au sol avant). La cible de soixante est tenue sur tout ce trajet, niveau « équilibré ».
+- **Une tuile qui arrive** laissait l'ancien sol lunaire visible une demi-seconde : le lissage ne garde alors que trois images. Vu par `le_sol_garde_suit_ses_tuiles`.
+- **Textes lisibles sur un sol clair** : plus clairs, cernés de sombre.
+- **Coût du lissage, M1 Max.** 0,6 ms debout, 0,9 en regardant ses pieds, 32 Mio en 1 920 × 1 080.
+- **Limites.** La Terre n'est pas lissée ainsi : son sol se mêle à l'air et aux nuages. Direct3D 12 par la CI seulement.
+
 ## 2026-12-31 · J03 · Un sol calculé une fois
 
 - **Trouvé en mesurant.** Debout sur la Lune, le détail inventé coûtait 15 ms sur 17, et presque tout dans la forme, pas dans la lumière : chaque sommet du maillage cherchait sa tuile, la lisait sur neuf points et y ajoutait douze tailles de cratères, à chaque image, pour un sol qui ne bouge pas.
