@@ -72,14 +72,17 @@ class Globe:
 
     def raccord(self, tolerance, gain=False):
         """À 60°, la bande et les calottes disent la même chose, sinon une orientation est fausse."""
-        lon = np.linspace(0, 2 * np.pi, 5000, endpoint=False)
+        # Moyennes sur 4 km le long du parallèle : le grain propre à chaque mesure ne dit rien de l'orientation.
+        lon = np.linspace(0, 2 * np.pi, 40000, endpoint=False)
+        lisser = lambda v: np.where(v == 0, np.nan, v).reshape(-1, 32).mean(1)
         for signe in (1, -1):
             a = self.lire(lon, np.full_like(lon, signe * (np.pi / 3 - 1e-5)))
             b = self.lire(lon, np.full_like(lon, signe * (SEUIL + 1e-6)))
-            bon = (a != 0) & (b != 0)
+            a, b = lisser(a), lisser(b)
+            bon = np.isfinite(a) & np.isfinite(b)
             # La couleur ne sert que rapportée à sa moyenne locale : un éclairage différent des calottes est sans effet.
             g = np.median(b[bon]) / np.median(a[bon]) if gain else 1
-            e, tournee = np.median(np.abs(a * g - b)[bon]), np.median(np.abs(a * g - np.roll(b, 1250))[bon])
+            e, tournee = np.median(np.abs(a * g - b)[bon]), np.median(np.abs(a * g - np.roll(b, len(b) // 4))[bon & np.roll(bon, len(b) // 4)])
             print(f"raccord à {60 * signe}° : écart médian {e:.4g}, {tournee:.4g} si la calotte tournait d'un quart, gain {g:.4f}", flush=True)
             assert e < tolerance and e < tournee / 3
 
