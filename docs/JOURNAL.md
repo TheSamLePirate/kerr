@@ -2,6 +2,10 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Filets verticaux du cirrus : une cause écartée
+
+- Je croyais qu'ils venaient du bruit qui décale la lecture de la carte. Lissé à 0,5 puis à 1,2 km, le filet reste au même endroit. Rien n'est changé. Il faut chercher dans les colonnes mesurées (sommet, base, part de glace), avec le vent.
+
 ## 2026-12-31 · J03 · Nuages : éclairer ensemble
 
 - **Mesuré.** En avion, éclairer coûtait 4,5 ms sur 9, alors qu'un rayon n'éclaire que 1,6 point. Dans un paquet de 32 rayons, chacun éclairait à un tour différent, et tous attendaient.
