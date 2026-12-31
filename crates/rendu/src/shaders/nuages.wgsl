@@ -177,6 +177,8 @@ const VIDE = vec4f(-0.5, 0.0, 0.3, 0.5);
 // Hauteur des petits bourgeons, et largeur du bord, pour un nuage de taille un [km].
 const RIDE = 1.7;
 const BORD = 0.13;
+// Taille prêtée à un voile de glace : plus petite que celle de tout nuage à bourgeons, elle les en prive.
+const TAILLE_GLACE = 0.12;
 // Une case garde un bourgeon s'il est au moins aussi large qu'elle.
 const GARDE = 0.035;
 // Bourgeons moyens dont la période tombe dans l'intervalle voulu de finesses : ceux que la case garde, ou les autres.
@@ -243,13 +245,16 @@ fn sculpter(p: vec3f, large: f32, garde: f32, coeur: f32) -> vec4f {
         let penche = plan + vec3f(1.4 * plan.y, 0.24 * sin(0.75 * plan.x + 0.48 * plan.z), 0.0);
         let l = textureSampleLevel(grain, repete, penche * vec3f(0.026, 0.30, 0.119) + 0.069 * (m.rga - 0.5), max(log2(large * 0.119 * 96.0), 0.0));
         let f = textureSampleLevel(grain, repete, penche * vec3f(0.049, 0.72, 0.33) + 0.041 * (l.rgb - 0.5), max(log2(large * 0.33 * 96.0), 0.0));
-        let lignes = 0.48 * (l.r - 0.5) + 0.26 * cellule(l) + 0.18 * cellule(f) + 0.16 * (f.r - 0.5);
-        // Même pente que celle du bord des plus petits bourgeons.
+        let fins = textureSampleLevel(grain, repete, penche * vec3f(0.11, 1.4, 1.02) + 0.05 * (f.rgb - 0.5), max(log2(large * 1.02 * 96.0), 0.0));
+        let lignes = 0.48 * (l.r - 0.5) + 0.24 * cellule(l) + 0.22 * cellule(f) + 0.18 * (f.r - 0.5) + 0.16 * cellule(fins) + 0.10 * (fins.r - 0.5);
+        // Même pente que celle du bord d'un nuage de cette taille.
         let voile = 2.5 * (1.15 * lignes + 0.62 * (k.c - 0.55) + 0.16) - 1.2 * (1.0 - profil(clamp(x, 0.0, 1.0), k));
         let loin = 0.001 * max(h - k.sommet, k.base - h);
-        d = mix(d, -0.018 + 0.103 * voile - max(loin, 0.0), k.glace);
+        d = mix(d, -0.018 + (BORD * TAILLE_GLACE + 0.038) * voile - max(loin, 0.0), k.glace);
     }
-    return vec4f(d, max(extinction_moyenne(k), coeur * (1.0 - k.glace)), mix(taille, 0.22, k.glace), clamp(x, -8.0, 8.0));
+    // Un voile mesuré mince reste mince : le ciel se voit à travers.
+    let coeur_ici = coeur * (1.0 - smoothstep(0.0, 0.4, k.glace)) * smoothstep(0.8, 6.0, k.tau);
+    return vec4f(d, max(extinction_moyenne(k), coeur_ici), mix(taille, TAILLE_GLACE, k.glace), clamp(x, -8.0, 8.0));
 }
 // Part de l'extinction du cœur et distance au bord, une fois ajoutés les bourgeons que la forme n'a pas gardés.
 // z : creux (−1) ou crête (1) des petits bourgeons.
@@ -271,7 +276,7 @@ fn finir(f: vec4f, q: vec3f, large: f32, garde: f32) -> vec3f {
                 ride += 0.075 * cellule(grain_a(q + 0.005 * (f2.rab - 0.5), 0.105, large));
             }
         }
-        d += min(taille, 0.7) * RIDE * ride;
+        d += min(taille, 0.7) * RIDE * ride * smoothstep(TAILLE_GLACE, 0.22, taille);
         creux = clamp(5.0 * ride, -1.0, 1.0);
     }
     return vec3f(smoothstep(-0.018, BORD * taille + 0.02, d) * 1.25, d, creux);
@@ -451,8 +456,10 @@ fn eclairer_pres_de(p: vec3f, k: Goutte, u: vec3f, mu: f32, c: f32, direct: vec3
     let abri = 1.0 + 0.26 * k.bosse;
     // Ce qui rebondit partout dans le nuage ressort par toutes ses faces, moins par la base. De loin, cette part domine.
     let m_haut = max(mu, 0.0);
-    let repandue = REPANDUE * UNITE_LUEUR / PI * m_haut * renvoi(k.tau / (0.35 + m_haut)) * mix(0.30, 1.0, smoothstep(0.0, 0.7, k.x)) * mix(0.55, 1.0, ici.g);
-    return (direct * (repandue * abri + FRANC * phase_nuage(c) * exp(-tau) + ECLAT * (rebonds + voisins) * abri) + fond * abri) * (epaule / UNITE_LUEUR);
+    let repandue = REPANDUE * UNITE_LUEUR / PI * m_haut * renvoi(k.tau / (0.35 + m_haut)) * mix(0.30, 1.0, smoothstep(0.0, 0.7, k.x)) * mix(0.32, 1.0, ici.g) * (1.0 + 0.2 * k.bosse);
+    // Dans un voile mince, la lumière ne rebondit presque pas : elle le traverse, ou repart au premier choc.
+    let epais = 1.0 - 0.9 * exp(-k.tau / 3.5);
+    return (direct * (repandue * abri + FRANC * phase_nuage(c) * exp(-tau) + ECLAT * epais * (rebonds + voisins) * abri) + fond * abri * mix(0.6, 1.0, epais)) * (epaule / UNITE_LUEUR);
 }
 fn eclairer_loin(p: vec3f, k: Goutte, u: vec3f, mu: f32, c: f32, direct: vec3f, ciel_ici: vec3f, largeur: f32, visible: f32) -> vec3f {
     var tau = 0.0;
@@ -572,7 +579,7 @@ fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volu
         var p = r.q + r.d * s;
         // Un point s'élargit avec la distance : fin près de la caméra, il suit l'image au loin.
         let largeur = point_a(r, s);
-        let fin = serre * max(0.55 * largeur, 45.0 * m + min(0.008 * max(s - r.camera - 4.0e3 * m, 0.0), 350.0 * m));
+        let fin = serre * max(0.55 * largeur, min(45.0 * m, 9.0 * m + 0.03 * (s - r.camera)) + min(0.008 * max(s - r.camera - 4.0e3 * m, 0.0), 350.0 * m));
         let vertical = dot(r.d, normalize(p));
         if clair {
             let sur = vide_sur(p, normale(p), vertical);
