@@ -576,11 +576,11 @@ struct Marche {
     ciel: vec3f,
     eclaire_a: f32,
 };
-fn recevoir(e: ptr<function, Marche>, r: Rayon, p: vec3f) {
-    if abs((*e).s - (*e).eclaire_a) <= 800.0 * corps.a.x + 0.02 * ((*e).s - r.camera) {
+fn recevoir(e: ptr<function, Marche>, r: Rayon, p: vec3f, s: f32) {
+    if abs(s - (*e).eclaire_a) <= 800.0 * corps.a.x + 0.02 * (s - r.camera) {
         return;
     }
-    (*e).eclaire_a = (*e).s;
+    (*e).eclaire_a = s;
     let soleil = corps.lumieres[0];
     let haut = length(p);
     let n = p / haut;
@@ -601,11 +601,63 @@ fn recevoir(e: ptr<function, Marche>, r: Rayon, p: vec3f) {
     (*e).ciel = ciel_ici;
     (*e).direct = recu * vers_source(haut, (*e).mu, corps.lumieres[j].direction.w);
 }
-// Traverse `pas` d'un nuage de cette extinction et de cette lumière.
-fn avancer(e: ptr<function, Marche>, extinction: f32, pas: f32, source: vec3f) -> f32 {
+// Points à éclairer, notés pendant la marche. Les rayons d'un paquet n'entrent pas dans un nuage au même tour : éclairés
+// sur-le-champ, chacun ferait attendre les autres. Éclairés après la marche, ils le sont ensemble.
+const NOTES = 5;
+// Au-dessous de cette part de l'image, un point se fond dans le suivant, s'il est tout près.
+const PART_NOTE = 0.2;
+struct Note {
+    // Abscisse, extinction, creux et hauteur dans la colonne, épaisseur de la colonne, chacun multiplié par le poids.
+    a: vec4f,
+    tau: f32,
+    // Part de l'image que ce point occupe.
+    poids: f32,
+};
+struct Carnet {
+    notes: array<Note, NOTES>,
+    combien: i32,
+};
+// `ecart` : distance au plus entre deux points dont la moyenne a un sens.
+fn noter(o: ptr<function, Carnet>, s: f32, k: Goutte, vu: f32, ecart: f32) {
+    var i = (*o).combien - 1;
+    var n = Note(vec4f(0.0), 0.0, 0.0);
+    var pres = true;
+    if i >= 0 {
+        n = (*o).notes[i];
+        pres = abs(s * n.poids - n.a.x) <= ecart * n.poids;
+    }
+    if i < 0 || (i < NOTES - 1 && (n.poids > PART_NOTE || !pres)) {
+        i++;
+        (*o).combien = i + 1;
+        n = Note(vec4f(0.0), 0.0, 0.0);
+        pres = true;
+    }
+    let neuve = Note(vu * vec4f(s, k.extinction, k.bosse, k.x), vu * k.tau, vu);
+    let poids = n.poids + vu;
+    if pres {
+        (*o).notes[i] = Note(n.a + neuve.a, n.tau + neuve.tau, poids);
+    } else {
+        // Entre deux nuages, la moyenne tomberait dans l'air clair : le plus visible des deux points vaut pour l'autre.
+        var garde = n;
+        if vu > n.poids { garde = neuve; }
+        let part = poids / max(garde.poids, 1.0e-9);
+        (*o).notes[i] = Note(garde.a * part, garde.tau * part, poids);
+    }
+}
+fn note_lue(n: Note) -> Goutte {
+    let v = 1.0 / max(n.poids, 1.0e-9);
+    var k = Goutte();
+    k.extinction = n.a.y * v;
+    k.bosse = n.a.z * v;
+    k.x = n.a.w * v;
+    k.tau = n.tau * v;
+    return k;
+}
+
+// Traverse `pas` d'un nuage de cette extinction. Rend la part de l'image qu'il occupe.
+fn avancer(e: ptr<function, Marche>, extinction: f32, pas: f32) -> f32 {
     let etape = exp(-extinction * pas);
     let vu = (*e).passe * (1.0 - etape);
-    (*e).lumiere += vu * source;
     (*e).place += vu * (*e).s;
     (*e).poids += vu;
     (*e).passe *= etape;
@@ -656,7 +708,7 @@ fn au_milieu(k: Goutte, o: Retour, saut: f32, encore: f32) -> f32 {
 // Nuages des volumes proches. Les rayons avancent par paquets sur le GPU, et chaque tour coûte à tous ce que fait le plus
 // lent. Une seule boucle plate, où chacun fait un petit pas par tour, coûte moitié moins que des boucles dans des boucles.
 // Attendre que des voisins demandent la même chose (Aila et Laine, HPG 2009) n'a rien apporté de plus.
-fn marcher_pres(e: ptr<function, Marche>, r: Rayon, b: f32, graine: f32, serre: f32) {
+fn marcher_pres(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, b: f32, graine: f32, serre: f32) {
     let m = corps.a.x;
     if proches[0].etat.x <= 0.0 {
         return;
@@ -715,10 +767,12 @@ fn marcher_pres(e: ptr<function, Marche>, r: Rayon, b: f32, graine: f32, serre: 
         retour = Retour(0.0, 1.0e9, 0);
         dedans += 1.0;
         // Dans un nuage dense, ce qu'on voit vient du premier libre parcours, pas du milieu du pas.
-        let q = r.q + r.d * ((*e).s + min(0.5 * pas, 0.7 / k.extinction));
-        recevoir(e, r, q);
-        let source = eclairer_pres_de(q, k, (*e).u, (*e).mu, dot(r.d, (*e).u), (*e).direct, (*e).ciel, largeur, relire_pres(q, (*e).u, 0.0).v);
-        avancer(e, k.extinction, pas, source);
+        let vu_a = (*e).s + min(0.5 * pas, 0.7 / k.extinction);
+        noter(o, vu_a, k, avancer(e, k.extinction, pas), 4.0 * fin);
+        if serre < 1.0 {
+            // Une image de contrôle éclaire chaque point, sans carnet.
+            eclairer_notes(e, o, r, true);
+        }
         if (*e).passe < RESTE {
             return;
         }
@@ -727,7 +781,7 @@ fn marcher_pres(e: ptr<function, Marche>, r: Rayon, b: f32, graine: f32, serre: 
 
 // Au-delà des volumes proches, la forme se calcule sur place. Le rayon saute l'air vide à coup sûr, cherche le bord d'un
 // nuage par moitiés, puis avance à petits pas.
-fn marcher_loin(e: ptr<function, Marche>, r: Rayon, b: f32, pas_max: i32, graine: f32, serre: f32) {
+fn marcher_loin(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, b: f32, pas_max: i32, graine: f32, serre: f32) {
     let m = corps.a.x;
     // Vrai tant que rien ne dit que ce ciel porte des nuages.
     var clair = true;
@@ -822,12 +876,34 @@ fn marcher_loin(e: ptr<function, Marche>, r: Rayon, b: f32, pas_max: i32, graine
         retour = Retour(0.0, 1.0e9, 0);
         dedans += 1.0;
         // Dans un nuage dense, ce qu'on voit vient du premier libre parcours, pas du milieu du pas.
-        p = r.q + r.d * ((*e).s + min(0.5 * pas, 0.7 / k.extinction));
-        recevoir(e, r, p);
-        let source = eclairer_loin(p, k, (*e).u, (*e).mu, dot(r.d, (*e).u), (*e).direct, (*e).ciel, largeur);
-        let vu = avancer(e, k.extinction, pas, source);
+        let vu_a = (*e).s + min(0.5 * pas, 0.7 / k.extinction);
+        let vu = avancer(e, k.extinction, pas);
+        noter(o, vu_a, k, vu, 2.0 * fin);
+        if serre < 1.0 {
+            eclairer_notes(e, o, r, false);
+        }
         (*e).trouble += vu * (1.0 - min(renvoi(k.tau / (0.35 + max(-vertical, 0.12))) / couvre(k.tau), 1.0));
     }
+}
+
+fn eclairer_notes(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, pres: bool) {
+    for (var i = 0; i < (*o).combien; i++) {
+        let n = (*o).notes[i];
+        let k = note_lue(n);
+        let s = n.a.x / max(n.poids, 1.0e-9);
+        let q = r.q + r.d * s;
+        let largeur = point_a(r, s);
+        recevoir(e, r, q, s);
+        let c = dot(r.d, (*e).u);
+        var source: vec3f;
+        if pres {
+            source = eclairer_pres_de(q, k, (*e).u, (*e).mu, c, (*e).direct, (*e).ciel, largeur, relire_pres(q, (*e).u, 0.0).v);
+        } else {
+            source = eclairer_loin(q, k, (*e).u, (*e).mu, c, (*e).direct, (*e).ciel, largeur);
+        }
+        (*e).lumiere += n.poids * source;
+    }
+    (*o).combien = 0;
 }
 
 fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volume {
@@ -835,9 +911,12 @@ fn traverser_nuages(r: Rayon, a: f32, b: f32, pas_max: i32, graine: f32) -> Volu
     // Au-delà du budget courant, les pas se resserrent d'autant : une image de contrôle va plus fin, pas plus loin.
     let serre = min(20.0 / image.arriere.w, 1.0);
     TIRAGE = 0.9 * graine;
-    marcher_pres(&e, r, b, graine, serre);
+    var o: Carnet;
+    marcher_pres(&e, &o, r, b, graine, serre);
+    eclairer_notes(&e, &o, r, true);
     TIRAGE = 0.0;
-    marcher_loin(&e, r, b, pas_max, graine, serre);
+    marcher_loin(&e, &o, r, b, pas_max, graine, serre);
+    eclairer_notes(&e, &o, r, false);
     var v: Volume;
     v.lumiere = e.lumiere;
     // De près, un nuage cache le sol. De loin, sa lumière et celle du sol se mêlent dans un même point.
