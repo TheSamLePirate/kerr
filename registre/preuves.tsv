@@ -30,3 +30,4 @@ KR-9	crates/rendu/src/terrain.rs::pas_de_fente_entre_niveaux	Lieux tirés au sor
 KR-10	crates/rendu/tests/scene.rs::on_se_pose_sur_la_lune	Relief d'essai. Le défaut est vu 1,9 m plus bas
 KR-11	crates/rendu/src/regolithe.rs::le_meme_sol_que_le_gpu	Quatre mille lieux. Relecture : 500 000 lieux, deux au-delà d'un centimètre, 25 cm au pire
 KR-12	crates/rendu/tests/scene.rs::les_cretes_n_ont_pas_de_marches	Relief d'essai, jugé contre la même vue calculée quatre fois plus grande
+KR-13	crates/rendu/tests/scene.rs::les_sauts_ne_ratent_aucun_nuage	Défaut remis : pire carré à 0,163, pour 0,12 permis

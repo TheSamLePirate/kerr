@@ -265,11 +265,14 @@ fn sculpter(p: vec3f, large: f32, garde: f32, coeur: f32) -> vec4f {
         var a = vec4f(0.5, 0.38, 0.38, 0.38);
         if visible(6.8, large) { a = grain_a(q + 0.44 * (m.brg - 0.5), 6.8, large); }
         let pli = taille * (0.49 * (a.rbg - 0.5) + 0.28 * (m.gbr - 0.5));
-        let nq = normale(p + pli / km);
+        // À l'horizontale, le pli suit la largeur des bourgeons, pas l'épaisseur du nuage : sinon un nuage mince garde des bords en billes.
+        let v = grain_a(n * km + 5.3, 19.0, large);
+        let large_pli = 1.9 * vec3f(m.r - 0.5, v.r - 0.5, m.r - v.r) + 1.1 * vec3f(a.r - 0.5, a.g - 0.38, 0.5 - a.r) + 0.4 * (a.brg - 0.42);
+        let nq = normale(p + (pli + large_pli) / km);
         let xq = clamp((h + 1000.0 * dot(pli, n) - k.base) / e, 0.0, 1.0);
         // Bancs et trous de dizaines de kilomètres, sans changer la couverture moyenne.
         let banc = textureSampleLevel(grain, repete, n * km / 71.0, max(log2(large / 71.0 * 96.0), 0.0)).r - 0.5;
-        let c = clamp(k.c + 3.2 * banc * k.c * (1.0 - k.c), 0.0, 1.0);
+        let c = clamp(k.c + (3.2 * banc + 2.4 * (v.r - 0.5)) * k.c * (1.0 - k.c), 0.0, 1.0);
         let w = familles_de(k);
         let niveau = max(log2(large / PAVE * 192.0) + 0.2, 0.0);
         let bords = lire_dalle(dalle(nq), xq, niveau) - seuils(c, niveau);
@@ -277,8 +280,10 @@ fn sculpter(p: vec3f, large: f32, garde: f32, coeur: f32) -> vec4f {
         let etire = clamp(vec4f(0.001 * e) / formes.epaisseurs, vec4f(0.35), vec4f(1.6));
         d = dot(w, bords * etire);
         // Une nappe pleine n'a pas de trou : ses galets ne creusent plus que le dessus.
+        let creuse = dot(w, bords);
         let pleine = smoothstep(0.80, 0.995, c);
-        let dessus = 0.74 + 0.42 * clamp(dot(w, bords), -0.7, 0.55) + 0.55 * (m.r - 0.5);
+        // Jamais plus profond qu'un nuage moyen : entre deux tours d'orage, des puits de trois kilomètres se répétaient avec le pavé.
+        let dessus = 1.0 - min(4500.0 / e, 1.0) * (0.26 - 0.42 * clamp(creuse, -0.7, 0.55) - 0.55 * (m.r - 0.5));
         d = mix(d, max(d, 0.001 * e * min(dessus - x, 0.6)), pleine);
         d += taille * (0.58 * (m.r - 0.5) + 0.52 * cellule(a) + 0.23 * (a.r - 0.5) + bourgeons(q, large, garde, 1.0e9));
         // La condensation commence à une altitude : le dessous est plat, à peine rongé. Au-dessus du sommet, l'air sec.
@@ -525,9 +530,31 @@ fn eclairer_pres_de(p: vec3f, k: Goutte, u: vec3f, mu: f32, c: f32, direct: vec3
 fn eclairer_loin(p: vec3f, k: Goutte, u: vec3f, mu: f32, c: f32, direct: vec3f, ciel_ici: vec3f, largeur: f32) -> vec3f {
     // Une prise toute proche creuse les bourgeons, le cache de lumière fait le reste du trajet.
     let avant = max(70.0 * corps.a.x, min(0.6 * largeur, 1.0 / k.extinction));
-    var tau = goutte(p + u * (0.6 * avant), max(largeur, avant)).extinction * avant;
+    // Le cache ne sait rien sous quelques kilomètres : une seconde prise, plus loin et plus large, donne aux bourgeons et aux tours
+    // l'ombre qu'ils se font.
+    let km = 0.001 / corps.a.x;
+    let q1 = p + u * (0.6 * avant);
+    let q2 = p + u * (7.8 * avant);
+    let larges = vec2f(max(largeur, avant), max(largeur, 3.0 * avant)) * km;
+    let s1 = sculpter(q1, larges.x, 0.0, 0.0);
+    let s2 = sculpter(q2, larges.y, 0.0, 0.0);
+    let f1 = finir(s1, q1 * km, larges.x, 0.0);
+    let f2 = finir(s2, q2 * km, larges.y, 0.0);
+    // Densité de chaque prise : celle du point éclairé change trop vite au bord d'un nuage.
+    var tau = (f1.x * s1.y + 9.4 * f2.x * s2.y) / corps.a.x * avant;
+    let jusque = 13.0 * avant;
+    // Pente du dessus vers la source, d'après la distance au bord : la face d'une bosse tournée vers elle reçoit plus que l'autre.
+    // Un nuage épais répand la lumière sur cent mètres : le passage de la face claire à la sombre est doux.
+    // Hors de la carte, aucune distance n'est connue : pas de pente.
+    var face = 1.0;
+    if s1.y > 0.0 && s2.y > 0.0 {
+        let vers = (f1.y - f2.y) / (7.2 * avant * km);
+        face = clamp((0.3 + smoothstep(-0.4, 1.1, vers)) / (0.3 + smoothstep(-0.4, 1.1, mu)), 0.35, 1.45);
+        // Au fond du nuage, la distance au bord ne dit plus de quel côté il penche.
+        face = mix(face, 1.0, smoothstep(0.10, 0.4, f1.y));
+    }
     let ici = place_lueur(p);
-    let loin = place_lueur(p + u * avant);
+    let loin = place_lueur(p + u * jusque);
     var ouvert = mix(0.35, 1.0, k.x);
     var bas_libre = 0.5;
     if loin.w > 0.5 {
@@ -553,7 +580,7 @@ fn eclairer_loin(p: vec3f, k: Goutte, u: vec3f, mu: f32, c: f32, direct: vec3f, 
     fond *= abri * 1.25 * renvoi(k.tau / 1.35) / couvre(k.tau);
     let accord = accord_colonne(k.tau, mu);
     // Le bas d'un nuage épais ne reçoit que ce qui a traversé.
-    let repandue = accord.y * mix(1.0 - renvoi(k.tau), 1.0, smoothstep(0.0, 0.6, k.x)) * smoothstep(-0.12, 0.35, mu);
+    let repandue = accord.y * mix(1.0 - renvoi(k.tau), 1.0, smoothstep(0.0, 0.6, k.x)) * smoothstep(-0.12, 0.35, mu) * face;
     return (direct * ((phase * exp(-tau) + rebonds) * accord.x + repandue * abri) + fond) / UNITE_LUEUR;
 }
 
@@ -855,8 +882,9 @@ fn marcher_loin(e: ptr<function, Marche>, o: ptr<function, Carnet>, r: Rayon, b:
         if clair {
             let sur = vide_sur(p, normale(p), vertical);
             if sur > 0.25 * fin {
-                // Arrivée à une place tirée au sort dans le premier pas : sinon toutes s'alignent en marches.
-                (*e).s += sur + graine * 0.5 * fin;
+                // Arrivée à une place tirée au sort dans le premier pas : sinon toutes s'alignent en marches. Pas plus loin : un rayon
+                // sur douze enjambait une nappe mince, et le ciel se voyait au travers en une trame de points.
+                (*e).s += sur + graine * min(0.5 * fin, 50.0 * m);
                 saut = 0.0;
                 retour.dehors = 0.0;
                 continue;

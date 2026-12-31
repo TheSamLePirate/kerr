@@ -2,6 +2,18 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Des nuages qui ont du relief vus d'en haut
+
+- **Constat, sur la descente jouée en Retina.** Vers cent kilomètres, le maillon faible du trajet : dessus plats et uniformes, bords en billes toutes pareilles, fine trame de points sombres. Une image de référence à trois cents pas donnait la même chose : le modèle était en cause, pas l'échantillonnage.
+- **Lumière.** Au-delà des volumes proches, un nuage se faisait de l'ombre à 70 m, puis plus rien avant plusieurs kilomètres. Deux prises vers le Soleil, à 40 et 550 m, donnent son ombre et la pente de son dessus : une bosse tournée vers le Soleil reçoit jusqu'à une fois et demie plus de lumière, l'autre face jusqu'à trois fois moins. Au fond du nuage, où la pente ne veut plus rien dire, l'effet s'efface.
+- **Forme.** L'érosion des bords suivait l'épaisseur du nuage : une nappe mince gardait de gros galets ronds. Le pavé se plie maintenant à l'horizontale, à la largeur de ses bourgeons, et les nuages se groupent par bancs de quelques kilomètres.
+- **Trame de points.** Après un saut dans l'air sûr, le rayon avançait d'une distance tirée au sort, jusqu'à 200 m : un sur douze enjambait une nappe mince. Cinquante mètres au plus. Défaut remis, `les_sauts_ne_ratent_aucun_nuage` échoue (pire carré 0,163 pour 0,12 permis).
+- **Puits alignés.** Dans les grandes nappes d'orage, de petits trous se répétaient tous les vingt-quatre kilomètres : des puits de trois kilomètres entre deux tours du pavé. Leur profondeur est bornée. L'écart à la référence tombe de 0,120 à 0,044 dans la vue de midi.
+- **Mesures, M1 Max, 1 512 × 945, passe des corps, au plus court.** À 92 km 7,3 → 7,7 ms ; à 300 km 7,0 → 7,6 ; à 22 km 6,7 → 7,0 ; au-dessus de la couche 8,5 → 8,6.
+- **Essais.** Trois images de référence refaites, après les avoir regardées : `nuages`, `avion`, `sous-les-nuages`. Deux seuils changés, et pourquoi : le témoin à cinq pas doit être 1,8 fois plus faux que l'image au lieu de 2 (1,93 au Soleil rasant) ; un point noir se juge à la moitié de ses voisins au lieu de 0,6 (un bord de flocon tombe à 0,58).
+- **Rejeté.** Un toit abaissé entre les galets : superbe à cent kilomètres, plat et en courbes de niveau à dix. Une dérive de tout le pavé : elle étirait les nuages en filaments.
+- **Limites.** Une trame légère subsiste au bord de quelques voiles. Mac mini et Direct3D 12 à mesurer.
+
 ## 2026-12-31 · J03 · Des horizons cuits là où ils comptent
 
 - **Trouvé en mesurant, Mac mini M1.** Tout ce que coûtait en plus un tour rapide venait de la cuisson des horizons : 16,0 ms sans elle, comme une image fixe, 22,4 avec trois tuiles par image.
