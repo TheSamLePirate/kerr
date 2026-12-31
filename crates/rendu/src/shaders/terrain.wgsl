@@ -13,11 +13,13 @@ struct VueSol {
 };
 struct Parcelle {
     // Lignes de quatre points [m]. En w : face, abscisse et ordonnée du coin, côté [−1, 1], maille [rad], portée [m], puis
-    // coin en tuiles du niveau 16, compte et reste, et côté dans cette unité.
+    // place dans `hauteurs`.
     points: array<vec4f, 16>,
 };
 @group(0) @binding(0) var<uniform> vue: VueSol;
 @group(0) @binding(1) var<storage, read> parcelles: array<Parcelle>;
+// Par parcelle : la hauteur de chaque sommet [m], puis d'un sur deux au niveau plus large. `hauteurs.wgsl`.
+@group(0) @binding(2) var<storage, read> hauteurs: array<f32>;
 
 // Mailles par côté de parcelle. Même nombre dans `terrain.rs`.
 const MAILLES = 32.0;
@@ -65,17 +67,17 @@ fn poser(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Somm
     var n = direction_de_face(face, st.x, st.y);
     // Plus loin, un sommet sur deux glisse sur son voisin : au bord de la portée, il ne reste que le niveau plus large.
     let distance = length(surface(k, uv) + n * vue.reference.x);
-    let fondu = clamp((distance / portee - DEBUT_FONDU) / (1.0 - DEBUT_FONDU), 0.0, 1.0);
+    // Une maille rétrécit vers les coins du cube, et la portée avec elle : `etroitesse` dans `terrain.rs`.
+    let m = max(abs(n.x), max(abs(n.y), abs(n.z)));
+    let fondu = clamp((distance / (portee * m * sqrt(m)) - DEBUT_FONDU) / (1.0 - DEBUT_FONDU), 0.0, 1.0);
     uv -= fract(g * 0.5) * (2.0 / MAILLES) * fondu;
     st = coin + uv * cote;
     n = direction_de_face(face, st.x, st.y);
-    let q = &parcelles[k];
-    let lieu = Lieu(face, vec2i(vec2f((*q).points[6].w, (*q).points[7].w)), vec2f((*q).points[8].w, (*q).points[9].w) + uv * (*q).points[10].w);
-    let largeur = maille_ici * (1.0 + fondu);
-    var h = hauteur_au(lieu, n, largeur) / corps.a.x;
-    if corps.aplati.w > 1.0 {
-        h += regolithe(lieu, n, largeur, vec3f(0.0), 0.0, 1.0).hauteur / corps.a.x;
-    }
+    // Sa hauteur glisse avec lui, en ligne droite.
+    let c = u32(MAILLES);
+    let debut = u32(parcelles[k].points[6].w) * ((c + 1u) * (c + 1u) + (c / 2u + 1u) * (c / 2u + 1u));
+    let pair = vec2u(g) / 2u;
+    let h = mix(hauteurs[debut + rang], hauteurs[debut + (c + 1u) * (c + 1u) + pair.y * (c / 2u + 1u) + pair.x], fondu);
     // Une maille de haut ferme toute fente : deux voisines diffèrent de moins d'un point d'image.
     let jupe = select(0.0, maille_ici * corps.rayons.x, i >= cotes * cotes);
     let p = surface(k, uv) + n * (h - jupe);

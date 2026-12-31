@@ -95,6 +95,8 @@ pub(crate) struct Fines {
     /// jamais, une erreur de disque passagère laisserait un trou jusqu'à la fin de la partie.
     refusees: HashMap<Cle, (u32, u64)>,
     changee: bool,
+    /// Fois où l'index a été récrit.
+    pub revision: u64,
     /// Horizon vers le Soleil de chaque tuile de relief, dans les mêmes couches.
     horizons: Option<wgpu::Texture>,
 }
@@ -213,6 +215,12 @@ fn hacher(cle: u32, bas: u32) -> usize {
     (h ^ (h >> 15)) as usize % CASES
 }
 
+/// Mélange deux nombres en un seul, assez pour que deux suites différentes ne se confondent pas.
+pub(crate) fn melanger(a: u64, b: u64) -> u64 {
+    let x = (a.rotate_left(23) ^ b).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    x ^ x >> 29
+}
+
 impl Fines {
     /// `pile` : tuiles gardées en mémoire graphique. `rang` : la partie de l'index qu'elle écrit.
     pub fn new(
@@ -236,6 +244,7 @@ impl Fines {
             en_route: HashSet::new(),
             refusees: HashMap::new(),
             changee: true,
+            revision: 0,
             horizons: None,
         }
     }
@@ -252,6 +261,28 @@ impl Fines {
     fn dessous(&self, c: Cle) -> Option<(Cle, &Presente)> {
         std::iter::successors(c.mere(), |c| c.mere())
             .find_map(|m| self.presentes.get(&m).filter(|t| t.publiee).map(|t| (m, t)))
+    }
+
+    /// Ce que lit un lieu qui voudrait cette tuile, en un nombre : la plus fine qui soit là, son fondu et celle qu'elle remplace. Il change si, et seulement
+    /// si, la hauteur lue change. Même choix que `placer` dans `tuiles.wgsl`. Zéro : la carte de base.
+    pub fn lecture(&self, voulue: Cle) -> u64 {
+        let numero = |c: Cle| {
+            1 << 40
+                | u64::from(c.niveau) << 35
+                | u64::from(c.face) << 32
+                | u64::from(c.ligne) << 16
+                | u64::from(c.colonne)
+        };
+        let la = self.presentes.get(&voulue).filter(|t| t.publiee);
+        let Some((cle, t)) = la.map(|t| (voulue, t)).or_else(|| self.dessous(voulue)) else {
+            return 0;
+        };
+        let lu = numero(cle);
+        if t.fondu >= 1.0 {
+            return lu;
+        }
+        let avant = self.dessous(cle).map_or(0, |(c, _)| numero(c));
+        melanger(melanger(lu, avant), t.fondu.to_bits().into())
     }
 
     /// Vrai si une tuile peut paraître : celle qu'elle remplace a fini de le faire. Sinon l'image sauterait d'un coup de
@@ -522,6 +553,7 @@ impl Fines {
         }
         if self.changee {
             self.changee = false;
+            self.revision += 1;
             p.queue
                 .write_buffer(&self.index, (self.rang * OCTETS_INDEX) as u64, &self.ecrire());
         }

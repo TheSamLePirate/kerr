@@ -11,6 +11,7 @@ pub mod epreuves;
 pub mod fenetre;
 pub mod formes;
 mod geometrie;
+mod hauteurs;
 mod lueur;
 pub mod moteur;
 pub mod peripherique;

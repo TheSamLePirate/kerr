@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::Duration;
 
 use kerr_contenu::scene::{Apparence, Atmosphere, Scene, dossiers_nuages, faces};
@@ -97,6 +97,8 @@ pub(crate) fn module(p: &Peripherique, nom: &str, sources: &[&str]) -> wgpu::Sha
 pub(crate) enum Lien {
     Uniforme,
     Stockage,
+    /// Tampon écrit par un calcul.
+    Calcule,
     Image,
     Cube,
     /// Pile de tuiles.
@@ -163,6 +165,7 @@ pub(crate) fn disposition_de(
             ty: match l {
                 Lien::Uniforme => tampon(wgpu::BufferBindingType::Uniform),
                 Lien::Stockage => tampon(wgpu::BufferBindingType::Storage { read_only: true }),
+                Lien::Calcule => tampon(wgpu::BufferBindingType::Storage { read_only: false }),
                 Lien::Image => texture(wgpu::TextureViewDimension::D2),
                 Lien::Cube => texture(wgpu::TextureViewDimension::Cube),
                 Lien::Pile => texture(wgpu::TextureViewDimension::D2Array),
@@ -804,7 +807,12 @@ enum Genre {
     },
 }
 
+/// Prochain numéro de corps.
+static NUMEROS: AtomicU64 = AtomicU64::new(0);
+
 struct CorpsGpu {
+    /// Le sien, d'une scène à l'autre aussi.
+    numero: u64,
     genre: Genre,
     reglages: wgpu::Buffer,
     groupe: wgpu::BindGroup,
@@ -1642,11 +1650,11 @@ impl Moteur {
             let hauteur = |lieu: Lieu, n: Vec3| scene.hauteur_en(l.corps, lieu, n);
             self.terrain.preparer(
                 p,
-                &cliche.corps[l.corps],
-                proj,
+                (&cliche.corps[l.corps], proj),
                 &c.altitudes,
                 dernier,
                 detail(c).then_some(&hauteur),
+                (c.numero, c.fines[2].map(|f| &scene.fines[f])),
             )
         });
         for l in lots {
@@ -1660,10 +1668,17 @@ impl Moteur {
             return false;
         }
         c.sol_present = parcelles > 0;
-        let c = &*c;
+        let Some(c) = &self.cible else { return false };
         let mut e = p
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let lie = lot
+            .filter(|_| parcelles > 0)
+            .and_then(|l| scene.corps[l.corps].terrain.as_ref());
+        let mut commence = !premier;
+        if let Some(corps) = lie.filter(|_| self.terrain.a_calculer()) {
+            self.terrain.calculer(&mut e, corps, self.depart(&mut commence));
+        }
         {
             let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("sol en triangles"),
@@ -1684,12 +1699,10 @@ impl Moteur {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: self.chrono.as_ref().and_then(|c| c.marques(0, premier, false)),
+                timestamp_writes: self.chrono.as_ref().and_then(|c| c.marques(0, !commence, false)),
                 ..Default::default()
             });
-            if parcelles > 0
-                && let Some(corps) = lot.and_then(|l| scene.corps[l.corps].terrain.as_ref())
-            {
+            if let Some(corps) = lie {
                 self.terrain.dessiner(&mut r, corps);
             }
         }
@@ -1733,7 +1746,7 @@ impl Moteur {
             }
             vues.into_iter().map(poids).sum()
         });
-        Pres::octets() + Lueur::octets() + Aerien::octets() + cible
+        Pres::octets() + Lueur::octets() + Aerien::octets() + self.terrain.octets() + cible
     }
 
     /// Marque de départ du chronomètre, pour la première passe de l'image seulement.
@@ -2243,6 +2256,7 @@ impl Atelier {
             };
             let mer = matches!(genre, Genre::Terre { .. });
             corps.push(CorpsGpu {
+                numero: NUMEROS.fetch_add(1, Ordering::Relaxed),
                 genre,
                 reglages,
                 groupe,

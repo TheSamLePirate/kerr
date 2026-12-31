@@ -15,13 +15,15 @@ use kerr_mesures::repere::Vec3;
 use kerr_vue::cliche::CorpsVu;
 
 use crate::geometrie::Projection;
+use crate::hauteurs::Hauteurs;
 use crate::moteur::{Dessin, Lien, disposition, groupe, image, module, programme};
 use crate::peripherique::Peripherique;
 use crate::regard::{Altitudes, Lieu, Regard, SousCamera, direction, sur_l_ellipsoide};
 use crate::tables::octets;
+use crate::tuiles::Fines;
 
-/// Mailles par côté de parcelle. Même nombre dans `terrain.wgsl`.
-const MAILLES: u32 = 32;
+/// Mailles par côté de parcelle. Même nombre dans `terrain.wgsl` et `hauteurs.wgsl`.
+pub(crate) const MAILLES: u32 = 32;
 /// Taille visée d'une maille à l'image [points].
 const MAILLE_VUE: f64 = 4.0;
 /// Portée d'un niveau, en côtés de parcelle. Plus court, deux voisines pourraient différer de deux niveaux.
@@ -67,6 +69,13 @@ pub(crate) struct Parcelle {
 /// Côté d'une parcelle au milieu de sa face, là où il est le plus grand [m].
 fn cote(rayon: f64, niveau: u8) -> f64 {
     2.0 * rayon / f64::from(1u32 << niveau)
+}
+
+/// Côté d'une maille ici, face à celui du milieu de sa face : il tombe à moins de la moitié vers un coin du cube. Sans cela, on y dessinerait
+/// jusqu'à cinq fois trop de triangles. Le même des deux côtés d'une arête. Même calcul dans `terrain.wgsl`.
+fn etroitesse(n: Vec3) -> f64 {
+    let m = n.x.abs().max(n.y.abs()).max(n.z.abs());
+    m * racine(m)
 }
 
 /// Sol détaillé sous les relevés. Leurs hauteurs extrêmes, connues par cases de plusieurs kilomètres, ne disent rien d'une parcelle
@@ -134,13 +143,17 @@ impl Choix<'_> {
         let pas = 2.0 / f64::from(1u32 << niveau);
         let mut points = [Vec3::NUL; 16];
         let mut proche = f64::INFINITY;
+        let mut etroit = 0.0f64;
         let c = cote(self.regard.rayons.0, niveau);
         for (k, p) in points.iter_mut().enumerate() {
             let s = (f64::from(colonne) + (k % 4) as f64 / 3.0) * pas - 1.0;
             let t = (f64::from(ligne) + (k / 4) as f64 / 3.0) * pas - 1.0;
             let n = direction(face, s, t);
             *p = sur_l_ellipsoide(self.regard.rayons, n) - self.regard.camera;
-            proche = proche.min((*p + n * self.reference).norme());
+            let e = etroitesse(n);
+            // Comptée en mailles d'ici.
+            proche = proche.min((*p + n * self.reference).norme() / e);
+            etroit = etroit.max(e);
         }
         let mut assez = false;
         let mut bornes = mere;
@@ -164,7 +177,7 @@ impl Choix<'_> {
                 return;
             };
             // La corde d'une maille passe sous la sphère.
-            let maille = c / f64::from(MAILLES);
+            let maille = etroit * c / f64::from(MAILLES);
             let ignore = self.altitudes.ignore(cle, sous)
                 + if self.invente.is_some() {
                     INVENTE * maille
@@ -350,6 +363,9 @@ pub(crate) struct Terrain {
     liste: wgpu::Buffer,
     groupe: wgpu::BindGroup,
     parcelles: Vec<Parcelle>,
+    hauteurs: Hauteurs,
+    /// Place de chaque parcelle dans `hauteurs`.
+    rangs: Vec<u32>,
     memoire: (Option<Cle>, Memoire),
     /// Horizons vers le Soleil, une tuile à la fois : au loin sur une grille large, puis de près. Avec la part de ciel quand la
     /// tuile arrive.
@@ -387,7 +403,7 @@ pub(crate) fn disposition_corps(p: &Peripherique) -> wgpu::BindGroupLayout {
     disposition(
         p,
         "terrain",
-        wgpu::ShaderStages::VERTEX_FRAGMENT,
+        wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
         &[
             Uniforme, Filtre, Image, Stockage, Pile, Cube, Filtre, Volume, Filtre, Pile,
         ],
@@ -395,11 +411,11 @@ pub(crate) fn disposition_corps(p: &Peripherique) -> wgpu::BindGroupLayout {
 }
 
 /// Côté d'une tuile de ce niveau, en tuiles du niveau 16.
-fn cote_en_lieux(niveau: u8) -> f64 {
+pub(crate) fn cote_en_lieux(niveau: u8) -> f64 {
     65_536.0 / f64::from(1u32 << niveau)
 }
 /// Part du coin d'une parcelle plus fine que le niveau 16.
-fn reste(rang: u32, niveau: u8) -> f64 {
+pub(crate) fn reste(rang: u32, niveau: u8) -> f64 {
     f64::from(rang) * cote_en_lieux(niveau) % 1.0
 }
 
@@ -413,14 +429,10 @@ impl Terrain {
             p,
             "vue du terrain",
             wgpu::ShaderStages::VERTEX,
-            &[Lien::Uniforme, Lien::Stockage],
+            &[Lien::Uniforme, Lien::Stockage, Lien::Stockage],
         );
         let commun = [&commun.concat(), include_str!("shaders/terrain_liens.wgsl")].concat();
-        let m = module(
-            p,
-            "terrain",
-            &[&commun, REGOLITHE, include_str!("shaders/terrain.wgsl")],
-        );
+        let m = module(p, "terrain", &[&commun, include_str!("shaders/terrain.wgsl")]);
         let layout = p.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&d_vue), Some(d_corps)],
@@ -534,8 +546,19 @@ impl Terrain {
             .collect();
         let vue = p.tampon(&[0; 64], wgpu::BufferUsages::UNIFORM);
         let liste = tampon(p, 512);
+        let hauteurs = Hauteurs::new(p, d_corps, &[&commun, REGOLITHE]);
         Self {
-            groupe: groupe(p, &d_vue, &[vue.as_entire_binding(), liste.as_entire_binding()]),
+            groupe: groupe(
+                p,
+                &d_vue,
+                &[
+                    vue.as_entire_binding(),
+                    liste.as_entire_binding(),
+                    hauteurs.tampon.as_entire_binding(),
+                ],
+            ),
+            hauteurs,
+            rangs: Vec::new(),
             maillage,
             d_vue,
             vue,
@@ -649,12 +672,13 @@ impl Terrain {
     pub fn preparer(
         &mut self,
         p: &Peripherique,
-        vu: &CorpsVu,
-        proj: &Projection,
+        (vu, proj): (&CorpsVu, &Projection),
         altitudes: &Altitudes,
         dernier: u8,
         invente: Option<&dyn Fn(Lieu, Vec3) -> Option<f64>>,
+        (corps, fines): (u64, Option<&Fines>),
     ) -> usize {
+        let sujet = (corps, invente.is_some());
         // Une autre tuile sous la caméra change toutes les hauteurs.
         let tuile = altitudes.tuile_entiere();
         if self.memoire.0 != tuile {
@@ -677,12 +701,22 @@ impl Terrain {
         if n == 0 {
             return 0;
         }
+        let mut change = self
+            .hauteurs
+            .preparer(p, &self.parcelles, fines, sujet, &mut self.rangs);
         if n * OCTETS > self.liste.size() as usize {
             self.liste = tampon(p, n.next_power_of_two());
+            change = true;
+        }
+        if change {
             self.groupe = groupe(
                 p,
                 &self.d_vue,
-                &[self.vue.as_entire_binding(), self.liste.as_entire_binding()],
+                &[
+                    self.vue.as_entire_binding(),
+                    self.liste.as_entire_binding(),
+                    self.hauteurs.tampon.as_entire_binding(),
+                ],
             );
         }
         let v = |v: Vec3, w: f64| [v.x, v.y, v.z, w];
@@ -695,7 +729,7 @@ impl Terrain {
         ];
         p.queue.write_buffer(&self.vue, 0, &octets(vue.as_flattened()));
         let mut o = Vec::with_capacity(n * 64);
-        for q in &self.parcelles {
+        for (q, rang) in self.parcelles.iter().zip(&self.rangs) {
             let pas = 2.0 / f64::from(1u32 << q.niveau);
             let w = [
                 q.face.into(),
@@ -704,11 +738,7 @@ impl Terrain {
                 pas,
                 core::f64::consts::FRAC_PI_2 / f64::from(MAILLES << q.niveau),
                 q.portee,
-                (u64::from(q.colonne) << 16 >> q.niveau) as f64,
-                (u64::from(q.ligne) << 16 >> q.niveau) as f64,
-                reste(q.colonne, q.niveau),
-                reste(q.ligne, q.niveau),
-                cote_en_lieux(q.niveau),
+                (*rang).into(),
             ];
             for (k, &x) in q.points.iter().enumerate() {
                 o.extend(v(x, w.get(k).copied().unwrap_or(0.0)));
@@ -716,6 +746,24 @@ impl Terrain {
         }
         p.queue.write_buffer(&self.liste, 0, &octets(&o));
         n
+    }
+
+    /// Mémoire graphique des hauteurs gardées.
+    pub fn octets(&self) -> u64 {
+        self.hauteurs.octets()
+    }
+
+    /// Des hauteurs restent à calculer avant de dessiner.
+    pub fn a_calculer(&self) -> bool {
+        self.hauteurs.a_faire()
+    }
+    pub fn calculer(
+        &self,
+        e: &mut wgpu::CommandEncoder,
+        corps: &wgpu::BindGroup,
+        marque: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) {
+        self.hauteurs.calculer(e, corps, marque);
     }
 
     pub fn dessiner(&self, r: &mut wgpu::RenderPass<'_>, corps: &wgpu::BindGroup) {
@@ -857,6 +905,8 @@ mod essais {
                         let (u, v) = if dl == 0 { (u, bout) } else { (bout, v) };
                         let [x, y, z] = surface(q, u, v);
                         let d = f64::from((x * x + y * y + z * z).sqrt());
+                        let place = |rang: u32, x: f32| (f64::from(rang) + f64::from(x)) * 2.0 / f64::from(1u32 << q.niveau) - 1.0;
+                        let d = d / etroitesse(direction(q.face, place(q.colonne, u), place(q.ligne, v)));
                         prop_assert!(d >= 0.999 * q.portee, "bord à {d} m pour une portée de {}", q.portee);
                         // Celle d'en face n'a pas commencé à changer de forme à son tour.
                         prop_assert!(d <= 0.8 * w.portee, "bord à {d} m, la voisine change dès {}", 0.8 * w.portee);
