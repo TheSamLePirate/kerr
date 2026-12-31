@@ -2,6 +2,26 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · La nouvelle couleur du Mont-Blanc, publiée
+
+- **En ligne**, publication `tuiles-mont-blanc-2`, 530 997 543 octets, `625afa6a…4894e`. Elle remplace la couleur de `tuiles-mont-blanc`, où le relief reste. Accord de Sam (D-045).
+- **Contrôlé avant de publier.** Empreinte recalculée. Sources par niveau relues : IGN, Sentinel-2 et le fond à 305 m, rien d'autre. L'avis juridique de la Commission européenne, lu en entier, autorise distribution et modification, avec la mention « Contains modified Copernicus Sentinel data 2023 ». Descente jouée dans l'application sur M1 Max, de la Terre entière au sol, puis refilmée depuis la vue notée : ni onde, ni bord droit.
+- **KR-19 est donc corrigé** dans ce que le jeu télécharge.
+- **Limites.** Deux tuiles sautent encore, près du sommet. Coût par image de cette archive non mesuré. Direct3D 12 non rejoué avec elle. Non mesuré sur kerr-mini.
+
+## 2026-12-31 · J04 · Autour des lieux, un seul passage de satellite
+
+- **Pourquoi.** L'origine des photos larges de l'IGN hors de France n'est dite nulle part, et les grands lacs de swisstopo sont en partie sous droits réservés. Accord de Sam pour les remplacer (D-045).
+- **La source.** Copernicus Sentinel-2, 10 m par point, 26 septembre 2023 : un même passage couvre sans nuage le Mont-Blanc et Toulon, à 100 km autour. Une date, une heure, donc aucune couture entre pays. `fabrique/sentinel.py` ne prend que les pavés utiles, 3,93 Go pour les deux lieux, et s'arrête avant de commencer si un plafond est dépassé.
+- **Droits, lus à la source.** L'avis juridique de la Commission européenne autorise reproduction, diffusion et modification. Mention imposée : « Contains modified Copernicus Sentinel data 2023 ». https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice
+- **Essayé et écarté.** La médiane annuelle d'ESA WorldCover : trous sur 12 % de l'extrait autour du Mont-Blanc, presque les mêmes en 2020 et 2021, neige tachée.
+- **Règle, la même pour tous les lieux.** L'IGN à partir du niveau 13, en France, où il a vraiment des photos ; Sentinel-2 partout ailleurs et dessous. Plus aucune photo large de l'IGN ni swisstopo n'est lue.
+- **Teinte.** L'IGN étire ses photos : du quart sombre au quart clair, la clarté y est multipliée par 4,2, contre 2,5 pour le satellite. Sentinel-2 prend donc toute la courbe de l'IGN, en sept points par couleur, du noir au blanc de la neige.
+- **Bord des photos.** Il se fond sur 300 m de sol, à tous les niveaux. Compté en points, le fondu devenait une ligne droite dès qu'on s'éloignait.
+- **Mont-Blanc refait**, 530 997 543 octets, `625afa6a…4894e`, pas encore publié. Points : IGN 68,3 %, Sentinel-2 28,2 %, Terre à 305 m 3,6 %. Aucune autre source.
+- **Preuve.** Deux tuiles sur environ 8 500 sautent de plus de 10 % d'un niveau au suivant, au lieu de 22 : deux photos de l'IGN d'années différentes, près du sommet. 99e centile 2,4 %. Suite de 24,5 à 25,8 s : pire saut de lumière 8,4 %, contre 131,6 % avec la couleur publiée, mesuré avant l'arrivée des rayons. Six vues regardées, avant et après, de 630 km jusqu'au sol.
+- **Fond WorldCover.** La page officielle de l'ESA était en panne à tous mes essais. Texte de citation de leur dépôt : « © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium ». À relire sur leur page.
+
 ## 2026-12-31 · J04 · Les trente dernières secondes, avec chaque vue notée
 
 - **Contribution.** C06, deuxième lot, première partie. Le jeu garde en mémoire les trente dernières secondes, image par image : caméra, instant, durée vraie, réglages. La touche V les écrit à côté de la vue, `vue-007-moment.txt`. Aucune touche de plus. `kerr-capture vue-007-moment.txt <dossier>` les refilme, à toute définition et avec les canaux d'analyse si on les demande ; `outils/suite.sh film` en fait une vidéo.
@@ -27,6 +47,20 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Un crédit manquait, ajouté.** L'archive de couleur publiée contient 0,27 % de points de swisstopo, au bord suisse du massif. Ni `FINES.tsv` ni la page de publication ne le disaient. Relevé de la session Terre : 256 points relus par tuile, avec les lectures de la recette. swisstopo permet de distribuer et de transformer ses géodonnées, [source obligatoire](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices). La fiche de licence propre à SWISSIMAGE n'a pas été lue. Les fichiers n'ont pas changé.
 - **Reste en ligne jusqu'à son remplacement, choix de Sam (D-045).** La même archive a 0,15 % de points de la photo large de l'IGN. Les deux tiers sont sur le versant italien, val Veny et Courmayeur : des images dont ni le propriétaire ni la licence ne sont connus. Le reste, aux niveaux 7 à 9, couvre tout le rectangle.
 - **La nouvelle couleur, celle qui corrige KR-19, n'est pas publiée.** Elle va jusqu'à 100 km autour du massif : 6,1 % de swisstopo, 12 % de photo large de l'IGN. Hors de France, rien trouvé qui dise à qui sont ces images larges, ni sous quelle licence. L'accord D-040 ne couvre pas non plus cet élargissement. Retenu avec la session Terre : les composites Sentinel-2 de WorldCover hors du cœur, l'IGN fine en France seulement. Le [registre AWS](https://registry.opendata.aws/esa-worldcover-vito-composites/) les donne en CC BY 4.0 ; la page de l'ESA, en panne ce soir, reste à lire.
+
+## 2026-12-31 · J04 · Mont-Blanc : descendre ne change plus de photo
+
+- **KR-19, corrigé dans la fabrique.** Tant que la nouvelle archive n'est pas publiée, `FINES.tsv` garde l'ancienne et l'onde avec. Les niveaux larges de la couleur se réduisent maintenant des tuiles plus fines (`reduire`, `fabrique/lieu.py`), du niveau 13 au niveau 7, au lieu de prendre la photo large de l'IGN, d'une autre année et d'une autre heure.
+- **Preuve en images.** Suite du passage, de 24,5 à 25,8 s, 960 × 540, sans nuages, `kerr-examen` : pire saut de lumière 131,6 % avant, 5,6 % après.
+- **Preuve sur l'archive.** `sauts` compare chaque tuile à la part de sa mère qu'elle remplace, et la fabrique le dit à chaque construction. Couleur publiée du Mont-Blanc, passage au niveau 10 : 67 % en médiane. Nouvelle : 0,3 % en médiane sur tous les niveaux, 2,7 % au 99e centile. Vingt-deux tuiles restent au-dessus de 10 %, la pire à 77 % ; les quatre pires sont dans l'anneau, au bord des photos reçues.
+- **Un anneau autour du massif**, comme à Toulon : le bord droit au nord disparaît, la vallée d'Aoste et le Valais sont nets.
+- **Trouvé en route, corrigé.** Chaque source a sa teinte, au lieu d'une pour toutes. La source qui couvre le mieux le lieu passe devant. Le vide de la photo fine n'efface plus la neige de la photo large : taches grises à la frontière italienne. Un aplat de blanc pur n'est plus une photo. Au bord d'un niveau, le précédent prend la suite. Une photo qui manque se déduit des plus fines. Un lac garde sa photo.
+- **Archive.** 456 109 348 octets, `12cfb8bc…67da4`, faite par la recette du commit 6db75df. La recette a changé depuis : le bord des photos, presque blanc à la compression, laissait des liserés en mer devant Toulon.
+- **Coût au sol, Mac mini M1**, 1 920 × 1 080 à 66 %, ancienne et nouvelle couleur en A B B A : 16,0 ms immobile dans les deux cas, 20,2 puis 20,4 en tournant vite. L'écart entre deux essais de la même couleur est de 0,1 ms. Mesuré juste avant la retouche du lac.
+- **Vérifié** : six vues avant et après, de 630 km jusqu'au sol. Le relief ne bouge pas : 27 tuiles faites par l'ancienne recette et la nouvelle sont identiques à l'octet. Pas rejoué : la descente dans l'application, les épreuves du moteur, que ce lot ne touche pas.
+- **Toulon a le même défaut**, trouvé par `sauts` : 41 % en médiane au passage au niveau 11. Sa couleur est à refaire avant toute publication.
+- **Ce que chaque archive contient vraiment.** À la demande de la session Kerr Rust, 256 points relus par tuile, avec les lectures mêmes de la recette. Couleur publiée : IGN 96,4 %, swisstopo 0,27 %, Terre à 305 m 3,3 %. swisstopo n'est donc pas cité là où il devrait l'être. Nouvelle couleur : IGN 91,2 %, dont 12,0 % de sa photo large, swisstopo 6,1 %, Terre à 305 m 2,7 %. Mapterhorn n'est nulle part : sa tuile la plus proche dans la réserve est à 405 km du massif. La fabrique écrit désormais cette liste à côté de chaque archive, `<nom>-<carte>.sources.tsv`, sans changer un octet des 28 tuiles comparées, dont 12 pleines.
+- **Limites.** Il manque des photos de l'IGN autour du lieu, par exemple 163 sur 462 au niveau 13, dont une part se trouve en Suisse et en Italie : zones floues au bord du Léman, trois ou quatre carrés d'une autre teinte près de la frontière suisse, une coupure droite dans l'eau du lac entre deux photos.
 
 ## 2026-12-31 · J04 · Rayons crépusculaires, brume, ombres ouvertes
 
