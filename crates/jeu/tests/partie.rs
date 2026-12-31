@@ -95,6 +95,76 @@ fn sauvegarde_en_plein_passage() {
     assert!(en_route.corps[1].vers.norme() > 2.0 * arrivee.corps[1].vers.norme());
 }
 
+/// Descend au ras d'un plateau à mille mètres, comme l'application : elle dit à la partie la hauteur du sol qu'elle montre.
+fn se_poser(p: &mut Partie) -> f64 {
+    let mut altitude = 0.0;
+    for _ in 0..400 {
+        p.commander(Commande::Geste(Geste {
+            approche: 1.0,
+            ..Geste::default()
+        }))
+        .unwrap();
+        altitude = survoler(p);
+    }
+    assert!((1_001.0..1_004.0).contains(&altitude), "posée à {altitude} m");
+    altitude
+}
+fn survoler(p: &mut Partie) -> f64 {
+    p.avancer(image());
+    let c = p.cliche(image()).unwrap();
+    let altitude = p.tableau(&c).altitude;
+    p.survoler(altitude - 1_000.0);
+    altitude
+}
+
+/// Posée au sol, la caméra y revient quand la partie se rouvre, avant même que le relief soit chargé.
+#[test]
+fn une_partie_se_rouvre_au_sol() {
+    let mut p = commencer("terre-lune");
+    let avant = se_poser(&mut p);
+    let mut q = Partie::rouvrir(&p.sauvegarder(), IdSession(2), &lire).unwrap();
+    let c = q.cliche(Duree::ZERO).unwrap();
+    let apres = q.tableau(&c).altitude;
+    assert!(
+        (apres - avant).abs() < 0.5,
+        "enregistrée à {avant} m, rouverte à {apres} m"
+    );
+    // Le premier geste ne la fait pas sauter non plus.
+    q.commander(Commande::Geste(Geste {
+        orbite: (0.1, 0.0),
+        ..Geste::default()
+    }))
+    .unwrap();
+    let c = attendre(&mut q, 60);
+    assert!((q.tableau(&c).altitude - avant).abs() < 5.0);
+}
+
+/// Regarder un autre corps depuis le sol ne déplace pas la caméra, ni pendant le passage ni après.
+#[test]
+fn viser_depuis_le_sol_y_reste() {
+    let mut p = commencer("terre-lune");
+    let avant = se_poser(&mut p);
+    faire(&mut p, &["viser kerr:lune"]);
+    for _ in 0..400 {
+        let altitude = survoler(&mut p);
+        assert!((altitude - avant).abs() < 5.0, "de {avant} m à {altitude} m");
+    }
+}
+
+/// L'altitude se compte depuis l'ellipsoïde : au pôle, le sol est 21 km plus près du centre qu'à l'équateur.
+#[test]
+fn altitude_au_dessus_de_l_ellipsoide() {
+    let mut p = commencer("terre-lune");
+    faire(&mut p, &["solidaire oui", "orbite 0 40"]);
+    let c = attendre(&mut p, 600);
+    let distance = c.corps[0].vers.norme();
+    let altitude = p.tableau(&c).altitude;
+    assert!(
+        (distance - altitude - 6_356_752.0).abs() < 500.0,
+        "à {distance} m du centre, {altitude} m"
+    );
+}
+
 #[test]
 fn vitesses_et_pause() {
     let mut p = commencer("terre-lune");
