@@ -2,6 +2,12 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Tournée des huit ciels, deux essais écartés
+
+- **Regardé.** Stratus, altocumulus, deux cirrus, congestus, deux orages, intérieur d'un nuage de mer : 7,8 à 17,9 ms par image, M1 Max, 1 280 × 720, un point sur neuf. Films : plongeon 13,3 ms en médiane, vol au couchant 14,7.
+- **Grand orage éclairé de face, un peu froissé.** Assombrir les grands creux d'après la part de ciel que voient les environs : presque rien ne change. Creuser des sillons d'un à deux kilomètres dans les tours : peu d'effet, et des lambeaux au sommet. Rien n'est adopté.
+- **À reprendre.** Un cirrus montre des filets verticaux : sa forme ne penche pas avec la hauteur, comme le ferait le vent. À traiter avec le vent.
+
 ## 2026-12-31 · J03 · Nuages : entrer dans un nuage sans boucle interne
 
 - **Mesuré.** En orbite, un rayon fait 11 tours de recherche et n'éclaire que 1,4 point, mais chaque entrée de nuage relançait jusqu'à cinq calculs de forme dans une boucle interne que tout le paquet du GPU attendait : 4 ms sur 8,5.
