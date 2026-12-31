@@ -70,15 +70,17 @@ class Globe:
                 sortie[ici] = bilineaire(carte, c + rho * np.sin(lon[ici]), c + signe * rho * np.cos(lon[ici]), False)
         return sortie
 
-    def raccord(self, tolerance):
+    def raccord(self, tolerance, gain=False):
         """À 60°, la bande et les calottes disent la même chose, sinon une orientation est fausse."""
         lon = np.linspace(0, 2 * np.pi, 5000, endpoint=False)
         for signe in (1, -1):
             a = self.lire(lon, np.full_like(lon, signe * (np.pi / 3 - 1e-5)))
             b = self.lire(lon, np.full_like(lon, signe * (SEUIL + 1e-6)))
             bon = (a != 0) & (b != 0)
-            e, tournee = np.median(np.abs(a - b)[bon]), np.median(np.abs(a - np.roll(b, 1250)))
-            print(f"raccord à {60 * signe}° : écart médian {e:.4g}, {tournee:.4g} si la calotte tournait d'un quart", flush=True)
+            # La couleur ne sert que rapportée à sa moyenne locale : un éclairage différent des calottes est sans effet.
+            g = np.median(b[bon]) / np.median(a[bon]) if gain else 1
+            e, tournee = np.median(np.abs(a * g - b)[bon]), np.median(np.abs(a * g - np.roll(b, 1250))[bon])
+            print(f"raccord à {60 * signe}° : écart médian {e:.4g}, {tournee:.4g} si la calotte tournait d'un quart, gain {g:.4f}", flush=True)
             assert e < tolerance and e < tournee / 3
 
 
@@ -213,7 +215,7 @@ if __name__ == "__main__":
     SORTIE.mkdir(parents=True, exist_ok=True)
     (sources_relief if carte == "relief" else sources_couleur)()
     preparer(carte)
-    (source.raccord(100) if carte == "relief" else source.fin.raccord(65535 * .02))
+    (source.raccord(100) if carte == "relief" else source.fin.raccord(65535 * .02, True))
     a, b, _ = PLANS[carte]
     taches = [(carte, n, f, y, x) for n in range(a, b + 1) for f in FACES for y in range(1 << n) for x in range(1 << n)]
     f = SORTIE / f"lune-{carte}.ktui"
