@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Ce que la préparation de l'essai a montré
+
+- **KR-20, ouvert.** Nuages proches et lointains ne disent pas la même épaisseur. Au-dessus de Toulon, à 17,7, 14,5 et 12,5 km d'altitude, le calcul lointain montre un voile mince où la ville se devine, le proche une nappe opaque à liserés clairs. L'ancien passage, à cinquante kilomètres, le cachait dans un saut ; le nouveau l'étale sur huit kilomètres de descente. Images fixes du même lieu, trois versions comparées : le rendu proche n'a pas changé. À reprendre : une seule épaisseur optique pour les deux.
+- **Coût du nouveau passage**, M1 Max, 1 280 × 800 à 66 %, médianes. Dans le fondu, à 17,7 km : 8,1 ms, contre 4,3 pour le proche seul et 6,0 pour le lointain seul. Hors du fondu, inchangé. Dans l'application en Retina, la descente reste entre 47 et 72 images par seconde.
+- **Lune, au-dessus de Tycho.** Le changement de lumière signalé par l'examen vient du fondu, 0,3 s, vers une tuile de relief plus fine dont l'ombre cuite est plus haute. Un mélange du trajet et de l'ombre cuite, essayé, donnait les mêmes chiffres : retiré.
+- **Correction à l'entrée des suites d'images.** La cause de KR-19 donnée là est fausse, voir l'entrée sur la mer de Toulon.
+
 ## 2026-12-31 · J04 · Plus de collines dans la mer de Toulon
 
 - **Trouvé par la session Kerr Rust**, au sol, en regardant vers le large : deux collines à sommet plat, bleues comme l'eau. Le balayage du lieu en a montré une dizaine, jusqu'à 200 m de haut.
