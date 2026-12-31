@@ -7,6 +7,7 @@ use std::time::Duration;
 use kerr_hote::disque::Dossier;
 use kerr_hote::horloge::Horloge;
 use kerr_jeu::commande::{Commande, lire_date};
+use kerr_jeu::moment::Memoire;
 use kerr_jeu::parcours::Etape;
 use kerr_jeu::partie::{Partie, RefusPartie};
 use kerr_jeu::vue::Vue;
@@ -51,6 +52,8 @@ const TUILES_PAR_IMAGE: usize = 8;
 const TROU: Duree = Duree::secondes(1);
 /// Essais pour retrouver la carte graphique après une perte, et pause entre deux.
 const ATTENTES_CARTE: u32 = 8;
+/// Secondes gardées en mémoire, écrites avec chaque vue notée. Moins de deux mégaoctets.
+const SOUVENIR: i64 = 30;
 const VUE_ROUVERTE: &str = "Vue rouverte, temps arrêté : Espace pour repartir";
 const PAUSE_CARTE: Duration = Duration::from_millis(750);
 
@@ -159,6 +162,9 @@ struct Application {
     /// Une vraie carte graphique a déjà servi.
     materiel: bool,
     perte_attendue: Option<u32>,
+    memoire: Memoire,
+    /// Les réglages du moment, partagés par les images de la mémoire.
+    reglages_notes: Arc<kerr_jeu::moment::Reglages>,
 }
 
 pub fn executer(options: Options) -> Result<(), String> {
@@ -190,7 +196,6 @@ pub fn executer(options: Options) -> Result<(), String> {
         cachee: false,
         montree: None,
         cadence: Cadence::new(60.0, IMAGES_MAX),
-        reglages,
         reglages_ouverts: false,
         non_montrees: 0,
         coupe: true,
@@ -222,6 +227,9 @@ pub fn executer(options: Options) -> Result<(), String> {
         pertes: Pertes::default(),
         materiel: false,
         perte_attendue: None,
+        reglages_notes: Arc::new(notes_de(&reglages)),
+        reglages,
+        memoire: Memoire::new(Duree::secondes(SOUVENIR), SOUVENIR as usize * 240),
         options,
     };
     boucle.run_app(&mut a).map_err(|e| e.to_string())?;
@@ -231,6 +239,14 @@ pub fn executer(options: Options) -> Result<(), String> {
 
 fn rouvrir_vue(contenu: &Path, v: &Vue) -> Result<Partie, String> {
     Partie::depuis_vue(v, IdSession(1), &|f| std::fs::read(contenu.join(f)))
+}
+/// Réglages de l'image, par clé, comme un fichier de vue les écrit.
+fn notes_de(r: &Reglages) -> kerr_jeu::moment::Reglages {
+    r.ecrire()
+        .lines()
+        .filter_map(|l| l.split_once(' '))
+        .map(|(c, v)| (c.to_owned(), v.to_owned()))
+        .collect()
 }
 fn reglages_de(v: &Vue) -> Reglages {
     let mut r = Reglages::default();
@@ -409,6 +425,7 @@ impl Application {
         partie.nom().clone_into(&mut self.options.scene);
         self.partie = partie;
         self.coupe = true;
+        self.memoire.vider();
         // La nouvelle partie ne sait rien des touches déjà enfoncées.
         self.elan = Elan::default();
         self.transmettre();
@@ -756,6 +773,7 @@ impl Application {
 
     /// Donne les réglages au moteur, et au panneau s'il est ouvert.
     fn appliquer_reglages(&mut self) {
+        self.reglages_notes = Arc::new(notes_de(&self.reglages));
         if let Some(g) = &mut self.gpu {
             g.moteur.effets = self.reglages.effets;
         }
@@ -1094,6 +1112,12 @@ impl Application {
                     }
                 }
                 g.moteur.dessiner(&g.p, s, &demande)?;
+                if let Some(p) = self
+                    .partie
+                    .prise(dt, self.coupe, Arc::clone(&self.reglages_notes))
+                {
+                    self.memoire.noter(p);
+                }
                 self.coupe = false;
                 // Le sol de cette image arrête la caméra de la suivante.
                 let ancre = self.partie.rang_ancre();
@@ -1128,13 +1152,7 @@ impl Application {
         {
             self.vue_a_noter = false;
             let mut v = self.partie.noter_vue();
-            v.reglages = self
-                .reglages
-                .ecrire()
-                .lines()
-                .filter_map(|l| l.split_once(' '))
-                .map(|(c, v)| (c.to_owned(), v.to_owned()))
-                .collect();
+            v.reglages = notes_de(&self.reglages);
             let mut noter = |c: &str, t: String| v.notes.push((c.to_owned(), t));
             noter("taille", format!("{}x{}", taille.0, taille.1));
             if let Ok((facteur, _)) = g.moteur.exposition(&g.p) {
@@ -1151,8 +1169,9 @@ impl Application {
             match images {
                 Ok(i) => {
                     let dossier = self.options.sauvegardes.join("vues");
+                    let moment = self.memoire.garder(v);
                     self.photos.push(std::thread::spawn(move || {
-                        crate::vues::garder(&dossier, &v, taille, &i)
+                        crate::vues::garder(&dossier, &moment, taille, &i)
                     }));
                 }
                 Err(e) => faute = Some(format!("Vue non notée : {e}")),

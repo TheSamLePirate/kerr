@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Les trente dernières secondes, avec chaque vue notée
+
+- **Contribution.** C06, deuxième lot, première partie. Le jeu garde en mémoire les trente dernières secondes, image par image : caméra, instant, durée vraie, réglages. La touche V les écrit à côté de la vue, `vue-007-moment.txt`. Aucune touche de plus. `kerr-capture vue-007-moment.txt <dossier>` les refilme, à toute définition et avec les canaux d'analyse si on les demande ; `outils/suite.sh film` en fait une vidéo.
+- **Choix.** Garder la partie avant les pixels, comme le Studio du jeu actuel (`recording.ts`), et l'exigence V-05 du plan. Rien à encoder pendant le jeu, donc rien à ralentir ; et un défaut vu une fois se refilme en plus grand, ou avec la distance et le mouvement de chaque point. La caméra est notée là où elle était, pas le geste qui l'y a menée : un moment reste lisible si les commandes changent.
+- **Preuve.** Relu depuis son fichier dans une partie neuve, un moment redonne chaque cliché au bit près, même en plein passage de la Terre à la Lune, avec des durées inégales et un changement de réglages au milieu. La partie finit identique, notée ou non. Fichier abîmé : refusé avec sa raison. Trois essais, `crates/jeu/tests/moment.rs`.
+- **Dans la fenêtre.** Vol de 6,5 s au-dessus de Toulon à travers les nuages, 761 images, vue notée, puis moment refilmé : la dernière image refaite diffère de celle du joueur de 0,12 %. Vidéo de 761 images, intervalles de 5 à 130 ms conservés.
+- **Trouvé en route.** Une suite filmée sans canaux n'écrivait aucune ligne dans `images.tsv` : ses images n'avaient ni numéro ni instant relisible, contre V-02. Corrigé.
+- **Limites.** L'arrivée des tuiles n'est pas notée : le film les attend par défaut, et `tuiles=jeu` ne fait qu'imiter leur retard. Le montage demande ffmpeg, qui n'est pas livré avec le jeu. Pas encore d'enregistrement direct des pixels, ni de son. Coût pendant le jeu non mesuré : une copie d'environ deux cents octets par image, moins de deux mégaoctets en tout.
+
 ## 2026-12-31 · J04 · Un nuage épais cache le sol, et naît sans trame
 
 - **KR-20, corrigé.** Le calcul lointain ajoutait la lumière qui remonte du sol à travers la nappe, nette ; le proche l'oubliait. Un voile où la ville se lisait devenait donc opaque en descendant. Cette lumière sort du nuage floue, sur une largeur égale à sa hauteur : un point d'image plus fin ne reçoit que la couleur moyenne du sol alentour, éclairé par ce que la même colonne laisse passer, et ses villes la nuit. Les deux calculs font maintenant la même chose (`traverser_nuages`).

@@ -15,6 +15,10 @@
 //! Une vue notée par la touche V du jeu : même scène, même instant, même caméra, mêmes réglages, même taille. Les clés l'emportent.
 //! Si l'image du joueur est à côté du fichier, l'écart entre les deux est donné.
 //!
+//!     kerr-capture <vue-007-moment.txt> <dossier> [clé=valeur…]
+//!
+//! Les secondes qui ont mené à une vue, refilmées image par image avec leurs vraies durées. La sortie est une suite, comme ci-dessous.
+//!
 //! Suite : parcours=<fichier>. La sortie est alors un dossier : la vraie partie joue ce trajet à pas exact, et chaque image est gardée avec
 //! ses canaux, pour `kerr-examen`. `suite.rs`. Clés : taille, finesse, adaptateur, contenu, cadence=60 ou 24000/1001, de et a en secondes
 //! du trajet, canaux=non, vues=non, tuiles=jeu (en retard, comme dans le jeu), un réglage de l'image par sa clé (definition=1), et
@@ -85,6 +89,9 @@ fn executer(args: &[String]) -> Resultat<()> {
     }
     if let Some(trajet) = cles.remove("parcours") {
         return suite::filmer(nom, sortie, trajet, cles);
+    }
+    if nom.ends_with(".txt") && kerr_jeu::moment::Moment::est(&std::fs::read_to_string(nom)?) {
+        return suite::filmer("", sortie, nom, cles);
     }
     let racine = PathBuf::from(cles.remove("contenu").unwrap_or("contenu"));
     let lire = |f: &str| std::fs::read(racine.join(f));
