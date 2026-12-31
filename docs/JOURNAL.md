@@ -2,6 +2,19 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Autour des lieux, un seul passage de satellite
+
+- **Pourquoi.** L'origine des photos larges de l'IGN hors de France n'est dite nulle part, et les grands lacs de swisstopo sont en partie sous droits réservés. Accord de Sam pour les remplacer (D-045).
+- **La source.** Copernicus Sentinel-2, 10 m par point, 26 septembre 2023 : un même passage couvre sans nuage le Mont-Blanc et Toulon, à 100 km autour. Une date, une heure, donc aucune couture entre pays. `fabrique/sentinel.py` ne prend que les pavés utiles, 3,93 Go pour les deux lieux, et s'arrête avant de commencer si un plafond est dépassé.
+- **Droits, lus à la source.** L'avis juridique de la Commission européenne autorise reproduction, diffusion et modification. Mention imposée : « Contains modified Copernicus Sentinel data 2023 ». https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice
+- **Essayé et écarté.** La médiane annuelle d'ESA WorldCover : trous sur 12 % de l'extrait autour du Mont-Blanc, presque les mêmes en 2020 et 2021, neige tachée.
+- **Règle, la même pour tous les lieux.** L'IGN à partir du niveau 13, en France, où il a vraiment des photos ; Sentinel-2 partout ailleurs et dessous. Plus aucune photo large de l'IGN ni swisstopo n'est lue.
+- **Teinte.** L'IGN étire ses photos : du quart sombre au quart clair, la clarté y est multipliée par 4,2, contre 2,5 pour le satellite. Sentinel-2 prend donc toute la courbe de l'IGN, en sept points par couleur, du noir au blanc de la neige.
+- **Bord des photos.** Il se fond sur 300 m de sol, à tous les niveaux. Compté en points, le fondu devenait une ligne droite dès qu'on s'éloignait.
+- **Mont-Blanc refait**, 530 997 543 octets, `625afa6a…4894e`, pas encore publié. Points : IGN 68,3 %, Sentinel-2 28,2 %, Terre à 305 m 3,6 %. Aucune autre source.
+- **Preuve.** Deux tuiles sur environ 8 500 sautent de plus de 10 % d'un niveau au suivant, au lieu de 22 : deux photos de l'IGN d'années différentes, près du sommet. 99e centile 2,4 %. Suite de 24,5 à 25,8 s : pire saut de lumière 8,4 %, contre 131,6 % avec la couleur publiée, mesuré avant l'arrivée des rayons. Six vues regardées, avant et après, de 630 km jusqu'au sol.
+- **Fond WorldCover.** La page officielle de l'ESA était en panne à tous mes essais. Texte de citation de leur dépôt : « © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium ». À relire sur leur page.
+
 ## 2026-12-31 · J04 · Mont-Blanc : descendre ne change plus de photo
 
 - **KR-19, corrigé dans la fabrique.** Tant que la nouvelle archive n'est pas publiée, `FINES.tsv` garde l'ancienne et l'onde avec. Les niveaux larges de la couleur se réduisent maintenant des tuiles plus fines (`reduire`, `fabrique/lieu.py`), du niveau 13 au niveau 7, au lieu de prendre la photo large de l'IGN, d'une autre année et d'une autre heure.
