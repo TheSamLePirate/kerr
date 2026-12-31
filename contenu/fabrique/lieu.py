@@ -224,6 +224,19 @@ def lire_native(couche, w, lon, lat):
     return r[..., None]
 
 
+def lire_lidar(w, lon, lat, metres):
+    """Le LiDAR sans ce qu'il invente en mer. Au-delà de la côte, il tend une surface d'une hauteur à l'autre : deux cents mètres au-dessus de la
+    rade de Toulon. Le RGE ALTI, lui, y met zéro. À moins de quinze mètres d'une terre, le LiDAR garde le dernier mot : une falaise."""
+    h = lire_native(LIDAR, w, lon, lat)
+    if not np.isfinite(h).any():
+        return h
+    mer = np.abs(np.nan_to_num(lire_native(RGE, min(w, NATIF_MAX[RGE]), lon, lat)[..., 0], nan=99)) < .3
+    if not mer.any():
+        return h
+    large = moyenne(mer.astype(np.float32), min(int(np.ceil(15 / metres)), 40)) > .995
+    return np.where((large & (np.nan_to_num(h[..., 0]) > .5))[..., None], np.nan, h)
+
+
 def lire(couche, z, lon, lat):
     """Lecture bilinéaire d'une couche. NaN là où elle manque."""
     t = 512 if couche == MONDE else 256
@@ -402,7 +415,7 @@ def raccorder():
     k = np.cos(np.radians((SUD + NORD) / 2))
     lo, la = (np.arange(a - marge / m, b + marge / m, maille / m) for a, b, m in ((OUEST, EST, 111_300 * k), (SUD, NORD, 111_200)))
     LO, LA = np.meshgrid(lo, la)
-    ici, sorties = sur_la_grille(functools.partial(lire_native, LIDAR, 12), LO, LA), {}
+    ici, sorties = sur_la_grille(lambda lon, lat: lire_lidar(12, lon, lat, maille), LO, LA), {}
     for couche in (RGE, None):
         suivant = sur_la_grille(functools.partial(lire_native, RGE, 12) if couche else FOND_RELIEF.au, LO, LA)
         d, vu = ici - suivant, np.isfinite(ici) & np.isfinite(suivant)
@@ -550,7 +563,8 @@ def fabriquer(t):
                 break
             # Plus large que la tuile, la source n'a rien à moyenner.
             une = q != z or (natif and TOUR / 2 / 256 / 2 ** q > 1.5 * metres)
-            vus = [(lire_native if natif else lire)(couche, q, *places(n, f, y, x, bord, *p)) for p in ([(0, 0)] if une else prises)]
+            lecteur = functools.partial(lire_lidar, metres=metres) if couche == LIDAR else functools.partial(lire_native if natif else lire, couche)
+            vus = [lecteur(q, *places(n, f, y, x, bord, *p)) for p in ([(0, 0)] if une else prises)]
             neuf = sum(vus) / len(vus)
             if couleur:
                 neuf = sans_blanc(neuf, sous, 4 if n < 14 else 24)
@@ -750,6 +764,26 @@ def preparer(gains=None, raccords=None):
     RACCORDS = raccords
 
 
+def ecrire(carte, faites):
+    """L'archive, d'après ses tuiles et leurs clés."""
+    premier, dernier = NIVEAUX[carte]
+    faites.sort()
+    if carte == "relief" and (m := marches(faites)):
+        v = np.array([q[:2] for q in m])
+        print("marches :", len(m), "bords libres, écart médian %.2f m, 99e centile %.1f, pire %.1f ; pire point %.0f m" % (np.median(v[:, 0]), np.percentile(v[:, 0], 99), v[0, 0], v[:, 1].max()), m[:3], flush=True)
+    place, index = 32 + 24 * len(faites), []
+    for cle, o in faites:
+        index.append(struct.pack("<2Q2I", cle, place, len(o), 0))
+        place += len(o)
+    sortie = SORTIE / f"{NOM}-{carte}.ktui"
+    with open(sortie, "wb") as s:
+        s.write(b"KTUI" + struct.pack("<7I", 2, COTE, MARGE, premier, dernier - premier + 1, len(faites), 0) + b"".join(index))
+        for _, o in faites:
+            s.write(o)
+    assert sortie.stat().st_size == place
+    print(sortie, len(faites), "tuiles,", place >> 20, "Mio", flush=True)
+
+
 # Tuiles calculées d'un trait, et l'heure où s'arrêter entre deux lots.
 LOT = 480
 FIN = time.time() + 60 * float(os.environ.get("KERR_MINUTES", 1e6))
@@ -786,20 +820,6 @@ if __name__ == "__main__":
                 du_niveau += pickle.loads(part.read_bytes())
             print(carte, "niveau", n, len(du_niveau), "tuiles sur", len(taches), sum(len(q[1]) for q in du_niveau) >> 20, "Mio", flush=True)
             faites += du_niveau
-        faites.sort()
-        if carte == "relief" and (m := marches(faites)):
-            v = np.array([q[:2] for q in m])
-            print("marches :", len(m), "bords libres, écart médian %.2f m, 99e centile %.1f, pire %.1f ; pire point %.0f m" % (np.median(v[:, 0]), np.percentile(v[:, 0], 99), v[0, 0], v[:, 1].max()), m[:3], flush=True)
-        place, index = 32 + 24 * len(faites), []
-        for cle, o in faites:
-            index.append(struct.pack("<2Q2I", cle, place, len(o), 0))
-            place += len(o)
-        sortie = SORTIE / f"{NOM}-{carte}.ktui"
-        with open(sortie, "wb") as s:
-            s.write(b"KTUI" + struct.pack("<7I", 2, COTE, MARGE, premier, dernier - premier + 1, len(faites), 0) + b"".join(index))
-            for _, o in faites:
-                s.write(o)
-        assert sortie.stat().st_size == place
-        print(sortie, len(faites), "tuiles,", place >> 20, "Mio", flush=True)
+        ecrire(carte, faites)
         for part in TRAVAIL.glob(f".{NOM}-{carte}-*.partie"):
             part.unlink()

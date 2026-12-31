@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J04 · Plus de collines dans la mer de Toulon
+
+- **Trouvé par la session Kerr Rust**, au sol, en regardant vers le large : deux collines à sommet plat, bleues comme l'eau. Le balayage du lieu en a montré une dizaine, jusqu'à 200 m de haut.
+- **Cause.** Au-delà de la côte, le modèle LiDAR de l'IGN tend une surface d'une hauteur à l'autre, et le raccord avec le RGE ALTI la prolongeait. Le RGE ALTI, lui, y met zéro.
+- **Corrigé** (`lire_lidar`, `fabrique/lieu.py`) : là où le RGE dit la mer, à plus de quinze mètres d'une terre, le LiDAR se tait. À moins, il garde le dernier mot, pour les falaises. L'archive de relief est refaite : 269 Mio.
+- **Preuve.** Points au-dessus de quatre mètres à plus de cent mètres environ de toute terre de la carte, au niveau 12 : 811 650 dans les quatorze plus grandes zones avant, 6 911 en tout après, en franges de rivage, 21 m au plus. Six vues regardées, dont celle du constat.
+- **Gros carrés sur l'arsenal et sur les forts** : l'IGN livre ses photos déjà masquées là, aux niveaux 13, 15 et 17. Ses deux images LiDAR vides sont au même endroit.
+- **KR-19, cause retrouvée, pas encore corrigé.** L'onde au-dessus du Mont-Blanc est dans la photo, pas dans le relief : l'IGN change de source sous le niveau 13, et la falaise y passe du Soleil à l'ombre. Un fondu du relief selon la distance n'y changeait rien et coûtait 1 ms : retiré. À corriger dans la fabrique, avec la nouvelle couleur du Mont-Blanc.
+
 ## 2026-12-31 · J04 · Toulon et la Provence, de l'orbite aux rues
 
 - **Un second lieu fin**, de Toulon à Hyères : photos jusqu'à 30 cm, relief LiDAR à 1,2 m. Deux archives, 953 et 276 Mio, pas publiées : l'accord de Sam ne porte que sur le Mont-Blanc.
