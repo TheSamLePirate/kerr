@@ -13,6 +13,7 @@ Set-Location "$R\t"
 [Environment]::CurrentDirectory = "$R\t"
 
 # Version essayée. Chaque fichier téléchargé est comparé à son empreinte.
+# Au prochain paquet : `paquet-windows.yml` découpe l'archive en .zip.001, .zip.002… Les télécharger toutes et ouvrir la première.
 $revision = 'a3c63643fa3af6defda1ec1707079c96276d2f28'
 $sources = [ordered]@{
     'paquet.zip'     = 'https://github.com/TheSamLePirate/kerr/releases/download/essai-windows/kerr-windows-essai.zip', '11459d8d8973b0a2ce70acb1d7c6e46b08e88363df4fd32d1bcf2d4a99bbd05a'
