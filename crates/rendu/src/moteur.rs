@@ -72,11 +72,17 @@ const PLANETES_MAX: usize = 16;
 const DISQUE: (f64, f64) = (2.0, 4.0);
 
 pub(crate) fn module(p: &Peripherique, nom: &str, sources: &[&str]) -> wgpu::ShaderModule {
-    p.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = p.device.create_shader_module(wgpu::ShaderModuleDescriptor {
         // Direct3D prend ce nom pour celui d'un fichier et refuse les accents.
         label: nom.is_ascii().then_some(nom),
         source: wgpu::ShaderSource::Wgsl(sources.concat().into()),
-    })
+    });
+    // La validation dit seulement qu'il y a une erreur : voici laquelle.
+    #[cfg(debug_assertions)]
+    for m in pollster::block_on(module.get_compilation_info()).messages {
+        eprintln!("{nom} : {} ({:?})", m.message, m.location);
+    }
+    module
 }
 
 /// Genres de liaisons employés ici.
@@ -116,6 +122,17 @@ pub(crate) fn disposition_depuis(
     premier: u32,
     liens: &[Lien],
 ) -> wgpu::BindGroupLayout {
+    let numerotes: Vec<_> = (premier..).zip(liens.iter().copied()).collect();
+    disposition_de(p, nom, etapes, &numerotes)
+}
+
+/// Chaque liaison à son numéro.
+pub(crate) fn disposition_de(
+    p: &Peripherique,
+    nom: &str,
+    etapes: wgpu::ShaderStages,
+    liens: &[(u32, Lien)],
+) -> wgpu::BindGroupLayout {
     let tampon = |ty| wgpu::BindingType::Buffer {
         ty,
         has_dynamic_offset: false,
@@ -133,9 +150,8 @@ pub(crate) fn disposition_depuis(
     };
     let entrees: Vec<_> = liens
         .iter()
-        .enumerate()
         .map(|(i, l)| wgpu::BindGroupLayoutEntry {
-            binding: premier + i as u32,
+            binding: *i,
             visibility: etapes,
             ty: match l {
                 Lien::Uniforme => tampon(wgpu::BufferBindingType::Uniform),
@@ -360,6 +376,17 @@ pub(crate) fn calcul_lie(
     entree: &str,
     liens: &[Option<&wgpu::BindGroupLayout>],
 ) -> wgpu::ComputePipeline {
+    calcul_regle(p, module, entree, liens, &[])
+}
+
+/// Le même, avec des constantes choisies à la création.
+pub(crate) fn calcul_regle(
+    p: &Peripherique,
+    module: &wgpu::ShaderModule,
+    entree: &str,
+    liens: &[Option<&wgpu::BindGroupLayout>],
+    constantes: &[(&str, f64)],
+) -> wgpu::ComputePipeline {
     let layout = p.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: None,
         bind_group_layouts: liens,
@@ -371,7 +398,10 @@ pub(crate) fn calcul_lie(
             layout: Some(&layout),
             module,
             entry_point: Some(entree),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: constantes,
+                ..Default::default()
+            },
             cache: None,
         })
 }

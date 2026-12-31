@@ -2,6 +2,16 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Marche des nuages : du profil à la bonne structure
+
+- **Point de départ.** Au sol, 100 ns par rayon pour une trentaine de lectures : dix fois trop. Baisser les réglages un par un ne donnait presque rien.
+- **Ce que la mesure a montré**, dans l'ordre. L'éclairage ne pesait pas ce que je croyais. Les rayons traversaient l'air clair par petits pas : chaque volume calcule maintenant un vide sûr depuis ses niveaux réduits. Les volumes montaient à 15 km pour un cirrus à 150 km de là : leurs bornes se lisent case par case autour de la caméra, ce qui affine aussi leur hauteur. Un rayon sorti par le haut file droit au bord.
+- **La vraie cause.** Le GPU avance par paquets de rayons, et chaque tour coûte à tous ce que fait le plus lent. Des boucles dans des boucles en faisaient trois cents pour trente utiles. La marche est coupée en deux, proche puis lointaine, chacune une seule boucle plate. Outil gardé pour la suite : le tracé des pas d'un rayon réel, pas une moyenne.
+- **Essayé et retiré.** Attendre que des voisins demandent la même évaluation (Aila et Laine, HPG 2009, fonctions `subgroup`) : rien de plus que la boucle plate, et une dépendance au matériel. Sauter sous les bases plates : fissures dans les nuages. Allonger les pas dans les voiles minces : motifs aux bords.
+- **Résultat, M1 Max, 1 280 × 720, un point sur neuf, image entière.** Vue de 17 km : 15,6 → 12,1 ms. Altocumulus : 23,6 → 17,6. Cirrus au couchant : 23,8 → 16,1. Plongeon filmé, médiane : 19,9 → 14,4. Vol au couchant : 15,1 → 13,9, avec l'horizon désormais complet : il manquait des nuages au-delà de 20 km.
+- **Au ras d'un nuage.** `le_ciel_tient_du_sol_a_l_orbite` échouait à 3 630 m. En cherchant, j'ai trouvé et corrigé un pas qui pouvait enjamber 360 m de nuage juste au-dessus de la couche. L'échec, lui, était physique : la caméra y touche un nuage, et un mètre et demi de plus change l'image de 1,5 %. Dix altitudes voisines montrent une variation douce. L'essai compare maintenant deux altitudes plus proches : 0,4 % au pire.
+- **Entre plateformes.** Le grain des nuages dépend des derniers bits de chaque GPU. La vue de référence se compare par carrés de quatre points, les autres point par point.
+
 ## 2026-12-31 · J03 · Nuages vus du sol et d'avion, de jour et sous la Lune
 
 - **Demande de Sam.** « les nuages doivent être beaucoup mieux au sol, comme dans cloud-lab et black-hole-gpu », puis « encore mieux », et « corrects la nuit (lune) ».

@@ -252,7 +252,7 @@ fn volume_ici(r: Rayon, place: vec2f, entree: f32) -> Volume {
     let graine = fract(dot(point_plein, vec2f(0.75487767, 0.56984029)) + 0.61803399 * tour);
     // Depuis la couche ou plus bas, il y a plus à chercher, et moins de points à calculer deux fois.
     let dedans = dot(corps.o.xyz, corps.o.xyz) < plafond * plafond;
-    return traverser_nuages(r, debut, bout, i32(image.arriere.w) * select(1, 5, dedans), graine);
+    return traverser_nuages(r, debut, bout, i32(image.arriere.w) * select(1, 3, dedans), graine);
 }
 
 struct Doux {

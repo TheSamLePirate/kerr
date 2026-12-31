@@ -5,6 +5,7 @@
 @group(3) @binding(2) var ecrit: texture_storage_3d<rgba8unorm, write>;
 // La forme pour la matière, la matière pour la lumière.
 @group(3) @binding(3) var lu: texture_3d<f32>;
+@group(3) @binding(4) var brouillon: texture_3d<f32>;
 
 // Extinction rangée au plus [1/m].
 const DENSE = 0.09;
@@ -26,7 +27,51 @@ fn sculpter_pres(@builtin(global_invocation_id) id0: vec3u) {
     if any(id >= t) {
         return;
     }
-    textureStore(forme_ecrite, id, sculpter(point_pres(id, t), ici.etat.y, ici.etat.y, COEUR));
+    var f = sculpter(point_pres(id, t), ici.etat.y, ici.etat.y, COEUR);
+    // Au-delà d'un kilomètre, la place est prise par le vide sûr. `vider`.
+    f.x = max(f.x, -1.0);
+    textureStore(forme_ecrite, id, f);
+}
+
+// Vide sûr autour d'un point [km]. À chaque niveau réduit, une lecture entre huit cases dit si l'une est occupée : seize
+// lectures couvrent quatre cases sur quatre, et huit en hauteur, où elles sont bien plus plates que larges.
+fn vide_pres(p: vec3f) -> f32 {
+    let v = place_pres(ici, p);
+    let large = 0.002 * ici.est.w / corps.a.x;
+    let haut = 0.001 * (ici.haut.w - ici.nord.w);
+    // Hors du volume, rien n'est su.
+    let bord = 0.5 * large * (1.0 - 2.0 * max(abs(v.x - 0.5), abs(v.y - 0.5)));
+    let t = vec3f(textureDimensions(lu));
+    for (var n = 4; n >= 0; n--) {
+        let c = exp2(f32(n)) / t;
+        var occupe = 0.0;
+        for (var i = 0u; i < 16u && occupe <= 0.0; i++) {
+            let o = vec3f(vec3u(i & 1u, (i >> 1u) & 1u, i >> 2u)) * 2.0 - vec3f(1.0, 1.0, 3.0);
+            occupe += textureSampleLevel(lu, lisse, v.xyz + o * c, f32(n)).b;
+        }
+        if occupe <= 0.0 {
+            // Huit cases en hauteur couvrent tout au niveau le plus réduit.
+            return min(select(min(1.5 * large * c.x, 3.5 * haut * c.z), 1.5 * large * c.x, n == 4), bord);
+        }
+    }
+    return 0.0;
+}
+// La même forme, où l'air clair dit jusqu'où il s'étend.
+@compute @workgroup_size(8, 8, 1)
+fn vider(@builtin(global_invocation_id) id0: vec3u) {
+    let id = id0 + vec3u(0u, 0u, u32(ici.source.w));
+    let t = textureDimensions(forme_ecrite);
+    if any(id >= t) {
+        return;
+    }
+    var f = textureLoad(brouillon, id, 0);
+    if f.x < 0.0 {
+        let vide = vide_pres(point_pres(id, t));
+        if vide > 0.08 {
+            f.x = -1.0 - vide;
+        }
+    }
+    textureStore(forme_ecrite, id, f);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -42,7 +87,7 @@ fn remplir(@builtin(global_invocation_id) id0: vec3u) {
     // Une case à demi couverte arrête la moitié de la lumière.
     let part = clamp(0.5 + v.y / case_ici, 0.0, 1.0) * v.x;
     let e = part * f.y;
-    textureStore(ecrit, id, vec4f(min(e / DENSE, 1.0), 1.0 - exp(-90.0 * e), 0.0, 1.0));
+    textureStore(ecrit, id, vec4f(min(e / DENSE, 1.0), 1.0 - exp(-90.0 * e), select(0.0, 1.0, v.y > -0.03 - 0.10 * f.z && f.y > 0.0), 1.0));
 }
 
 fn matiere_a(p: vec3f, niveau: f32) -> vec2f {

@@ -36,17 +36,19 @@ struct Lue {
     // Côté des cases lues [km]. Zéro : hors des volumes.
     garde: f32,
 };
+// Au bord d'un volume, chaque rayon passe au suivant à une distance tirée au sort : le raccord se fond.
+var<private> TIRAGE: f32 = 0.0;
 fn lire_forme(p: vec3f) -> Lue {
     for (var i = 0; i < 3; i++) {
         let v = place_pres(proches[i], p);
-        if v.w <= 0.0 {
+        if v.w <= select(TIRAGE, 0.0, i == 2) {
             continue;
         }
         let garde = proches[i].etat.y;
         // Au-dessus et au-dessous du volume, rien : la distance est celle de la hauteur.
         let dehors = max(v.z - 1.0, -v.z) * 0.001 * (proches[i].haut.w - proches[i].nord.w);
         if dehors > 0.0 {
-            return Lue(vec4f(-dehors - 0.1, 0.0, 0.22, 0.5), garde);
+            return Lue(vec4f(-1.0 - dehors, 0.0, 0.22, 0.5), garde);
         }
         if i == 0 { return Lue(textureSampleLevel(forme_0, lisse, v.xyz, 0.0), garde); }
         if i == 1 { return Lue(textureSampleLevel(forme_1, lisse, v.xyz, 0.0), garde); }
