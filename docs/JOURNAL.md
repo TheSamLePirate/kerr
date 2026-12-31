@@ -2,6 +2,13 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2026-12-31 · J03 · Lune fine : couleur à 83 m, relief à 167 m
+
+- **Données.** Deux fois plus fines que les précédentes, tirées des sources à 100 m (LROC WAC) et 118 m (LOLA et Kaguya, 60 m aux pôles). Recette `contenu/fabrique/lune.py`, exécutée sur GitHub, publication `tuiles-lune`. Le catalogue `contenu/FINES.tsv` dit désormais dans quelle publication se trouve chaque archive.
+- **Regardé.** Cinq vues avant et après, de Copernic et de Tycho au limbe : remparts, terrasses et rayons plus nets, aucune couture. Coût égal sur M1 Max en 1 280 × 720 : 4,2 et 3,6 ms.
+- **Prix.** 2,9 Go sur le disque. La carte graphique n'en garde pas plus : le nombre de tuiles présentes ne change pas.
+- **Limites.** Par calcul, un point de couleur couvre un point d'écran vers 50 km de distance (720 lignes, champ de 60°) : plus près, le détail mesuré manque. La suite vient des images de NAC, à 2 m autour de Tycho.
+
 ## 2026-12-31 · J03 · Marche des nuages : du profil à la bonne structure
 
 - **Point de départ.** Au sol, 100 ns par rayon pour une trentaine de lectures : dix fois trop. Baisser les réglages un par un ne donnait presque rien.
