@@ -2,6 +2,37 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Le relief à 30 m autour du Mont-Blanc et de Toulon
+
+- **Demande.** Accord de Sam, D-050 : le relief à 30 m au lieu de 305 m, jusqu'à 100 km autour des deux lieux. Archives construites, pas publiées : leur mise en ligne attend son accord.
+- **Pourquoi.** Hors des relevés fins, les montagnes étaient des dunes. Écart de l'ancien fond avec le relevé fin, là où les deux existent : 66 m en moyenne quadratique et 556 m au pire au Mont-Blanc, 11 m et 128 m à Toulon.
+- **Source** (`copernicus.py`) : Copernicus GLO-30, version libre, 18 dalles, 635 Mo. Licence lue : usage, modification et diffusion libres, avec sa mention, recopiée en tête du programme. GLO-30-R et la version à 10 m ne se diffusent pas et ne servent pas.
+- **Règle** (`lieu.py`) : niveaux 7 à 10 dans l'anneau, soit 19 m par point au plus fin. Les relevés de l'IGN ne servent que dans le lieu, et le raccord se fait contre le nouveau sol. Au bord de l'anneau, le relief rejoint la Terre à 305 m sur 15 km.
+
+| Archive | Avant | À 19 m par point | À 38 m par point |
+|---|---|---|---|
+| Mont-Blanc | 435 926 626 octets | 728 221 218 | 522 873 487 |
+| Toulon | 282 337 568 octets | 389 324 334 | pas construite |
+
+- **Marches entre tuiles de niveaux différents**, sur leurs bords libres : au Mont-Blanc 0,02 m en médiane, et 0,5 m pour le pire bord ; à Toulon 0,2 m pour le pire bord. Pire point isolé : 33 m et 26 m.
+- **Vues regardées**, avant et après : Aravis, Valais, Aoste, Sainte-Baume, Maures, Calanques, mer au large, rade. Les crêtes et les falaises apparaissent, rien ne marque le bord des relevés fins, la mer reste plate. À 2 500 m de haut, 38 m et 19 m par point se distinguent à peine.
+- **Coût**, Mont-Blanc, M1 Max frais, 1 920 × 1 080 à 66 %, nuages compris, 90 images par essai, deux essais par archive dans l'ordre ancien, 19 m, 38 m, 38 m, 19 m, ancien. Moyenne des deux médianes :
+
+| Parcours | Ancien | 19 m | 38 m |
+|---|---|---|---|
+| Au sol, immobile | 7,9 ms | 8,0 | 8,0 |
+| Au sol, tour rapide | 11,4 ms | 11,9 | 12,0 |
+| À 3 500 m, immobile | 8,3 ms | 8,4 | 8,4 |
+| À 3 500 m, tour rapide | 9,6 ms | 10,7 | 10,5 |
+
+- **Lu ainsi.** Le coût est net en tournant vite en vol, environ 1,1 ms. Deux essais de la même archive y diffèrent de 0,3 à 0,6 ms : 19 et 38 m ne se départagent pas. Dans ce tour, 364 parcelles par image au lieu de 335, soit 67 000 triangles de plus, et 368 horizons calculés sur tout le tour au lieu de 231. Au sol : 361 au lieu de 350, et 492 au lieu de 382.
+- **Descentes rejouées**, de plus de 270 km à environ 50 km, sans nuages, ancien et nouveau relief. Mont-Blanc : 31 puis 35 sauts de lumière signalés, les deux plus forts inchangés, 79 et 15 %, les suivants de 5,9 puis 6,6 % au plus. Toulon : un seul, 41 % les deux fois. Le nouveau relief n'en crée pas de fort.
+- **Trouvé là, déjà en ligne, sans lien avec le relief.** Mes contrôles de la couleur commençaient à 19 s du parcours et ne voyaient pas l'instant d'avant, à 270 km d'altitude.
+  - **Coupure droite en Camargue**, visible de l'orbite. La couleur du lieu se fond vers la Terre à 305 m, et le jeu publié montre celle à 611 m. Essayé avec la Terre à 305 m de `terre.py`, 431 Mo, jamais publiée : la coupure disparaît.
+  - **Saut de teinte quand le lieu remplace la Terre entière**, 79 % au Mont-Blanc et 41 % à Toulon. La Terre à 305 m ne le réduit pas : 80 et 39,5 %. Les deux photos n'ont ni la même neige ni la même teinte. Pas corrigé.
+  - **15 % sur le versant nord du mont Blanc**, à 65 km : d'après les images, les ombres qui s'affinent d'un coup. Pas corrigé.
+- **Limites.** Non mesuré sur kerr-mini, plus lent : à faire dès que la machine est rendue. Coût non mesuré à Toulon. La source rabote les sommets très raides : 4 231 m au Cervin au lieu de 4 478. Elle compte les arbres et les toits dans le sol. La photo autour reste à 10 m par point : de près, elle est floue sur un relief plus net.
+
 ## 2027-01-01 · J04 · Filmer pendant qu'on joue, sur Mac
 
 - **Contribution.** C06, le direct (V-01, V-02, V-09, V-10, V-12, V-13, V-17, V-18). La touche Y commence et finit un film du monde seul, sans les textes : HEVC, 1 080 points de haut au plus, 60 images par seconde au plus, dans `films/`. Un témoin et la durée restent à l'écran, pas dans le film.
