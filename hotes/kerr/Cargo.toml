@@ -12,6 +12,7 @@ workspace = true
 # Ni fenêtre ni moteur graphique sur Linux : le programme y dit seulement qu'il n'est pas prévu (D-015).
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 kerr-contenu.workspace = true
+kerr-film.workspace = true
 kerr-hote.workspace = true
 kerr-jeu.workspace = true
 kerr-mesures.workspace = true

@@ -37,6 +37,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId, WindowLevel};
 use crate::cadence::Cadence;
 use crate::chargement::{Avancement, Chargeur};
 use crate::endurance::Endurance;
+use crate::film::Tournage;
 use crate::interface::{self, Bandeau, Contexte, chrono};
 use crate::lancement::Options;
 use crate::mains::Mains;
@@ -158,6 +159,10 @@ struct Application {
     vue_a_noter: bool,
     /// Images en cours d'écriture, chacune sur son fil. Chacun rend ce qu'il faut dire.
     photos: Vec<std::thread::JoinHandle<Result<String, String>>>,
+    /// On a demandé à filmer.
+    filme: bool,
+    /// Le film en cours, et l'heure de sa première image.
+    tournage: Option<(Tournage, Instant<Monotone>)>,
     erreur: Option<String>,
     /// Dernière partie écrite pendant cette séance.
     sauvee: Option<Vec<u8>>,
@@ -232,6 +237,8 @@ pub fn executer(options: Options) -> Result<(), String> {
         photo: None,
         vue_a_noter: false,
         photos: Vec::new(),
+        filme: false,
+        tournage: None,
         erreur: None,
         sauvee: None,
         reprises: 0,
@@ -842,6 +849,7 @@ impl Application {
                 "g" => self.scene_suivante(),
                 "n" => self.commander(Commande::Depart),
                 "b" => self.signaler(),
+                "y" => self.filmer(!self.filme),
                 "v" => self.vue_a_noter = true,
                 "p" => self.photo = Some((self.nom_de_photo(), false)),
                 "i" => self.contexte.masquee = !self.contexte.masquee,
@@ -903,6 +911,23 @@ impl Application {
             .find(|f| !f.exists())
             .map(|f| f.display().to_string())
             .unwrap_or_default()
+    }
+
+    /// Le film commence à la prochaine image montrée, et s'arrête tout de suite.
+    fn filmer(&mut self, oui: bool) {
+        self.filme = oui;
+        if !oui && let Some((t, _)) = self.tournage.take() {
+            self.photos.push(t.finir());
+        }
+    }
+
+    /// Ce qu'un film dit de lui : ni chemin, ni nom de personne.
+    fn legende(&self) -> String {
+        format!(
+            "kerr-film 1\nscene {}\nprogramme {}\nsources contenu/ORIGINES.tsv et contenu/FINES.tsv de cette version\n",
+            self.options.scene,
+            kerr_hote::REVISION
+        )
     }
 
     fn plein_ecran(&mut self) {
@@ -1083,6 +1108,7 @@ impl Application {
                 Etape::Ecran(f) => self.photo = Some((f, true)),
                 Etape::Noter => self.vue_a_noter = true,
                 Etape::Vue(f) => self.ouvrir_vue(Path::new(&f)),
+                Etape::Filmer(oui) => self.filmer(oui),
                 Etape::Accueil(None) => self.ouvrir_accueil(),
                 Etape::Accueil(Some(g)) => self.geste_d_accueil(boucle, g),
                 Etape::Sauver => self.sauvegarder(),
@@ -1241,6 +1267,11 @@ impl Application {
         if let (Some(l), Some(g)) = (&mut self.contexte.mesures, &self.gpu) {
             l.push(format!("définition {:.0} %", 100.0 * g.moteur.effets.definition));
         }
+        self.contexte.film = self
+            .tournage
+            .as_ref()
+            .map(|(_, depart)| (debut - *depart).en_secondes());
+        let legende = (self.filme && self.tournage.is_none()).then(|| self.legende());
         let Some(g) = &mut self.gpu else { return Ok(()) };
         self.image += 1;
         if let Some(m) = &mut self.mesures {
@@ -1328,6 +1359,27 @@ impl Application {
             None => g.moteur.vider(&g.p, &vue)?,
         }
         let mut faute = None;
+        // Avant les textes : le film montre le monde, pas l'interface.
+        if let (true, Some(i)) = (self.filme, &montree) {
+            let ecran = i.texture();
+            if self.tournage.as_ref().is_some_and(|t| !t.0.peut_continuer(ecran)) {
+                self.filme = false;
+                self.photos.extend(self.tournage.take().map(|t| t.0.finir()));
+            } else if let Some(legende) = legende {
+                let dossier = self.options.sauvegardes.join("films");
+                match Tournage::commencer(&g.p, ecran, &dossier, legende) {
+                    Ok(t) => self.tournage = Some((t, debut)),
+                    Err(e) => {
+                        self.filme = false;
+                        faute = Some(format!("Film impossible : {e}"));
+                    }
+                }
+            }
+            if let Some((t, depart)) = &mut self.tournage {
+                let instant = (debut - *depart).en_secondes().max(0.0);
+                t.prendre(&g.p, ecran, Duration::from_secs_f64(instant));
+            }
+        }
         if let (Some((f, textes)), Some(s)) = (self.photo.take(), &mut g.scene) {
             let textes = textes.then_some((&mut g.plume, &page));
             let r = photographier(&g.p, &mut g.moteur, s, &demande, g.surface.format(), textes);
@@ -1489,6 +1541,11 @@ impl Application {
     }
 
     fn fermer(&mut self) {
+        // Un film en cours se termine, avec les images encore sur la carte.
+        self.filmer(false);
+        if let Some(g) = &self.gpu {
+            let _ = g.p.device.poll(wgpu::PollType::wait_indefinitely());
+        }
         // Une image demandée juste avant de quitter finit de s'écrire.
         self.recevoir_photos(true);
         if self.non_montrees > 0 {
@@ -1518,6 +1575,8 @@ impl Application {
 
     /// Un périphérique perdu se rouvre et recharge sa scène. Toute autre erreur arrête le programme.
     fn soigner(&mut self, boucle: &ActiveEventLoop, e: ErreurGpu) {
+        // Le film garde ce qui était écrit.
+        self.filmer(false);
         let fenetre = self.gpu.take().map(|g| Arc::clone(&g.fenetre));
         self.mesures = None;
         let suite = match (e, fenetre) {

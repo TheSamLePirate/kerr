@@ -11,6 +11,7 @@ pub mod cartes;
 mod cretes;
 pub mod epreuves;
 pub mod fenetre;
+pub mod film;
 pub mod formes;
 mod geometrie;
 mod hauteurs;

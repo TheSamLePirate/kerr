@@ -1,0 +1,163 @@
+//! Filmer le jeu pendant qu'on joue. La carte graphique dépose chaque image, un fil à part la donne à l'encodeur du système. Le fil du jeu ne
+//! copie rien et n'attend personne : quand la suite ne suit pas, c'est une image du film qui manque, et le message de fin le dit.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use kerr_film::{Ecrivain, Format, Pose};
+use kerr_rendu::film::{Camera, ImageDeFilm, taille};
+use kerr_rendu::peripherique::Peripherique;
+
+const HAUTEUR: u32 = 1080;
+const CADENCE: u32 = 60;
+/// Bits par point et par image : au-delà, la différence ne se voit plus.
+const FINESSE: f64 = 0.2;
+/// Temps laissé à l'encodeur pour reprendre son souffle avant de sauter une image.
+const PATIENCE: u32 = 200;
+
+pub struct Tournage {
+    camera: Camera,
+    fil: JoinHandle<Result<String, String>>,
+    derniere: Option<Duration>,
+    manquees: Arc<AtomicU32>,
+}
+
+impl Tournage {
+    /// `legende` : ce qu'un film doit dire de lui-même, écrit à côté.
+    pub fn commencer(
+        p: &Peripherique,
+        ecran: &wgpu::Texture,
+        dossier: &Path,
+        legende: String,
+    ) -> Result<Self, String> {
+        std::fs::create_dir_all(dossier).map_err(|e| format!("{} : {e}", dossier.display()))?;
+        let fichier = (1..)
+            .map(|n| dossier.join(format!("film-{n:03}.mp4")))
+            .find(|f| !f.exists())
+            .ok_or("aucun nom libre")?;
+        let taille = taille((ecran.width(), ecran.height()), HAUTEUR);
+        let (vers, recu) = channel();
+        let camera = Camera::new(p, ecran, taille, vers)?;
+        let points = f64::from(taille.0) * f64::from(taille.1);
+        let format = Format {
+            taille,
+            cadence: CADENCE,
+            debit: (points * f64::from(CADENCE) * FINESSE) as u32,
+        };
+        let manquees = Arc::new(AtomicU32::new(0));
+        let compte = Arc::clone(&manquees);
+        let fil = std::thread::Builder::new()
+            .name("film".into())
+            .spawn(move || ecrire(&fichier, format, &recu, &compte, &legende))
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            camera,
+            fil,
+            derniere: None,
+            manquees,
+        })
+    }
+
+    /// Faux : la fenêtre a changé de taille, ou l'encodeur s'est arrêté. Le film s'arrête là.
+    pub fn peut_continuer(&self, ecran: &wgpu::Texture) -> bool {
+        self.camera.convient(ecran) && !self.fil.is_finished()
+    }
+
+    /// `instant` : depuis la première image du film.
+    pub fn prendre(&mut self, p: &Peripherique, ecran: &wgpu::Texture, instant: Duration) {
+        if !voulue(self.derniere, instant) {
+            return;
+        }
+        if self.camera.prendre(p, ecran, instant) {
+            self.derniere = Some(instant);
+        } else {
+            self.manquees.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Le fichier se termine sur son fil, avec les images déjà prises. Il rend ce qu'il faut dire.
+    pub fn finir(self) -> JoinHandle<Result<String, String>> {
+        self.fil
+    }
+}
+
+/// Une image sur deux à 120 par seconde, toutes à 60 ou moins. Deux millisecondes de jeu : un écran n'est jamais parfaitement régulier.
+fn voulue(derniere: Option<Duration>, instant: Duration) -> bool {
+    let ecart = Duration::from_secs(1) / CADENCE - Duration::from_millis(2);
+    derniere.is_none_or(|d| instant >= d + ecart)
+}
+
+fn ecrire(
+    fichier: &Path,
+    format: Format,
+    recu: &Receiver<ImageDeFilm>,
+    manquees: &AtomicU32,
+    legende: &str,
+) -> Result<String, String> {
+    let mut e = Ecrivain::ouvrir(fichier, format)?;
+    let (mut images, mut fin, mut avant) = (0_u32, Duration::ZERO, Duration::ZERO);
+    for i in recu {
+        let pose = i.lire(|o| {
+            for _ in 0..PATIENCE {
+                match e.poser(o, i.pas, i.instant) {
+                    Ok(Pose::Refusee) => std::thread::sleep(Duration::from_millis(1)),
+                    r => return r,
+                }
+            }
+            Ok(Pose::Refusee)
+        });
+        match pose {
+            Some(Ok(Pose::Ecrite)) => {
+                images += 1;
+                (avant, fin) = (fin, i.instant);
+            }
+            Some(Err(e)) => return Err(format!("Film arrêté : {e}")),
+            _ => {
+                manquees.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+    // La dernière image dure autant que celle d'avant.
+    let duree = fin + fin.saturating_sub(avant).min(Duration::from_millis(100));
+    e.finir(duree).map_err(|e| format!("Film non terminé : {e}"))?;
+    let manquees = manquees.load(Ordering::Relaxed);
+    let (l, h) = format.taille;
+    let secondes = duree.as_secs_f64();
+    let texte =
+        format!("{legende}images {images}\nmanquees {manquees}\nduree {secondes:.3}\ntaille {l}x{h}\n");
+    std::fs::write(fichier.with_extension("txt"), texte).map_err(|e| format!("Légende du film : {e}"))?;
+    let nom = fichier
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let reste = match manquees {
+        0 => String::new(),
+        1 => ", 1 image manquée".into(),
+        n => format!(", {n} images manquées"),
+    };
+    Ok(format!("Film : {nom}, {secondes:.0} s{reste}"))
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    /// Images gardées par seconde, selon celles que montre l'écran, avec un écran qui tremble d'une milliseconde.
+    #[test]
+    fn soixante_images_au_plus_et_regulieres() {
+        for (ecran, attendues) in [(120.0, 60), (60.0, 60), (40.0, 40), (30.0, 30), (24.0, 24)] {
+            let (mut derniere, mut n) = (None, 0);
+            for i in 0..(10.0 * ecran) as u32 {
+                let tremble = 0.001 * f64::from(i * 7 % 3) - 0.001;
+                let t = Duration::from_secs_f64((f64::from(i) / ecran + tremble).max(0.0));
+                if voulue(derniere, t) {
+                    (derniere, n) = (Some(t), n + 1);
+                }
+            }
+            assert_eq!(n, 10 * attendues, "{ecran} images par seconde");
+        }
+    }
+}

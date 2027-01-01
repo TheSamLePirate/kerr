@@ -2,6 +2,17 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Filmer pendant qu'on joue, sur Mac
+
+- **Contribution.** C06, le direct (V-01, V-02, V-09, V-10, V-12, V-13, V-17, V-18). La touche Y commence et finit un film du monde seul, sans les textes : HEVC, 1 080 points de haut au plus, 60 images par seconde au plus, dans `films/`. Un témoin et la durée restent à l'écran, pas dans le film.
+- **Construction.** `crates/rendu/src/film.rs` réduit l'image montrée et la dépose dans un de quatre tampons qui tournent. Un fil la donne à l'encodeur du Mac, par `crates/film`. Le fil du jeu ne copie rien et n'attend personne. Tampons tous pris, ou encodeur en retard : l'image manque au film, et la fin le dit.
+- **Code non vérifié (D-049).** Dans `crates/film` seulement, chaque bloc expliqué. Le contrôle des frontières refuse maintenant tout autre paquet qui quitterait la règle du projet.
+- **Choix.** Une copie en mémoire plutôt qu'un lien direct entre la texture et l'encodeur : bien moins de code non vérifié. MP4 écrit par morceaux de deux secondes.
+- **Preuve.** Cent vingt images de durées inégales relues dans le fichier, aucune perdue, à un dixième de milliseconde près. L'image déposée est celle de l'écran au point près, et la cinquième est refusée quand quatre attendent. Mire de huit couleurs et dégradé relus par ffmpeg : un niveau d'écart au plus sur 255. Programme tué net après sept secondes : six restent lisibles. Coût de l'encodeur sur son fil : 0,55 ms par image en 1 920 × 1 080.
+- **Dans la fenêtre.** Vol filmé au-dessus de Toulon : 193 images, 2 manquées, film et légende écrits.
+- **À éclaircir avant de conclure.** Pendant ce premier vol, la cadence est passée de 47 à 30 images par seconde. Le Mac était bridé par la chaleur et une capture d'écran tombait au milieu : la mesure est à refaire à froid.
+- **Limites.** Pas encore sous Windows, où la touche dit que ce n'est pas possible. Pas de son. La place restante sur le disque n'est pas surveillée (V-14).
+
 ## 2027-01-01 · J04 · L'image s'allège sous trente images par seconde
 
 - **Demande de Sam (D-048).** Baisser la définition seulement quand le jeu passe sous 30 images par seconde.
