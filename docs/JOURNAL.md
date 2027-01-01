@@ -2,6 +2,16 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Toulon refait, et sa mer
+
+- **Toulon suit la règle du Mont-Blanc** : photos fines de l'IGN au cœur, le passage de Sentinel-2 du 26 septembre 2023 autour, et chaque niveau large réduit des plus fins. Les plaines trop rouges et les halos turquoise le long des côtes ont disparu.
+- **Trouvé en regardant les vues.** Un carré gris de 400 m en mer, au large de Giens : un seul point clair de la Terre à 305 m, recopié tel quel là où affleurent les rochers des Fourmigues. Il était déjà dans la première version.
+- **Corrigé** (`rejoindre`, `au_bord`) : le large prend la couleur moyenne de la mer alentour, et ce qui dépasse de l'eau garde sa photo, rochers et bateaux. Sans effet sur le Mont-Blanc, où cette règle ne s'applique nulle part.
+- **Archive**, 1 005 368 350 octets, `f7f4ad97…6aaaf`. Points : IGN 86,5 %, Sentinel-2 11,6 %, Terre à 305 m 1,9 %. Les 7 012 tuiles de mer et les niveaux 7 à 13 ont été refaits après la correction, les autres gardés.
+- **Preuve.** Sauts d'un niveau au suivant : 0,3 % en médiane, 7,2 % au 99e centile, 19,8 % au pire, contre 41 % en médiane au passage au niveau 11 avant. 125 tuiles sur environ 20 000 passent 10 % ; les 122 comptées avant la dernière correction sont toutes au niveau 15, les pires dans la rade, où le Soleil scintille sur une eau sombre.
+- **Descente rejouée sur Toulon**, de 19 à 23,8 s, sans nuages : aucun saut de lumière signalé. Six vues regardées, avant et après, de 250 km à 250 m.
+- **Limites.** L'arsenal et les forts restent en gros carrés, masqués par l'IGN. Coût par image et descente dans l'application, pas mesurés avec cette archive.
+
 ## 2026-12-31 · J04 · La nouvelle couleur du Mont-Blanc, publiée
 
 - **En ligne**, publication `tuiles-mont-blanc-2`, 530 997 543 octets, `625afa6a…4894e`. Elle remplace la couleur de `tuiles-mont-blanc`, où le relief reste. Accord de Sam (D-045).
@@ -18,7 +28,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Règle, la même pour tous les lieux.** L'IGN à partir du niveau 13, en France, où il a vraiment des photos ; Sentinel-2 partout ailleurs et dessous. Plus aucune photo large de l'IGN ni swisstopo n'est lue.
 - **Teinte.** L'IGN étire ses photos : du quart sombre au quart clair, la clarté y est multipliée par 4,2, contre 2,5 pour le satellite. Sentinel-2 prend donc toute la courbe de l'IGN, en sept points par couleur, du noir au blanc de la neige.
 - **Bord des photos.** Il se fond sur 300 m de sol, à tous les niveaux. Compté en points, le fondu devenait une ligne droite dès qu'on s'éloignait.
-- **Mont-Blanc refait**, 530 997 543 octets, `625afa6a…4894e`, pas encore publié. Points : IGN 68,3 %, Sentinel-2 28,2 %, Terre à 305 m 3,6 %. Aucune autre source.
+- **Mont-Blanc refait**, 530 997 543 octets, `625afa6a…4894e`. Points : IGN 68,3 %, Sentinel-2 28,2 %, Terre à 305 m 3,6 %. Aucune autre source.
 - **Preuve.** Deux tuiles sur environ 8 500 sautent de plus de 10 % d'un niveau au suivant, au lieu de 22 : deux photos de l'IGN d'années différentes, près du sommet. 99e centile 2,4 %. Suite de 24,5 à 25,8 s : pire saut de lumière 8,4 %, contre 131,6 % avec la couleur publiée, mesuré avant l'arrivée des rayons. Six vues regardées, avant et après, de 630 km jusqu'au sol.
 - **Fond WorldCover.** La page officielle de l'ESA était en panne à tous mes essais. Texte de citation de leur dépôt : « © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium ». À relire sur leur page.
 

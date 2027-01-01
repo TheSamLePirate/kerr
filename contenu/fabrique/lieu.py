@@ -684,7 +684,7 @@ def fabriquer(t):
         dessus = neuf if r is None else poser(r, neuf)
         r = dessus if part is None or r is None else r + (dessus - r) * part
     if couleur:
-        r = au_bord(r, lon, lat, sous)
+        r = au_bord(r, lon, lat)
     # Au bord de son niveau, la tuile naît de ce qui l'entoure : coupée net, il s'y verrait une marche.
     if p.min() < 1:
         fond = sous
@@ -695,7 +695,7 @@ def fabriquer(t):
                 # Où ce niveau n'a pas de photo, le précédent reste.
                 vu = np.isfinite(large).all(-1)
                 if vu.any():
-                    large = np.where(vu[..., None], au_bord(np.where(vu[..., None], large, 0), lon, lat, sous), np.nan)
+                    large = np.where(vu[..., None], au_bord(np.where(vu[..., None], large, 0), lon, lat), np.nan)
                     fond = fond + (poser(fond, large) - fond) * q
         r = fond + (r - fond) * p
     if not fin:
@@ -859,16 +859,23 @@ def rejoindre(gains):
     eau = eau * (np.abs(FOND_RELIEF.au(LO, LA)[..., 0]) < 2)
     large = np.clip(moyenne(eau.astype(np.float32), 3) * 5 - 4, 0, 1)[..., None]
     print("teinte au bord : gain médian", np.median(g[(m < 2000) & vu], 0).round(2), "de", g.min().round(2), "à", g.max().round(2), flush=True)
-    return (lo[0], la[0], lo[1] - lo[0], la[1] - la[0]), np.concatenate([g, large], -1).astype(np.float32)
+    # Sa couleur est celle de la Terre à 305 m, en moyenne : copiée telle quelle, un seul de ses points clairs faisait un carré gris de 400 m.
+    poids = eau[..., None].astype(np.float32)
+    lisse = lambda a: moyenne(moyenne(a.astype(np.float32), 6), 6)
+    n = lisse(poids)
+    mer = np.where(n > .02, lisse(fond * poids) / np.maximum(n, .02), MER)
+    return (lo[0], la[0], lo[1] - lo[0], la[1] - la[0]), np.concatenate([g, large, mer], -1).astype(np.float32)
 
 
-def au_bord(c, lon, lat, fond):
-    """Une photo dans la teinte et avec le large que donne `rejoindre`, lu entre quatre points."""
+def au_bord(c, lon, lat):
+    """Une photo dans la teinte et avec le large que donne `rejoindre`, lu entre quatre points. Un rocher ou un bateau y reste."""
     (lo, la, dx, dy), g = GAINS["bord"]
     X = np.clip((lon - lo) / dx, 0, g.shape[1] - 1.001)
     Y = np.clip((lat - la) / dy, 0, g.shape[0] - 1.001)
     q = entre_quatre(g, X, Y)
-    return c * q[..., :3] * (1 - q[..., 3:]) + fond * q[..., 3:]
+    c = c * q[..., :3]
+    emerge = np.clip((c.max(-1, keepdims=True) - .2) / .2, 0, 1)
+    return c + (q[..., 4:] - c) * q[..., 3:4] * (1 - emerge)
 
 
 def sauts(faites):
