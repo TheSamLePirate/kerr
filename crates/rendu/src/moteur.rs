@@ -1055,7 +1055,7 @@ impl Moteur {
             ])
             .collect();
         // `ombrage_lire.wgsl`
-        liens_image.extend([(16, Volume), (17, Volume), (18, Uniforme)]);
+        liens_image.extend([(16, Volume), (17, Volume), (18, Uniforme), (19, Volume)]);
         let d_image = disposition_de(p, "image", tout, &liens_image);
         let d_terrain = terrain::disposition_corps(p);
         let terrain = Terrain::new(
@@ -1491,7 +1491,7 @@ impl Moteur {
         let filtre = || wgpu::BindingResource::Sampler(&self.atelier.lisse);
         let lit = |v: &wgpu::TextureView| groupe(p, &self.d_halo, &[image(v), filtre()]);
         self.cible = Some(Cible {
-            g_image: self.ombrage.vues().map(|[pres, loin, _]| {
+            g_image: self.ombrage.vues().map(|[pres, loin, large]| {
                 let mut liens: Vec<_> = (0..)
                     .zip([
                         self.image.as_entire_binding(),
@@ -1508,6 +1508,7 @@ impl Moteur {
                     (16, image(pres)),
                     (17, image(loin)),
                     (18, self.ombrage.boite.as_entire_binding()),
+                    (19, image(large)),
                 ]);
                 groupe_de(p, &self.d_image, &liens)
             }),
@@ -1690,22 +1691,29 @@ impl Moteur {
             _ => None,
         });
         let mut travaux = self.pres.preparer(p, proche, d.coupe);
-        let aerien = lots
+        let sous_l_air = lots
             .iter()
             .map(|l| &scene.corps[l.corps])
             .rfind(|c| matches!(c.genre, Genre::Terre { .. }))
-            .filter(|c| self.effets.air && self.effets.air_par_point == 0 && c.champ.is_some());
+            .filter(|c| self.effets.air && c.champ.is_some());
+        let aerien = sous_l_air.filter(|_| self.effets.air_par_point == 0);
         let nuages_dans_l_air = self.effets.nuages && self.effets.ombres_air && self.effets.pas_nuages > 0;
         let ombres = nuages_dans_l_air || (self.effets.ombres_air && self.effets.relief);
-        let eclaires = aerien.filter(|_| ombres).and_then(|c| match &c.genre {
-            Genre::Terre { rayon, .. } => Some((c.vue, *rayon)),
-            _ => None,
-        });
+        // Le sol lit la même carte, même quand l'air s'en passe ou se calcule point par point.
+        let ciel = self.effets.nuages
+            && self.effets.pas_nuages > 0
+            && (self.effets.ombres_air || self.effets.ombres_nuages);
+        let eclaires = sous_l_air
+            .filter(|_| ombres || ciel)
+            .and_then(|c| match &c.genre {
+                Genre::Terre { rayon, .. } => Some((c.vue, *rayon)),
+                _ => None,
+            });
         let mut bandes = self.ombrage.preparer(
             p,
             eclaires,
-            (nuages_dans_l_air, self.pres.etendue()),
-            self.effets.relief && self.effets.ombres_relief,
+            (ciel, self.pres.etendue()),
+            self.effets.relief && self.effets.ombres_relief && self.effets.ombres_air,
             d.coupe,
         );
         self.aerien

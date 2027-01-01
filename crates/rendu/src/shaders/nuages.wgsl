@@ -1050,7 +1050,7 @@ fn ombre_nuages(p: vec3f, u: vec3f, mu: f32, largeur: f32) -> f32 {
     // Tout près, la même carte que l'air : un rayon éclaire l'endroit qu'il touche.
     var pres = vec2f(1.0, 0.0);
     if PROCHES && mu > 0.02 {
-        let o = lire_ombrage(p, u, largeur);
+        let o = lire_ombrage(p, u, largeur, true);
         if o.reste <= 0.0 {
             return o.v.y;
         }

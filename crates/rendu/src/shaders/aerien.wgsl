@@ -13,9 +13,6 @@
 @group(0) @binding(10) var ecrire_passe: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(11) var<uniform> vue_air: Aerien;
 
-// La troisième étendue de `ombrage_lire.wgsl`, jusqu'à deux cents kilomètres.
-@group(0) @binding(19) var ombrage_large: texture_3d<f32>;
-
 @compute @workgroup_size(8, 8, 1)
 fn cuire_air(@builtin(global_invocation_id) id: vec3u) {
     let e = hauteur_de(vue_air, f32(id.y));
@@ -103,35 +100,13 @@ fn nuages_sur_la_tranche(a: vec3f, d: vec3f, u: vec3f, ds: f32) -> vec2f {
 // Part de la lumière de cette source que les nuages laissent à l'air en `p` : la lumière directe, puis tout ce qui traverse,
 // même en désordre. `travers` : largeur à moyenner.
 fn nuages_dans_l_air(p: vec3f, u: vec3f, travers: f32) -> vec2f {
-    let m = corps.a.x;
-    let h = altitude(p);
-    if h > PLAFOND {
+    if altitude(p) > PLAFOND {
         return vec2f(1.0);
     }
-    let pres = lire_ombrage(p, u, travers);
-    var o = pres.v;
-    var libre = pres.libre;
-    var reste = pres.reste;
-    if reste > 0.0 {
-        let place = sur_la_carte(p, u);
-        let demi = ombrage.large.x;
-        let t = place.xy / demi;
-        let dedans = select(0.0, reste * (1.0 - smoothstep(0.85, 0.98, max(abs(t.x), abs(t.y)))), place.z > 0.0);
-        if dedans > 0.0 {
-            let case_ici = 2.0 * demi / f32(textureDimensions(ombrage_large).x);
-            let niveau = clamp(log2(max(travers / case_ici, 1.0)), 0.0, 5.0);
-            o += dedans * passe_ici(textureSampleLevel(ombrage_large, lisse, vec3f(t * 0.5 + 0.5, 0.25), niveau), h);
-            reste -= dedans;
-            if ombrage_de(ombrage, 1u) {
-                let crete = textureSampleLevel(ombrage_large, lisse, vec3f(t * 0.5 + 0.5, 0.75), 0.0).x * PLAFOND;
-                libre -= dedans * (1.0 - sous_la_crete(crete, h, max(travers, case_ici)));
-            }
-        }
-    }
+    let o = lire_ombrage(p, u, travers, false);
     // Au-delà de deux cents kilomètres, une tranche d'air couvre des dizaines de nuages : leur ombre n'y a plus de forme.
-    o += vec2f(reste);
     // Une crête arrête le Soleil tout net : il ne reste que la lumière du ciel.
-    return o * libre;
+    return (o.v + vec2f(o.reste)) * o.libre;
 }
 fn ranger_air(xy: vec2u, z: u32, lumiere: vec3f, brume: vec3f, passe: vec3f) {
     let c = vec3u(xy, z);

@@ -1955,6 +1955,44 @@ fn au_loin_aussi_les_nuages_laissent_des_rayons() {
     assert!(loin > 0.67 && loin < 0.95 && mer > 0.83, "{loin:.3}, {mer:.3}");
 }
 
+/// À soixante kilomètres, l'ombre d'un nuage sur la mer n'a pas de marches. Le calcul du sol coupait le ciel en sept tranches d'altitude,
+/// et chacune y posait un bord droit ; il relit maintenant la même carte que l'air.
+#[test]
+fn une_ombre_lointaine_n_a_pas_de_marches() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let ancienne = b.nuages_fins();
+    let mut p = au_dessus_des_nuages();
+    p.distance = Metres(6.3882e6);
+    p.champ = Radians::depuis_degres(12.0);
+    p.ecart.1 = Radians::depuis_degres(70.0);
+    p.cap = Radians::depuis_degres(276.0);
+    let c = b.cliche(&p, date(2026, 6, 21, 16, 0));
+    b.moteur.effets.ombres_air = false;
+    let avec = b.rendre(&c).0;
+    b.moteur.effets.ombres_nuages = false;
+    let sans = b.rendre(&c).0;
+    b.moteur.effets = depart;
+    b.gpu = ancienne;
+    let garde: Vec<f64> = avec
+        .iter()
+        .zip(&sans)
+        .map(|(a, s)| f64::from(a[1] / s[1].max(1.0e-9)))
+        .collect();
+    let l = TAILLE.0 as usize;
+    // Changement d'une ligne à la suivante, là où passe un bord d'ombre.
+    let mut pas: Vec<f64> = (l..garde.len())
+        .map(|i| (garde[i] - garde[i - l]).abs())
+        .filter(|d| *d > 0.01)
+        .collect();
+    pas.sort_by(f64::total_cmp);
+    let fort = pas[(0.99 * (pas.len() - 1) as f64) as usize];
+    let sombre = garde.iter().filter(|g| **g < 0.7).count() as f64 / garde.len() as f64;
+    println!("bord le plus dur : {fort:.3} ; à l'ombre : {sombre:.3} de l'image");
+    // Ombre toujours là, sans bord dur.
+    assert!(fort < 0.18 && sombre > 0.04, "{fort:.3}, {sombre:.3}");
+}
+
 /// Le soir, une montagne fait de l'ombre à l'air de sa vallée. À midi, non.
 #[test]
 fn une_montagne_fait_de_l_ombre_dans_l_air() {

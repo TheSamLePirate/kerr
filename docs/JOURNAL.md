@@ -2,6 +2,18 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Le sol et l'air lisent la même ombre de nuage
+
+- **KR-30, corrigé.** Au-delà de 46 km, le sol recalculait l'ombre des nuages en sept tranches d'altitude, et chacune y posait un bord droit. Il relit maintenant la carte de l'air jusqu'à 200 km : un calcul en double disparaît, et un rayon éclaire l'endroit qu'il touche aussi au loin.
+- **Lecture sans angles.** Le sol lit entre seize cases au lieu de quatre (spline cubique uniforme, quatre prises de texture). L'air garde la lecture simple : le contour d'une case n'y paraît pas.
+- **Essayé et écarté.** Affiner la forme du nuage dans l'ancien calcul : plus de détail, mêmes bords droits. Une carte deux fois plus fine : gain faible, quatre fois plus de cases à remplir.
+- **Changement de réglage.** La carte se calcule aussi quand les ombres dans l'air sont coupées, pour que le sol garde la même ombre.
+- **Preuve.** Ombre à 60 km, grossie : plus fort changement d'une ligne à la suivante, 0,10 au lieu de 0,29, avec autant de surface à l'ombre.
+- **Coût**, vue immobile, M1 Max, 1 920 × 1 080, un seul passage : 8,7 au lieu de 8,9 ms à 20 km, 8,5 au lieu de 9,0 à 9 km.
+- **Trouvé par la campagne, corrigé avant l'envoi.** Quand l'air se calcule point par point, le sol revenait à l'ancien calcul : deux programmes qui doivent donner la même image différaient de 15 niveaux. La carte sert maintenant au sol dans les deux cas, écart 0,06 niveau au plus.
+- **Vol sous les nuages, non concluant.** `kerr-essai-4` et cette version, en plein écran, en A B B A, mais le Mac était bridé par la chaleur, sa fréquence allant de 950 à 1 280 MHz : 34,7 et 33,8 images par seconde contre 28,0 et 32,5. À refaire à froid avant d'en dire quoi que ce soit.
+- **Limites.** En gros plan, une ombre lointaine est plus douce qu'avant : ses cases font 780 m. Au-delà de 200 km, le grand cache reste seul.
+
 ## 2027-01-01 · J04 · Lumière lointaine : l'air s'arrête au nuage, et son ombre va jusqu'à deux cents kilomètres
 
 - **Demande.** Lumière, rayons, atmosphère et ombres hyperréalistes. Restait le lointain, au-delà de 46 km.
