@@ -1,7 +1,7 @@
 # Départ tout prêt : un lieu à regarder de près.
 format = 1
 base = "terre-lune"
-titre = "Lune, Tycho"
+titre = { fr = "Lune, Tycho", en = "Moon, Tycho" }
 date = 2027-01-17T01:00:00Z
 
 [vue]

@@ -5,6 +5,9 @@ use std::io::Write;
 use std::path::Path;
 
 use kerr_jeu::moment::Moment;
+use kerr_langue::{Langue, textes};
+
+use crate::mots::Panne;
 
 /// Écrit la vue, ses images, et met de quoi la citer dans le presse-papiers. Rend le message à montrer.
 /// `images` : sans les textes, puis avec.
@@ -13,8 +16,9 @@ pub fn garder(
     m: &Moment,
     taille: (u32, u32),
     images: &(Vec<u8>, Vec<u8>),
-) -> Result<String, String> {
-    let faute = |e: std::io::Error| format!("Vue non notée : {e}");
+    l: Langue,
+) -> Result<String, Panne> {
+    let faute = |e: std::io::Error| Panne::fichier(textes::VUE_NON_NOTEE, &e);
     std::fs::create_dir_all(dossier).map_err(faute)?;
     // Le premier numéro libre. Le créer le réserve : une autre fenêtre ne le prendra pas.
     let (numero, mut fichier) = (1..100_000)
@@ -27,7 +31,7 @@ pub fn garder(
                 Err(e) => Some(Err(e)),
             }
         })
-        .ok_or("Vue non notée : trop de vues")?
+        .ok_or(Panne::avec_cause(textes::VUE_NON_NOTEE, textes::TROP_DE_VUES))?
         .map_err(faute)?;
     let v = &m.vue;
     fichier.write_all(v.ecrire().as_bytes()).map_err(faute)?;
@@ -36,15 +40,19 @@ pub fn garder(
     crate::application::enregistrer(&images.0, taille, &nom(".png").display().to_string())?;
     crate::application::enregistrer(&images.1, taille, &nom("-ecran.png").display().to_string())?;
     std::fs::write(nom("-moment.txt"), m.ecrire()).map_err(faute)?;
-    let citation = format!(
-        "Vue {numero} de Kerr : {}. Fichier : {}. Les {:.0} s d'avant : vue-{numero:03}-moment.txt, à côté",
-        v.resume(),
-        sans_nom(&nom(".txt")),
-        m.duree().en_secondes()
+    let rang = format!("{numero:03}");
+    let citation = textes::VUE_CITEE.avec(
+        l,
+        [
+            &rang,
+            &v.resume(l),
+            &sans_nom(&nom(".txt")),
+            &format_args!("{:.0}", m.duree().en_secondes()),
+        ],
     );
     Ok(match kerr_hote::presse_papiers::copier(&citation) {
-        Ok(()) => format!("Vue {numero} notée et copiée : il suffit de coller"),
-        Err(_) => format!("Vue {numero} notée dans {}", sans_nom(dossier)),
+        Ok(()) => textes::VUE_NOTEE.avec(l, [&rang]),
+        Err(_) => textes::VUE_NOTEE_DANS.avec(l, [&rang, &sans_nom(dossier)]),
     })
 }
 

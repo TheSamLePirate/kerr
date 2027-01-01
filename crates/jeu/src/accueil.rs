@@ -1,6 +1,8 @@
 //! L'accueil : ce que le jeu propose au lancement, et dès qu'on appuie sur Échap. Il ne sait rien de l'écran et ne change rien lui-même :
 //! il rend un choix, que l'application exécute. Le monde continue derrière lui, intact.
 
+use kerr_langue::{Langue, Texte, Titre, textes};
+
 /// Un endroit d'où partir.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Depart {
@@ -21,6 +23,8 @@ pub enum Choix {
     Reglages,
     Aide,
     PleinEcran,
+    /// Passer à l'autre langue.
+    Langue,
     Quitter,
 }
 
@@ -30,6 +34,12 @@ pub enum Geste {
     Descendre,
     Valider,
     Retour,
+}
+
+/// Ce qui est écrit sur une ligne.
+enum Nom<'a> {
+    Dit(Texte),
+    Donne(&'a Titre),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +57,7 @@ pub struct Etat {
     /// Une sauvegarde existe.
     pub sauvegarde: bool,
     /// Titre et endroit, dans l'ordre à montrer.
-    pub departs: Vec<(String, Depart)>,
+    pub departs: Vec<(Titre, Depart)>,
 }
 
 #[derive(Clone, Debug)]
@@ -66,45 +76,57 @@ impl Accueil {
         }
     }
 
-    fn lignes(&self) -> Vec<(&str, Ligne)> {
+    fn lignes(&self) -> Vec<(Nom<'_>, Ligne)> {
         if self.aux_departs {
             return self
                 .etat
                 .departs
                 .iter()
-                .map(|(t, d)| (t.as_str(), Ligne::Faire(Choix::Partir(d.clone()))))
-                .chain([("Retour", Ligne::Revenir)])
+                .map(|(t, d)| (Nom::Donne(t), Ligne::Faire(Choix::Partir(d.clone()))))
+                .chain([(Nom::Dit(textes::RETOUR), Ligne::Revenir)])
                 .collect();
         }
         let e = &self.etat;
         let mut l = vec![(
-            if e.commencee { "Reprendre" } else { "Commencer ici" },
+            Nom::Dit(if e.commencee {
+                textes::REPRENDRE
+            } else {
+                textes::COMMENCER_ICI
+            }),
             Ligne::Faire(Choix::Continuer),
         )];
         if !e.departs.is_empty() {
-            l.push(("Choisir un départ", Ligne::Departs));
+            l.push((Nom::Dit(textes::CHOISIR_UN_DEPART), Ligne::Departs));
         }
         if e.commencee {
-            l.push(("Sauvegarder", Ligne::Faire(Choix::Sauvegarder)));
+            l.push((Nom::Dit(textes::SAUVEGARDER), Ligne::Faire(Choix::Sauvegarder)));
         }
         if e.sauvegarde {
-            l.push(("Rouvrir la sauvegarde", Ligne::Faire(Choix::Rouvrir)));
+            l.push((
+                Nom::Dit(textes::ROUVRIR_LA_SAUVEGARDE),
+                Ligne::Faire(Choix::Rouvrir),
+            ));
         }
         l.extend(
             [
-                ("Régler l'image", Choix::Reglages),
-                ("Touches", Choix::Aide),
-                ("Plein écran", Choix::PleinEcran),
-                ("Quitter", Choix::Quitter),
+                (textes::REGLER_L_IMAGE, Choix::Reglages),
+                (textes::TOUCHES, Choix::Aide),
+                (textes::PLEIN_ECRAN, Choix::PleinEcran),
+                (textes::LANGUE, Choix::Langue),
+                (textes::QUITTER, Choix::Quitter),
             ]
-            .map(|(t, c)| (t, Ligne::Faire(c))),
+            .map(|(t, c)| (Nom::Dit(t), Ligne::Faire(c))),
         );
         l
     }
 
     /// Ce qui s'affiche : les lignes, et le rang de la choisie.
-    pub fn montrer(&self) -> (Vec<String>, usize) {
-        (self.lignes().iter().map(|l| l.0.to_owned()).collect(), self.rang)
+    pub fn montrer(&self, l: Langue) -> (Vec<String>, usize) {
+        let dire = |(n, _): (Nom<'_>, Ligne)| match n {
+            Nom::Dit(t) => t.dire(l).to_owned(),
+            Nom::Donne(t) => t.dire(l).to_owned(),
+        };
+        (self.lignes().into_iter().map(dire).collect(), self.rang)
     }
 
     /// Le pointeur est sur cette ligne.
@@ -152,8 +174,11 @@ mod essais {
 
     fn etats() -> Vec<Etat> {
         let departs = vec![
-            ("Toulon".into(), Depart::Scene("toulon".into())),
-            ("Le soir".into(), Depart::Vue("soir.txt".into())),
+            (Titre::partout("Toulon"), Depart::Scene("toulon".into())),
+            (
+                Titre::nouveau("Le soir", "Evening"),
+                Depart::Vue("soir.txt".into()),
+            ),
         ];
         (0..8)
             .map(|i| Etat {
@@ -177,7 +202,10 @@ mod essais {
                 if !vues.insert((a.aux_departs, a.rang)) {
                     continue;
                 }
-                let (lignes, rang) = a.montrer();
+                let (lignes, rang) = a.montrer(Langue::Francais);
+                // Les mêmes lignes, au même rang, dans l'autre langue.
+                let (autres, r) = a.montrer(Langue::Anglais);
+                assert!(autres.len() == lignes.len() && r == rang);
                 assert!(rang < lignes.len(), "{e:?}");
                 let mut b = a.clone();
                 let sortie = b.geste(Geste::Retour).or_else(|| b.geste(Geste::Retour));
@@ -196,6 +224,7 @@ mod essais {
                 Choix::Reglages,
                 Choix::Aide,
                 Choix::PleinEcran,
+                Choix::Langue,
                 Choix::Quitter,
             ] {
                 assert!(peut(&c), "{c:?} : {e:?}");

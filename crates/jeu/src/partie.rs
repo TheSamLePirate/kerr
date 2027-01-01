@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use kerr_contenu::ErreurContenu;
 use kerr_contenu::scene::{Lire, Scene};
+use kerr_langue::Titre;
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::{HauteurEllipsoidale, Metres};
@@ -68,13 +69,13 @@ impl From<ErreurContenu> for ErreurOuverture {
 /// Ce que l'interface affiche. Elle ne lit rien d'autre.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tableau {
-    pub titre: String,
+    pub titre: Titre,
     pub date: DateUtc,
     pub qualite: QualiteUtc,
     pub pause: bool,
     pub vitesse: f64,
-    pub ancre: String,
-    pub cible: String,
+    pub ancre: Titre,
+    pub cible: Titre,
     pub solidaire: bool,
     /// Altitude au-dessus de l'ellipsoïde de l'ancre [m].
     pub altitude: f64,
@@ -413,7 +414,7 @@ impl Partie {
         let titre = |n: &Nom| {
             self.scene
                 .corps(n)
-                .map_or_else(|| n.to_string(), |c| c.titre.clone())
+                .map_or_else(|| Titre::partout(&n.to_string()), |c| c.titre.clone())
         };
         let (a, b) = (&c.corps[rang(&p.ancre)], &c.corps[rang(&p.cible)]);
         let (date, qualite) =

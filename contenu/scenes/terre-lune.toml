@@ -1,6 +1,6 @@
 # Terre, Lune et Soleil. Les nombres sont en unités SI, les angles en degrés.
 format = 1
-titre = "Terre, Lune, Soleil"
+titre = { fr = "Terre, Lune, Soleil", en = "Earth, Moon, Sun" }
 date = 2026-12-30T10:30:00Z
 ephemeride = "ephemerides/de440-1972-2149.keph"
 
@@ -10,7 +10,7 @@ voie-lactee = "ciel/voie-lactee.jpg"
 
 [[corps]]
 nom = "kerr:terre"
-titre = "Terre"
+titre = { fr = "Terre", en = "Earth" }
 astre = 399
 demi-grand-axe = 6378137.0
 aplatissement = 0.0033528106647474805 # WGS 84
@@ -47,7 +47,7 @@ demi-epaisseur-ozone = 15000.0
 
 [[corps]]
 nom = "kerr:lune"
-titre = "Lune"
+titre = { fr = "Lune", en = "Moon" }
 astre = 301
 demi-grand-axe = 1737400.0
 aplatissement = 0.0
@@ -65,7 +65,7 @@ albedo-geometrique = 0.12
 
 [[corps]]
 nom = "kerr:soleil"
-titre = "Soleil"
+titre = { fr = "Soleil", en = "Sun" }
 astre = 10
 demi-grand-axe = 695700000.0
 aplatissement = 0.0

@@ -1,7 +1,7 @@
 # La Terre depuis la Lune, juste au-dessus du sol lunaire.
 format = 1
 base = "terre-lune"
-titre = "Clair de Terre"
+titre = { fr = "Clair de Terre", en = "Earthlight" }
 date = 2026-06-22T06:00:00Z
 
 [vue]

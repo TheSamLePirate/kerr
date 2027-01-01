@@ -38,6 +38,7 @@ use std::time::Duration;
 use kerr_contenu::scene::Scene;
 use kerr_contenu::tuiles::Tuile;
 use kerr_jeu::vue::Vue;
+use kerr_langue::Langue;
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
@@ -128,7 +129,7 @@ fn executer(args: &[String]) -> Resultat<()> {
     let mut effets = Effets::default();
     let mut instant = None;
     if let Some(v) = &notee {
-        println!("{}", v.resume());
+        println!("{}", v.resume(Langue::Francais));
         p = v.point.clone();
         // Elle a été vue : la caméra pouvait y être.
         libre = true;

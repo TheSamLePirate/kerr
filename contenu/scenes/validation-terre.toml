@@ -1,7 +1,7 @@
 # Scène de validation : les Alpes au petit matin, à 220 km d'altitude. Nuages en volume, ombres, air et étoiles.
 format = 1
 base = "terre-lune"
-titre = "Validation : la Terre vue de l'orbite"
+titre = { fr = "Validation : la Terre vue de l'orbite", en = "Validation: Earth seen from orbit" }
 date = 2026-06-21T06:00:00Z
 
 [vue]

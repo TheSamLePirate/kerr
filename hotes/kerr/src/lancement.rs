@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use kerr_jeu::parcours::{self, Parcours};
 use kerr_jeu::vue::Vue;
+use kerr_langue::Langue;
 use kerr_rendu::cartes::Finesse;
 use kerr_rendu::reglages::Reglages;
 
@@ -23,6 +24,8 @@ pub struct Options {
     /// Vue notée à rouvrir, à la place du départ de la scène.
     pub vue: Option<Vue>,
     pub releve: Option<PathBuf>,
+    /// Langue demandée. Sinon, celle que le joueur a choisie, ou celle du système.
+    pub langue: Option<Langue>,
     /// Rien n'a été demandé : le jeu s'ouvre sur son accueil.
     pub accueil: bool,
 }
@@ -58,6 +61,7 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
         parcours: Parcours::default(),
         vue: None,
         releve: None,
+        langue: None,
         accueil: true,
     };
     for a in args {
@@ -109,6 +113,7 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
                     _ => return Err("avance=1 ou avance=2 attendu".into()),
                 }
             }
+            "langue" => o.langue = Some(Langue::lire(v).ok_or("langue=fr ou langue=en attendu")?),
             "releve" => o.releve = Some(v.into()),
             _ => return Err(format!("clé inconnue : {k}")),
         }

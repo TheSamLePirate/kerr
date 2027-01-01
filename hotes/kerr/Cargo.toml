@@ -15,14 +15,20 @@ kerr-contenu.workspace = true
 kerr-film.workspace = true
 kerr-hote.workspace = true
 kerr-jeu.workspace = true
+kerr-langue.workspace = true
 kerr-mesures.workspace = true
 kerr-rendu.workspace = true
 kerr-services.workspace = true
 kerr-session.workspace = true
 kerr-vue.workspace = true
 png.workspace = true
+sys-locale.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation.workspace = true
+
+# Mesurer les textes avec les vraies polices, sans carte graphique.
+[target.'cfg(any(target_os = "macos", windows))'.dev-dependencies]
+fontdue.workspace = true
