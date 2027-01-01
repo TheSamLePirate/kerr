@@ -114,6 +114,13 @@ fn un_film_garde_chaque_image_et_sa_duree() {
 }
 
 #[test]
+fn la_place_libre_se_lit() {
+    let n = kerr_film::place_libre(&std::env::temp_dir()).unwrap();
+    assert!(n > 1 << 20 && n < 1 << 50, "{n}");
+    assert_eq!(kerr_film::place_libre(&fichier("absent")), None);
+}
+
+#[test]
 fn un_mauvais_usage_est_refuse() {
     let f = fichier("refus");
     for (taille, cadence, debit) in [

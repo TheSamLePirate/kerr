@@ -5,6 +5,10 @@ use std::time::Duration;
 
 use crate::{Format, Pose};
 
+pub fn place_libre(_: &Path) -> Option<u64> {
+    None
+}
+
 pub enum Ecrivain {}
 
 impl Ecrivain {

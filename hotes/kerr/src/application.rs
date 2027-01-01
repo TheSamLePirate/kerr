@@ -1358,7 +1358,7 @@ impl Application {
             }
             None => g.moteur.vider(&g.p, &vue)?,
         }
-        let mut faute = None;
+        let (mut faute, mut annonce) = (None, None);
         // Avant les textes : le film montre le monde, pas l'interface.
         if let (true, Some(i)) = (self.filme, &montree) {
             let ecran = i.texture();
@@ -1368,7 +1368,12 @@ impl Application {
             } else if let Some(legende) = legende {
                 let dossier = self.options.sauvegardes.join("films");
                 match Tournage::commencer(&g.p, ecran, &dossier, legende) {
-                    Ok(t) => self.tournage = Some((t, debut)),
+                    Ok(t) => {
+                        annonce = t
+                            .possible
+                            .map(|s| format!("On filme. Place pour {}", interface::duree_ronde(s)));
+                        self.tournage = Some((t, debut));
+                    }
                     Err(e) => {
                         self.filme = false;
                         faute = Some(format!("Film impossible : {e}"));
@@ -1491,6 +1496,9 @@ impl Application {
         }
         if let Some(e) = faute {
             self.echouer(e);
+        }
+        if let Some(a) = annonce {
+            self.dire(a);
         }
         self.recevoir_photos(false);
         Ok(())

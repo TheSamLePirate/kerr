@@ -22,7 +22,7 @@ use objc2_core_video::{
     CVPixelBufferLockFlags, CVPixelBufferPool, CVPixelBufferUnlockBaseAddress, kCVPixelBufferHeightKey,
     kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey, kCVPixelFormatType_32BGRA, kCVReturnSuccess,
 };
-use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
+use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL, NSURLVolumeAvailableCapacityKey};
 
 use crate::{Format, Pose};
 
@@ -38,6 +38,18 @@ pub struct Ecrivain {
     entree: Retained<AVAssetWriterInput>,
     adaptateur: Retained<AVAssetWriterInputPixelBufferAdaptor>,
     taille: (usize, usize),
+}
+
+pub fn place_libre(dossier: &Path) -> Option<u64> {
+    // Une adresse neuve à chaque fois : elle garde en mémoire ce qu'on lui a déjà demandé.
+    let url = NSURL::fileURLWithPath(&NSString::from_str(dossier.to_str()?));
+    // SAFETY: lecture d'une constante du système, jamais modifiée.
+    let cle = unsafe { NSURLVolumeAvailableCapacityKey };
+    let valeurs = url
+        .resourceValuesForKeys_error(&NSArray::from_slice(&[cle]))
+        .ok()?;
+    let n = valeurs.objectForKey(cle)?.downcast::<NSNumber>().ok()?;
+    Some(n.as_u64())
 }
 
 fn temps(d: Duration) -> CMTime {

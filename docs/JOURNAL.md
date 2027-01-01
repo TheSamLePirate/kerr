@@ -11,7 +11,8 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Preuve.** Cent vingt images de durées inégales relues dans le fichier, aucune perdue, à un dixième de milliseconde près. L'image déposée est celle de l'écran au point près, et la cinquième est refusée quand quatre attendent. Mire de huit couleurs et dégradé relus par ffmpeg : un niveau d'écart au plus sur 255. Programme tué net après sept secondes : six restent lisibles. Coût de l'encodeur sur son fil : 0,55 ms par image en 1 920 × 1 080.
 - **Dans la fenêtre.** Vol filmé au-dessus de Toulon : 193 images, 2 manquées, film et légende écrits.
 - **À éclaircir avant de conclure.** Pendant ce premier vol, la cadence est passée de 47 à 30 images par seconde. Le Mac était bridé par la chaleur et une capture d'écran tombait au milieu : la mesure est à refaire à froid.
-- **Limites.** Pas encore sous Windows, où la touche dit que ce n'est pas possible. Pas de son. La place restante sur le disque n'est pas surveillée (V-14).
+- **Place (V-14).** Annoncée en commençant, en minutes ou en heures. Moins de 2 Go libres : le film ne commence pas. Moins de 1 Go : il se termine proprement et le dit. Le disque plein n'a pas été provoqué pour de vrai ; seule la règle est essayée.
+- **Limites.** Pas encore sous Windows, où la touche dit que ce n'est pas possible. Pas de son. Non mesuré sur kerr-mini.
 
 ## 2027-01-01 · J04 · L'image s'allège sous trente images par seconde
 

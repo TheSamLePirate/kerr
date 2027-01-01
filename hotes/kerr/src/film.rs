@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use kerr_film::{Ecrivain, Format, Pose};
+use kerr_film::{Ecrivain, Format, Pose, place_libre};
 use kerr_rendu::film::{Camera, ImageDeFilm, taille};
 use kerr_rendu::peripherique::Peripherique;
 
@@ -16,10 +16,15 @@ const HAUTEUR: u32 = 1080;
 const CADENCE: u32 = 60;
 /// Bits par point et par image : au-delà, la différence ne se voit plus.
 const FINESSE: f64 = 0.2;
+/// Place à laisser sur le disque : pour commencer, puis pour continuer. Un Mac sans place ne s'arrête pas qu'au film.
+const PLACE: u64 = 2 << 30;
+const GARDE: u64 = 1 << 30;
 /// Temps laissé à l'encodeur pour reprendre son souffle avant de sauter une image.
 const PATIENCE: u32 = 200;
 
 pub struct Tournage {
+    /// Ce qu'on peut filmer avec la place libre [s], si elle est connue.
+    pub possible: Option<f64>,
     camera: Camera,
     fil: JoinHandle<Result<String, String>>,
     derniere: Option<Duration>,
@@ -35,6 +40,10 @@ impl Tournage {
         legende: String,
     ) -> Result<Self, String> {
         std::fs::create_dir_all(dossier).map_err(|e| format!("{} : {e}", dossier.display()))?;
+        let libre = place_libre(dossier);
+        if !assez(libre, PLACE) {
+            return Err("moins de 2 Go libres sur le disque".into());
+        }
         let fichier = (1..)
             .map(|n| dossier.join(format!("film-{n:03}.mp4")))
             .find(|f| !f.exists())
@@ -54,7 +63,9 @@ impl Tournage {
             .name("film".into())
             .spawn(move || ecrire(&fichier, format, &recu, &compte, &legende))
             .map_err(|e| e.to_string())?;
+        let par_seconde = f64::from(format.debit) / 8.0;
         Ok(Self {
+            possible: libre.map(|n| n.saturating_sub(GARDE) as f64 / par_seconde),
             camera,
             fil,
             derniere: None,
@@ -85,6 +96,11 @@ impl Tournage {
     }
 }
 
+/// Un système qui ne dit pas sa place n'empêche pas de filmer.
+fn assez(libre: Option<u64>, seuil: u64) -> bool {
+    libre.is_none_or(|n| n >= seuil)
+}
+
 /// Une image sur deux à 120 par seconde, toutes à 60 ou moins. Deux millisecondes de jeu : un écran n'est jamais parfaitement régulier.
 fn voulue(derniere: Option<Duration>, instant: Duration) -> bool {
     let ecart = Duration::from_secs(1) / CADENCE - Duration::from_millis(2);
@@ -100,7 +116,15 @@ fn ecrire(
 ) -> Result<String, String> {
     let mut e = Ecrivain::ouvrir(fichier, format)?;
     let (mut images, mut fin, mut avant) = (0_u32, Duration::ZERO, Duration::ZERO);
+    let (mut verifiee, mut plein) = (Duration::ZERO, false);
     for i in recu {
+        if i.instant >= verifiee + Duration::from_secs(2) {
+            verifiee = i.instant;
+            plein = !assez(place_libre(fichier.parent().unwrap_or(fichier)), GARDE);
+            if plein {
+                break;
+            }
+        }
         let pose = i.lire(|o| {
             for _ in 0..PATIENCE {
                 match e.poser(o, i.pas, i.instant) {
@@ -133,17 +157,30 @@ fn ecrire(
     let nom = fichier
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let arret = if plein {
+        ", arrêté : moins de 1 Go libre"
+    } else {
+        ""
+    };
     let reste = match manquees {
         0 => String::new(),
         1 => ", 1 image manquée".into(),
         n => format!(", {n} images manquées"),
     };
-    Ok(format!("Film : {nom}, {secondes:.0} s{reste}"))
+    Ok(format!("Film : {nom}, {secondes:.0} s{reste}{arret}"))
 }
 
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn un_disque_presque_plein_arrete_le_film() {
+        assert!(assez(Some(PLACE), PLACE) && !assez(Some(PLACE - 1), PLACE));
+        assert!(assez(Some(GARDE), GARDE) && !assez(Some(0), GARDE) && assez(None, GARDE));
+        // Ce qui permet de commencer permet toujours de continuer un peu.
+        const { assert!(PLACE > GARDE) };
+    }
 
     /// Images gardées par seconde, selon celles que montre l'écran, avec un écran qui tremble d'une milliseconde.
     #[test]

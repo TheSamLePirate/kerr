@@ -13,6 +13,11 @@ mod systeme;
 #[path = "ailleurs.rs"]
 mod systeme;
 
+/// Octets encore libres sur le disque de ce dossier, si le système le dit.
+pub fn place_libre(dossier: &Path) -> Option<u64> {
+    systeme::place_libre(dossier)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Format {
     /// Points, deux nombres pairs.

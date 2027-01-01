@@ -119,6 +119,15 @@ pub fn chrono(s: f64) -> String {
     format!("{}:{:02},{}", dixiemes / 600, dixiemes / 10 % 60, dixiemes % 10)
 }
 
+/// « 40 minutes », « 5 heures » : de quoi décider, pas une promesse.
+pub fn duree_ronde(s: f64) -> String {
+    match (s.max(0.0) / 60.0) as u64 {
+        0 | 1 => "une minute environ".into(),
+        m @ 2..=119 => format!("{m} minutes environ"),
+        m => format!("{} heures environ", m / 60),
+    }
+}
+
 /// Coupe un texte en lignes de cette largeur au plus.
 fn lignes(plume: &Plume, corps: f32, texte: &str, largeur: f32) -> Vec<String> {
     let mut l: Vec<String> = Vec::new();
@@ -640,6 +649,18 @@ mod essais {
         }
         assert_eq!(longueur(3.844e8), "384 400 km");
         assert_eq!(longueur(1.496e11), "149,60 millions de km");
+    }
+
+    #[test]
+    fn durees_rondes() {
+        for (s, t) in [
+            (0.0, "une minute environ"),
+            (150.0, "2 minutes environ"),
+            (7199.0, "119 minutes environ"),
+            (18_500.0, "5 heures environ"),
+        ] {
+            assert_eq!(duree_ronde(s), t);
+        }
     }
 
     /// Dans une fenêtre de 640 × 480, les listes se resserrent. L'aide et les réglages en sortaient par le bas.
