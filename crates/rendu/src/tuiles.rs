@@ -232,6 +232,12 @@ fn voulues(r: &Regard, altitudes: &Altitudes, archives: &[Archive], sol: bool) -
     (trouvees.into_iter().map(|t| t.0).collect(), nues)
 }
 
+/// Premier niveau des archives qui commencent après la fin de la plus large. Zéro : aucune.
+fn lieux(niveaux: impl Iterator<Item = (u8, u8)> + Clone) -> u8 {
+    let entiere = niveaux.clone().min().map_or(0, |n| n.1);
+    niveaux.map(|n| n.0).filter(|&n| n > entiere).min().unwrap_or(0)
+}
+
 /// Case où commence la recherche d'une tuile. Même calcul que `chercher` dans `tuiles.wgsl`.
 fn hacher(cle: u32, bas: u32) -> usize {
     let h = cle.wrapping_mul(2_654_435_761) ^ bas.wrapping_mul(2_246_822_519);
@@ -380,6 +386,11 @@ impl Fines {
             tables().map(|t| t.premier()).min().unwrap_or(1).into(),
             tables().map(|t| t.dernier()).max().unwrap_or(1).into(),
         )
+    }
+
+    /// Premier niveau des lieux posés sur une carte entière, pour le programme. Zéro : il n'y en a pas.
+    pub fn lieux(&self) -> f64 {
+        lieux(self.archives.iter().map(|a| (a.1.premier(), a.1.dernier()))).into()
     }
 
     /// Niveaux de détail qui manquent en moyenne là où l'image en veut le plus : 0, tout est net ; 1, deux fois trop flou. Un
@@ -780,6 +791,18 @@ mod essais {
         assert!(tout.len() > 8, "{} tuiles", tout.len());
         assert_eq!(tuiles(&vu, &p, &t), tout);
         assert!(tout.is_sorted_by_key(|c| c.niveau));
+    }
+
+    #[test]
+    fn un_lieu_commence_apres_la_terre() {
+        let lieux = |n: &[(u8, u8)]| lieux(n.iter().copied());
+        assert_eq!(lieux(&[(7, 16), (4, 5), (8, 16)]), 7);
+        assert_eq!(lieux(&[(4, 6), (7, 16)]), 7);
+        // Seule, avec un lieu qui la recouvre, ou absente.
+        assert_eq!(
+            (lieux(&[(4, 6)]), lieux(&[(3, 6), (5, 16)]), lieux(&[])),
+            (0, 0, 0)
+        );
     }
 
     #[test]

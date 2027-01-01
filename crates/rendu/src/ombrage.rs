@@ -20,11 +20,16 @@ const DEMIS: [f64; ETENDUES] = [16.0e3, 46.0e3, 200.0e3];
 const ETENDUES: usize = 3;
 /// Nombres de la boîte.
 const NOMBRES: usize = 24;
+/// Celui qui suit l'altitude d'image en image, sans attendre la carte suivante.
+const PART_DU_RELIEF: usize = 21;
 /// Images que prend chaque étendue.
 const BANDES: u32 = 16;
 
-/// Altitude [m] au-dessus de laquelle l'ombre d'une montagne dans l'air ne se distingue plus.
-const RELIEF_VISIBLE: f64 = 60.0e3;
+/// Altitudes [m] entre lesquelles l'ombre des montagnes dans l'air s'efface. Coupée net à 60 km, elle y pesait encore un septième de la lumière
+/// des ombres.
+const RELIEF_VISIBLE: [f64; 2] = [60.0e3, 200.0e3];
+/// Altitude [m] où la carte commence à la calculer : elle est prête avant de se voir, même en tombant vite.
+const RELIEF_CALCULE: f64 = 300.0e3;
 /// Sans nuage alentour, un plan à mi-hauteur des montagnes.
 const CIEL_VIDE: Etendue = Etendue {
     bas: 1_500.0,
@@ -84,6 +89,12 @@ impl Repere {
             0.0,
         ]
     }
+}
+
+/// Part de l'ombre des montagnes dans l'air à cette altitude [m].
+fn part_du_relief(altitude: f64) -> f64 {
+    let [bas, haut] = RELIEF_VISIBLE;
+    ((haut - altitude) / (haut - bas)).clamp(0.0, 1.0)
 }
 
 /// Travail de cette image : exemplaire à écrire, étendue, rangées, et vrai si l'étendue s'achève.
@@ -266,7 +277,7 @@ impl Ombrage {
         coupe: bool,
     ) -> Vec<Travail> {
         let voulu = vue.and_then(|(v, rayon)| {
-            let relief = relief && (v.o.norme() - 1.0) * rayon < RELIEF_VISIBLE;
+            let relief = relief && (v.o.norme() - 1.0) * rayon < RELIEF_CALCULE;
             Some(Repere {
                 haut: v.o.unitaire()?,
                 astre: v.astre(),
@@ -282,7 +293,8 @@ impl Ombrage {
             p.queue
                 .write_buffer(&self.calcul[t.etendue], 0, &octets(&nombres));
         }
-        let lu = self.suivi.fait.map_or([0.0; NOMBRES], |r| r.nombres(true, 0, 0));
+        let mut lu = self.suivi.fait.map_or([0.0; NOMBRES], |r| r.nombres(true, 0, 0));
+        lu[PART_DU_RELIEF] = vue.map_or(0.0, |(v, rayon)| part_du_relief((v.o.norme() - 1.0) * rayon));
         p.queue.write_buffer(&self.boite, 0, &octets(&lu));
         travaux.into_iter().map(|t| t.0).collect()
     }

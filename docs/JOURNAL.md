@@ -2,6 +2,28 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · L'ombre des montagnes dans l'air vient peu à peu
+
+- **KR-37, corrigé.** En descendant vers le mont Blanc, toutes les ombres s'assombrissaient d'un coup, jusqu'à 15 %.
+- **Première idée fausse.** Je l'avais mis sur le compte d'ombres au sol qui s'affinent. Mesuré par carrés d'une image à la suivante, le sol éclairé ne changeait pas et le voile bleu baissait partout : c'était l'air.
+- **Cause.** L'ombre des montagnes dans l'air ne se calculait que sous 60 km, tenue pour invisible plus haut. Elle y pèse encore un septième de la lumière des ombres.
+- **Corrigé** (`ombrage.rs`) : elle vient en fondu de 200 à 60 km, et la carte commence à la calculer à 300 km, pour être prête avant de se voir.
+- **Preuve.** Descente rejouée de 130 à 50 km : 6,6 % au pire au lieu de 15,1. Essai `l_ombre_des_montagnes_dans_l_air_vient_peu_a_peu`, de 250 à 40 km : plus fort pas 0,0005 de la lumière, 0,0104 avec le défaut remis.
+- **Coût**, caméra en vol, M1 Max au calme, 1 920 × 1 080 à 66 %, nuages compris, quatre films sans et quatre avec, alternés : 6,19 ms au lieu de 6,08 à 250 km, 7,21 au lieu de 6,88 à 120 km, 8,33 au lieu de 8,21 à 50 km. Non mesuré sur kerr-mini.
+
+## 2027-01-01 · J04 · Un lieu prend sa teinte peu à peu
+
+- **KR-33.** Vers 270 km d'altitude, la photo d'un lieu remplaçait d'un coup celle de la Terre entière. Ni la même neige, ni la même teinte : 79 % de lumière au pire au Mont-Blanc, 41 % à Toulon.
+- **Corrigé dans le moteur** (`teinte_de_la_terre`, `tuiles.wgsl`), sans refaire aucune image. Là où la photo du lieu commence, le programme lit aussi la même place dans la Terre entière, à la même largeur, et garde sa teinte. Il la relâche sur trois doublements de finesse. Le détail du lieu reste entier, et la règle vaut pour tout lieu à venir.
+- **Preuve.** Descente rejouée de 350 à 50 km, sans nuages, avec la Terre à 305 m : au passage, 5,3 % au pire au Mont-Blanc au lieu de 79,8 ; à Toulon aucun saut de lumière au lieu de 39,5 %. Un seul saut reste plus bas au-dessus de 7 % : 15 %, les ombres au nord du mont Blanc, déjà là (KR-37, traité plus haut).
+- **Avec la Terre à 611 m, celle du jeu aujourd'hui**, le même passage de 350 à 180 km : 4,9 % au pire au Mont-Blanc, 4,4 % à Toulon. La correction n'attend donc pas la nouvelle Terre. La coupure de Camargue s'adoucit, sans disparaître.
+- **Essai** `un_lieu_prend_sa_teinte_peu_a_peu` : un lieu vert sur une Terre rouge, 220 altitudes. Plus fort pas 0,018 ; 0,855 avec le défaut remis.
+- **Trouvé par cet essai.** Ma première version limitait l'écart entre les deux photos à dix, et laissait une petite marche à l'entrée. Limite portée à trente.
+- **Deux témoins demandés par Kerr Rust.** Quand le lieu et la Terre ont la même teinte, rien ne bouge : 0,0001 au plus. Les glaciers d'Aletsch restent blancs, regardés sans puis avec à 180, 90, 45 et 20 km.
+- **Coût**, M1 Max au calme, 1 920 × 1 080 à 66 %, nuages compris, quatre films de 90 images sans et quatre avec, alternés. Milieu des médianes : 7,05 ms au lieu de 6,96 à 270 km, 6,90 au lieu de 6,87 à 120 km, 6,08 au lieu de 6,00 à 60 km. Deux films isolés, un de chaque côté, ont pris 3 à 4 ms de plus sans cause trouvée.
+- **Limites.** La teinte de la Terre descend plus bas qu'avant : ses défauts aussi, d'où la reprise de l'eau des lacs. Coût non mesuré sur kerr-mini.
+- **Un seul premier niveau pour toute la carte** (`lieux`, `tuiles.rs`). Le Mont-Blanc et Toulon commencent tous deux à 7, c'est donc juste aujourd'hui. Un lieu qui commencerait à 8 garderait son saut de teinte.
+
 ## 2027-01-01 · J04 · L'éclat du Soleil sans disque gris (KR-39)
 
 - **Trouvé** en essayant TARS, « Nice à 20 km, puis regarde le Soleil » : un disque gris à bord net de douze degrés autour du Soleil.

@@ -3279,8 +3279,8 @@ impl SceneGpu {
             }
         }
         for f in self.corps[i].fines {
-            match f.map(|f| self.fines[f].niveaux()) {
-                Some((a, b)) => n.extend([a, b, 1.0, 0.0]),
+            match f.map(|f| (self.fines[f].niveaux(), self.fines[f].lieux())) {
+                Some(((a, b), lieux)) => n.extend([a, b, 1.0, lieux]),
                 None => n.extend([1.0, 0.0, 0.0, 0.0]),
             }
         }

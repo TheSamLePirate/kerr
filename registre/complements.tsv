@@ -35,8 +35,9 @@ KR-29	Vue d'avion, une ligne droite et bleue coupe les grands nuages à hauteur 
 KR-30	Vue de 20 km, l'ombre d'un nuage sur la mer a des bords en escalier (corrigé)	kerr:docs/JOURNAL.md	
 KR-31	Dans une petite fenêtre, l'aide et les réglages sortent de l'écran (corrigé)	kerr:docs/JOURNAL.md	
 KR-32	Vue de l'orbite, une coupure droite traverse la Camargue : la couleur de Toulon se fond vers une Terre à 305 m, le jeu montre celle à 611 m (ouvert)	kerr:docs/JOURNAL.md	
-KR-33	Vers 270 km d'altitude, la teinte du sol change d'un coup quand la photo du lieu remplace la Terre entière : 79 % au Mont-Blanc, 41 % à Toulon (ouvert)	kerr:docs/JOURNAL.md	
+KR-33	Vers 270 km d'altitude, la teinte du sol change d'un coup quand la photo du lieu remplace la Terre entière : 79 % au Mont-Blanc, 41 % à Toulon (corrigé)	kerr:docs/JOURNAL.md	
 KR-35	Suivi du message de fin des dates, la touche D tournait le regard au lieu de demander une date : c'est T depuis D-043 (corrigé)	kerr:docs/JOURNAL.md	
 KR-36	Panneau de réglages ouvert au début d'une partie, le rappel des touches s'écrit par-dessus sa dernière ligne (corrigé)	kerr:docs/JOURNAL.md	
+KR-37	En passant sous 60 km, l'ombre des montagnes dans l'air paraît d'un coup : 15 % de lumière dans les ombres du mont Blanc (corrigé)	kerr:docs/JOURNAL.md	
 KR-38	Descendre à une hauteur dite s'arrête à cent kilomètres : la caméra oublie le sol qu'elle survole dès que sa hauteur change (corrigé)	kerr:docs/JOURNAL.md	
 KR-39	Vu de haut dans un ciel sombre, un disque gris à bord net entoure le Soleil : l'exposition locale classe l'éclat de l'optique sans l'avoir compté (corrigé)	kerr:docs/JOURNAL.md	

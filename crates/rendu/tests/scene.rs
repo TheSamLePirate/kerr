@@ -1094,11 +1094,11 @@ fn les_cretes_n_ont_pas_de_marches() {
         tables: [
             (
                 "fin/lune-relief.ktui".to_owned(),
-                table_de_lieu(direction(sur_la_lune), 7),
+                table_de_lieu(direction(sur_la_lune), 4, 7),
             ),
             (
                 "fin/terre-relief.ktui".to_owned(),
-                table_de_lieu(direction(sur_terre), 9),
+                table_de_lieu(direction(sur_terre), 4, 9),
             ),
         ]
         .into(),
@@ -2026,6 +2026,40 @@ fn une_montagne_fait_de_l_ombre_dans_l_air() {
     assert!(matin < 0.92 && midi > 0.97, "{matin}, {midi}");
 }
 
+/// La même ombre vient peu à peu quand on descend. Elle paraissait d'une image à l'autre en passant sous 60 km, et toutes les ombres des Alpes
+/// s'assombrissaient d'un coup.
+#[test]
+fn l_ombre_des_montagnes_dans_l_air_vient_peu_a_peu() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let mut part = |altitude: f64| {
+        let mut p = point("terre", "terre", (-71.0, -33.0), 6.3718e6 + altitude, 40.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(30.0);
+        p.cap = Radians::depuis_degres(90.0);
+        let c = b.cliche(&p, date(2026, 3, 20, 10, 58));
+        let mut image = |ombres: bool| {
+            b.moteur.effets.nuages = false;
+            b.moteur.effets.ombres_air = ombres;
+            let l = b.rendre(&c).0;
+            b.moteur.effets = depart;
+            l.iter().map(|l| f64::from(l[2])).sum::<f64>()
+        };
+        image(true) / image(false)
+    };
+    let mut altitude = 250.0e3;
+    let mut parts = Vec::new();
+    while altitude > 40.0e3 {
+        parts.push(part(altitude));
+        altitude *= 0.97;
+    }
+    let pire = parts.windows(2).map(|v| (v[1] - v[0]).abs()).fold(0.0, f64::max);
+    let (haut, bas) = (parts[0], parts[parts.len() - 1]);
+    println!("lumière gardée par l'air : {haut:.4} à 250 km, {bas:.4} à 40 km, plus fort pas {pire:.4}");
+    assert!(haut > 0.9999 && bas < 0.99, "{parts:?}");
+    assert!(pire < 0.2 * (haut - bas), "{parts:?}");
+}
+
 /// L'exposition locale ouvre les ombres d'un paysage sans changer l'ordre des clartés, et ne touche ni à l'espace ni à la Lune.
 #[test]
 fn les_ombres_s_ouvrent_sous_le_ciel_seulement() {
@@ -2118,7 +2152,7 @@ fn un_nuage_epais_cache_le_dessin_du_sol() {
     let (lon, lat) = (f64::to_radians(lieu.0), f64::to_radians(lieu.1));
     let d = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
     let archives = Archives {
-        tables: [("fin/terre-jour.ktui".to_owned(), table_de_lieu(d, 7))].into(),
+        tables: [("fin/terre-jour.ktui".to_owned(), table_de_lieu(d, 4, 7))].into(),
         pile: 64,
     };
     let mut p = point("terre", "terre", lieu, 6.3932e6, 50.0);
@@ -2525,10 +2559,10 @@ fn motif(d: Vec3, origine: Option<f64>) -> [f64; 3] {
     [onde(est), onde(nord), 0.3]
 }
 
-/// Lieu fin : trois tuiles sur trois autour d'un point, du niveau 4 à `dernier`. Le quatorzième est celui du mètre sur Terre.
-fn table_de_lieu(d: Vec3, dernier: u8) -> Arc<Table> {
+/// Lieu fin : trois tuiles sur trois autour d'un point, du niveau `premier` à `dernier`. Le quatorzième est celui du mètre sur Terre.
+fn table_de_lieu(d: Vec3, premier: u8, dernier: u8) -> Arc<Table> {
     let mut cles = Vec::new();
-    for niveau in 4..=dernier {
+    for niveau in premier..=dernier {
         let n = f64::from(1u32 << niveau);
         // Face +x ou +y ou −x ou −y : la même convention que `direction_de_tuile`.
         let (face, s, t) = if d.x.abs() > d.y.abs() {
@@ -2554,8 +2588,8 @@ fn table_de_lieu(d: Vec3, dernier: u8) -> Arc<Table> {
         2,
         COTE as u32,
         MARGE as u32,
-        4,
-        u32::from(dernier) - 3,
+        u32::from(premier),
+        u32::from(dernier - premier) + 1,
         cles.len() as u32,
         0,
     ] {
@@ -2675,7 +2709,7 @@ fn le_sol_garde_suit_ses_tuiles() {
     };
     let d = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
     let archives = Archives {
-        tables: [("fin/lune-relief.ktui".to_owned(), table_de_lieu(d, 7))].into(),
+        tables: [("fin/lune-relief.ktui".to_owned(), table_de_lieu(d, 4, 7))].into(),
         pile: 64,
     };
     // D'en haut, puis de côté, d'où l'on voit le bord des tuiles les plus fines : c'est là qu'un niveau en retard trompait le GPU.
@@ -2758,6 +2792,101 @@ fn le_sol_garde_suit_ses_tuiles() {
     }
 }
 
+/// Un lieu photographié un autre jour que la Terre entière : en descendant, sa teinte prend la place de l'autre peu à peu. Elle changeait
+/// d'un coup, de quatre cinquièmes sur la neige des Alpes, à l'arrivée de sa première tuile.
+#[test]
+fn un_lieu_prend_sa_teinte_peu_a_peu() {
+    let mut verrou = banc();
+    let b = &mut *verrou;
+    let (rouge, vert) = ([200, 60, 60, 255], [60, 200, 60, 255]);
+    let pas = |v: &[f64]| v.windows(2).map(|v| (v[1] - v[0]).abs()).fold(0.0, f64::max);
+    let change = part_de_vert_en_descendant(b, rouge, vert);
+    // Deux photos de la même teinte : rien ne bouge.
+    let pareil = part_de_vert_en_descendant(b, rouge, rouge);
+    println!(
+        "vert, de {:.3} à {:.3}, plus fort pas {:.3} ; même teinte {:.4}",
+        change[0],
+        change[219],
+        pas(&change),
+        pas(&pareil)
+    );
+    assert!(change[0] < 0.25 && change[219] > 0.75, "{change:?}");
+    assert!(pas(&change) < 0.03, "{change:?}");
+    assert!(pareil.iter().all(|v| (v - change[0]).abs() < 0.003), "{pareil:?}");
+}
+
+/// Part du vert au centre de l'image, sur 220 altitudes, quand un lieu d'une couleur est posé sur une Terre d'une autre.
+fn part_de_vert_en_descendant(b: &mut Banc, terre: [u8; 4], lieu: [u8; 4]) -> Vec<f64> {
+    b.moteur.effets = Effets {
+        nuages: false,
+        air: false,
+        reflets: false,
+        villes: false,
+        halo: false,
+        ..effets_de_mesure()
+    };
+    let lon = f64::to_radians(20.0);
+    let d = Vec3::new(cos(lon), sin(lon), 0.0);
+    let archives = Archives {
+        tables: [
+            ("fin/terre-jour.ktui".to_owned(), table_pleine()),
+            ("fin/toulon-couleur.ktui".to_owned(), table_de_lieu(d, 5, 9)),
+        ]
+        .into(),
+        pile: 128,
+    };
+    let mut gpu = b
+        .moteur
+        .atelier()
+        .charger(&b.p, &b.scene, &|f| b.prets.get(f).cloned(), &archives)
+        .unwrap();
+    let unie = |couleur: [u8; 4]| {
+        let image = Image {
+            largeur: GRAND,
+            hauteur: GRAND,
+            canaux: Canaux::Rgba,
+            octets: couleur.repeat(GRAND * GRAND),
+        };
+        Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
+    };
+    let (terre, lieu) = (unie(terre), unie(lieu));
+    // Un point d'image couvre d'abord 1,5 point de la Terre entière, puis 2 % de moins à chaque pas.
+    let point_terre = core::f64::consts::FRAC_PI_2 * 6_378_137.0 / (COTE as f64 * 16.0);
+    let demi = f64::to_radians(10.0);
+    let (mut parts, mut largeur) = (Vec::new(), 1.5 * point_terre);
+    for _ in 0..220 {
+        largeur *= 0.98;
+        let hauteur = largeur * f64::from(TAILLE.0) / 2.0 / (sin(demi) / cos(demi));
+        let mut p = point("terre", "terre", (20.0, 0.0), 6_378_137.0 + hauteur, 20.0);
+        p.solidaire = true;
+        let c = b.cliche(&p, date(2026, 3, 21, 11, 0));
+        loop {
+            let demandes = gpu.demander(&c, TAILLE);
+            if demandes.is_empty() {
+                break;
+            }
+            for d in demandes {
+                let tuile = if d.cle.niveau >= 5 { &lieu } else { &terre };
+                gpu.poser(&b.p, d.carte, d.cle, Some(tuile));
+            }
+        }
+        for _ in 0..3 {
+            let demande = Demande {
+                cliche: &c,
+                vers: &b.image.create_view(&wgpu::TextureViewDescriptor::default()),
+                taille: TAILLE,
+                dt: Duration::from_secs_f64(1.0),
+                coupe: false,
+            };
+            b.moteur.dessiner(&b.p, &mut gpu, &demande).unwrap();
+        }
+        let l = b.moteur.luminances(&b.p).unwrap()[(TAILLE.1 / 2 * TAILLE.0 + TAILLE.0 / 2) as usize];
+        parts.push(f64::from(l[1] / (l[0] + l[1])));
+    }
+    b.moteur.effets = effets_de_mesure();
+    parts
+}
+
 /// Une tuile plus fine paraît peu à peu par-dessus celle qu'elle remplace. Longtemps, elle repartait de la carte de base : un éclair
 /// de flou à chaque niveau, quatre de suite en tournant la tête.
 #[test]
@@ -2776,7 +2905,7 @@ fn un_fondu_part_de_la_tuile_d_avant() {
     let archives = Archives {
         tables: [(
             "fin/terre-jour.ktui".to_owned(),
-            table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14),
+            table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 4, 14),
         )]
         .into(),
         pile: 128,
@@ -2860,7 +2989,7 @@ fn le_grain_du_sol_ne_se_repete_pas() {
         ..effets_de_mesure()
     };
     let lon = f64::to_radians(20.0);
-    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 9);
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 4, 9);
     let archives = Archives {
         tables: ["jour", "relief"]
             .map(|n| (format!("fin/terre-{n}.ktui"), lieu()))
@@ -2929,7 +3058,7 @@ fn le_sol_couvert_garde_son_image() {
     b.moteur.effets.ombres_air = false;
     let depart = b.moteur.effets;
     let lon = f64::to_radians(20.0);
-    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 9);
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 4, 9);
     let gris = |v: u8| {
         let image = Image {
             largeur: GRAND,
@@ -3032,7 +3161,7 @@ fn les_tuiles_qui_arrivent_tiennent_dans_leur_budget() {
         return;
     }
     let lon = f64::to_radians(20.0);
-    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14);
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 4, 14);
     let archives = Archives {
         tables: [
             ("fin/terre-jour.ktui".to_owned(), lieu()),
@@ -3133,7 +3262,7 @@ fn l_ombre_d_un_relief_a_sa_longueur() {
             .collect();
         Tuile::Hauteurs(Hauteurs::new(v, 0.0, 1.0))
     };
-    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14);
+    let lieu = || table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 4, 14);
     let archives = Archives {
         tables: [
             ("fin/terre-jour.ktui".to_owned(), lieu()),
@@ -3223,7 +3352,7 @@ fn on_se_pose_sur_la_lune() {
     };
     let d = Vec3::new(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
     let archives = Archives {
-        tables: [("fin/lune-relief.ktui".to_owned(), table_de_lieu(d, 5))].into(),
+        tables: [("fin/lune-relief.ktui".to_owned(), table_de_lieu(d, 4, 5))].into(),
         pile: 64,
     };
     let neuve = b
@@ -3455,7 +3584,7 @@ fn une_tuile_au_metre_est_a_sa_place() {
         let archives = Archives {
             tables: [(
                 "fin/terre-jour.ktui".to_owned(),
-                table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 14),
+                table_de_lieu(Vec3::new(cos(lon), sin(lon), 0.0), 4, 14),
             )]
             .into(),
             pile: 128,
