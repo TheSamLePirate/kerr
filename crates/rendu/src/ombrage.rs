@@ -15,7 +15,7 @@ use crate::tables::octets;
 
 const COTE: u32 = 512;
 const NIVEAUX: u32 = 6;
-/// Demi-côtés [m] : cases de 62, 180 et 780 mètres. La dernière ne sert qu'à l'air.
+/// Demi-côtés [m] : cases de 62, 180 et 780 mètres.
 const DEMIS: [f64; ETENDUES] = [16.0e3, 46.0e3, 200.0e3];
 const ETENDUES: usize = 3;
 /// Nombres de la boîte.
