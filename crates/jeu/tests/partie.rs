@@ -529,7 +529,9 @@ fn chaque_depart_s_ouvre() {
     for e in std::fs::read_dir(dossier).unwrap() {
         let f = e.unwrap().path();
         let v = Vue::lire(&std::fs::read_to_string(&f).unwrap()).unwrap();
-        assert!(v.note("titre").is_some_and(|t| !t.is_empty()), "{f:?}");
+        for cle in ["titre", "titre-en"] {
+            assert!(v.note(cle).is_some_and(|t| !t.is_empty()), "{f:?} : {cle}");
+        }
         assert!(v.reglages.is_empty(), "{f:?}");
         let mut p = Partie::depuis_vue(&v, IdSession(1), &lire).unwrap();
         attendre(&mut p, 2);

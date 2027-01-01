@@ -2,6 +2,16 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Le jeu parle français et anglais
+
+- **Contribution.** J04, langues (X02). Accueil, aide, réglages, tableau, messages, film, mesures, titres des scènes, des corps et des départs. La langue se change à l'accueil, d'un appui, sans rien relancer.
+- **Construction** (D-053). `crates/langue`, sans dépendance : 180 textes environ, pluriels, nombres, dates et articles des deux langues. Un titre de scène s'écrit « Toulon » ou `{ fr = "Terre", en = "Earth" }`.
+- **Clavier.** L'aide dit les lettres du clavier de la personne. Le système ne les donne pas d'avance : elle suppose ZQSD en français et WASD en anglais, et la première touche appuyée la corrige. Trois dispositions connues : française, américaine, allemande.
+- **Preuve.** Aucun texte identique dans les deux langues hors d'une liste de neuf ; aucun accent ni espace français dans l'anglais ; un même français a un même anglais. Chaque signe existe dans les deux polices. Chaque ligne tient dans son panneau, mesurée avec la vraie police, toutes valeurs essayées. Aucun texte affiché n'est écrit hors du catalogue. Chaque titre de contenu porte ses deux langues, et une langue oubliée ne reprend pas celle de la scène de base.
+- **Dans la fenêtre**, lancé en anglais, puis basculé en français à l'accueil : six écrans regardés.
+- **Trouvé et corrigé.** KR-35 : le message de fin des dates citait la touche D, devenue T. KR-36 : le rappel des touches s'écrivait sur la dernière ligne des réglages. Un message passait aussi par-dessus ce panneau : il se place maintenant à côté.
+- **Limites.** Les étapes des tests restent dans la langue où elles sont écrites, et la console en français. Unités métriques seulement. Traduction écrite par moi, pas encore relue par une personne dont c'est la langue. Sous Windows, langue du système non vérifiée sur une vraie machine.
+
 ## 2027-01-01 · J04 · Les deux reliefs à 30 m, en ligne
 
 - **Accord de Sam** (D-051), pour la version fine. Publication `reliefs-30`, qui remplace les reliefs de `tuiles-mont-blanc` et `tuiles-toulon`. La construction est racontée dans l'entrée suivante.

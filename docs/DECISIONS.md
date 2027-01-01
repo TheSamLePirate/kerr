@@ -127,6 +127,12 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-052 · La Terre entière à 305 m, puis des couleurs sans saut.** Accord de Sam, 1er janvier 2027, donné à la coordination et relu dans ses mots : « 1 :oui / 2 :oui ». La Terre à 305 m (431 Mo au lieu de 120) se publie après une mesure de vitesse, de mémoire et de chargement sur M1 Max. Les couleurs du Mont-Blanc et de Toulon se refont ensuite contre elle, pour ôter le saut de teinte vers 270 km, et se republient. Suspendu le même jour : l'archive à 305 m abîme les lacs étroits et doit être refaite. La correction du saut s'essaie d'abord dans le moteur, ce qui éviterait de republier les couleurs.
 
+**D-053 · Français et anglais, dans un seul catalogue vérifié à la compilation.** Choix technique du 1er janvier 2027. Les deux langues de l'ancien jeu, comme le demande le plan (X02). Chaque texte s'écrit dans les deux langues au même endroit, `crates/langue/src/textes.rs`. Une traduction absente, ou qui n'attend pas les mêmes valeurs, empêche la construction. L'ancien jeu prenait l'anglais comme clé d'un dictionnaire : un oubli s'y voyait à l'écran. Project Fluent et ICU4X répondent à beaucoup de langues et à des fichiers chargés au lancement ; ni l'un ni l'autre n'est nécessaire pour deux.
+
+- **Au premier lancement**, la première langue du système que le jeu parle ; aucune, l'anglais. Ensuite, le choix du joueur, à l'accueil, gardé dans `langue.txt`.
+- **Un message, une langue.** Ce qui rate se dit par un fait simple, avec sa cause quand la personne y peut quelque chose. Le détail technique va à la console : il était souvent en anglais au milieu du français.
+- **Les fichiers ne changent pas de langue** : réglages, vues notées, relevés et légendes se relisent partout.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

@@ -101,6 +101,13 @@ pub struct Contexte {
     pub rappel: bool,
 }
 
+impl Contexte {
+    /// Le rappel des touches partage le bas de l'image avec les panneaux : il leur laisse la place.
+    fn rappel_se_voit(&self) -> bool {
+        self.rappel && !self.masquee && !self.aide && self.accueil.is_none() && self.reglages.is_none()
+    }
+}
+
 /// Test en cours, expliqué à qui regarde l'écran.
 #[derive(Clone, Debug, Default)]
 pub struct Bandeau {
@@ -328,7 +335,7 @@ pub fn composer(
     }
     if x.aide {
         aide(&mut p, plume, taille, e, &lignes_d_aide(l, &x.lettres));
-    } else if x.rappel && !x.masquee && x.accueil.is_none() {
+    } else if x.rappel_se_voit() {
         let texte = x.lettres.placer(l, textes::RAPPEL.dire(l));
         let w = plume.largeur(Police::Texte, 13.0 * e, &texte);
         p.ecrire(
@@ -354,6 +361,8 @@ pub fn composer(
         );
     }
     let bas = taille.1 - 64.0 * e;
+    // À côté du panneau des réglages, pas dessus.
+    let libre = taille.0 - if x.reglages.is_some() { 424.0 * e } else { 0.0 };
     if let Some(s) = &x.saisie {
         let texte = textes::DATE_UTC.avec(l, [s]);
         let w = plume.largeur(Police::Chasse, 18.0 * e, &texte);
@@ -369,7 +378,7 @@ pub fn composer(
         );
     } else if let Some(m) = &x.message {
         let w = plume.largeur(Police::Texte, 14.0 * e, m);
-        let gauche = (taille.0 - w) * 0.5;
+        let gauche = ((libre - w) * 0.5).max(14.0 * e);
         p.remplir([gauche - 14.0 * e, bas - 20.0 * e, w + 28.0 * e, 32.0 * e], VOILE);
         p.ecrire(Police::Texte, 14.0 * e, (gauche, bas), m, ALERTE);
     }
@@ -716,6 +725,45 @@ mod essais {
                 let w = largeur(14.0, deux[l as usize]);
                 assert!(w < 900.0, "{nom} : {w}");
             }
+        }
+    }
+
+    /// KR-35 : une touche citée dans un message est celle de l'aide.
+    #[test]
+    fn un_message_cite_la_bonne_touche() {
+        let touche = AIDE.iter().find_map(|(t, effet)| match t {
+            Signe(s) if *effet == textes::A_DATE => Some(*s),
+            _ => None,
+        });
+        let citee = format!("({})", touche.unwrap());
+        for l in Langue::TOUTES {
+            assert!(textes::FIN_DES_DATES.dire(l).ends_with(&citee), "{citee}");
+        }
+    }
+
+    #[test]
+    fn le_rappel_laisse_la_place_aux_panneaux() {
+        let x = Contexte {
+            rappel: true,
+            ..Contexte::default()
+        };
+        assert!(x.rappel_se_voit());
+        for cache in [
+            Contexte {
+                reglages: Some((Vec::new(), 0)),
+                ..x.clone()
+            },
+            Contexte {
+                accueil: Some((Vec::new(), 0)),
+                ..x.clone()
+            },
+            Contexte {
+                aide: true,
+                ..x.clone()
+            },
+            Contexte { masquee: true, ..x },
+        ] {
+            assert!(!cache.rappel_se_voit(), "{cache:?}");
         }
     }
 

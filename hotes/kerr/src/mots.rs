@@ -63,6 +63,42 @@ impl Panne {
 mod essais {
     use super::*;
 
+    /// Rien ne s'affiche hors du catalogue : un texte écrit sur place serait resté en français.
+    #[test]
+    fn aucun_texte_n_est_ecrit_sur_place() {
+        for (nom, source) in [
+            ("application.rs", include_str!("application.rs")),
+            ("interface.rs", include_str!("interface.rs")),
+            ("film.rs", include_str!("film.rs")),
+            ("vues.rs", include_str!("vues.rs")),
+        ] {
+            let code = source.split("mod essais").next().unwrap();
+            for (i, ligne) in code
+                .lines()
+                .enumerate()
+                .filter(|(_, l)| !l.trim_start().starts_with("//") && !l.contains("target_os"))
+            {
+                assert!(
+                    !ligne.contains(".dire(\"") && !ligne.contains(".dire(format!"),
+                    "{nom}:{} {ligne}",
+                    i + 1
+                );
+                // À l'écran, seuls des signes et le nom du jeu.
+                if nom == "interface.rs" {
+                    let mots = ligne
+                        .split('"')
+                        .skip(1)
+                        .step_by(2)
+                        .filter(|m| m.contains(char::is_alphabetic));
+                    for m in mots {
+                        let sobre = m.contains('{') || m.split_whitespace().all(|x| x.chars().count() <= 4);
+                        assert!(sobre, "{nom}:{} « {m} »", i + 1);
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn une_panne_se_dit_dans_une_seule_langue() {
         let e = io::Error::new(
