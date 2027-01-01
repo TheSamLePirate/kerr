@@ -26,6 +26,8 @@ mod mesures;
 #[cfg(any(target_os = "macos", windows))]
 mod pertes;
 #[cfg(any(target_os = "macos", windows))]
+mod souplesse;
+#[cfg(any(target_os = "macos", windows))]
 mod veille;
 #[cfg(any(target_os = "macos", windows))]
 mod vues;
