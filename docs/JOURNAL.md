@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Les films ont du son
+
+- **Contribution.** C06, le direct : une piste sonore, AAC à deux voix, 48 kHz et 192 kbit/s, à côté de l'image.
+- **Construction.** Le fil du film refait le son lui-même, à partir de ce que l'oreille avait autour d'elle à chaque image. Il ne dépend donc ni de la carte son, ni du volume du jeu : un film tourné en muet a son vent. Les sons d'interface n'y sont pas, comme les textes. Une image peut manquer, un échantillon non : ce que l'encodeur refuse attend et se redonne.
+- **Code non vérifié.** Quatre blocs de plus dans `crates/film`, chacun expliqué (D-049).
+- **Preuve.** Deux pistes de même durée, aucun échantillon perdu. Bande de 240 images de durées inégales : le bon nombre d'échantillons, du vent dans l'air, moins d'un millionième dans le vide.
+- **Dans la fenêtre**, haut-parleurs muets, plongée de l'orbite au sol de Toulon : 1 451 images, aucune manquée, 24,385 s d'image et 24,384 s de son. Silence au-dessus de l'air, montée dans les nuages, brise une fois posé. Un film coupé net garde son image et son son jusqu'au dernier morceau.
+- **Limites.** Windows : ni image ni son. Pas encore de son dans les films refaits image par image par `kerr-capture`.
+
 ## 2027-01-01 · J04 · Les premiers sons : l'air, le vide, l'interface
 
 - **Contribution.** J04, audio de base (X04). Le vent monte avec la vitesse et la densité de l'air, devient plus aigu, respire par rafales. Près du sol, sans bouger, il reste une brise. Au-dessus de l'atmosphère et sur la Lune, rien. Petits sons à l'accueil, dans les réglages et quand quelque chose échoue. Volume à l'accueil : 60, 100, coupé, 30 %.

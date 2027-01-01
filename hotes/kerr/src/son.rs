@@ -59,11 +59,8 @@ impl Son {
         self.consignes.signaler(s);
     }
 
-    /// Ce que l'oreille a autour d'elle à cette image. `ecoute` : la fenêtre est devant. `saut` : la caméra vient d'être posée ailleurs.
-    pub fn suivre(&mut self, o: &Oreille, dt: f64, ecoute: bool, saut: bool) {
-        if self.muet() {
-            return;
-        }
+    /// Ce que l'oreille a autour d'elle à cette image, tel qu'un film l'écoute : à plein volume, et même si le jeu est muet. `ecoute` : la fenêtre est devant. `saut` : la caméra vient d'être posée ailleurs.
+    pub fn suivre(&mut self, o: &Oreille, dt: f64, ecoute: bool, saut: bool) -> Etat {
         let avant = self.place.replace(o.place);
         let vitesse = match avant {
             Some(a) if !saut && dt > 1e-4 => (o.place - a).norme() / dt,
@@ -72,13 +69,21 @@ impl Son {
         // L'oreille compte en rapports : à mi-course, la moitié de la force perçue, pas de la pression.
         let v = f32::from(self.volume) / 100.0;
         let volume = if ecoute { v * v } else { 0.0 };
-        self.consignes.donner(&Etat {
+        let etat = Etat {
             air: o.air as f32,
             vitesse: vitesse as f32,
             hauteur: o.hauteur as f32,
             volume,
             interface: volume,
-        });
+        };
+        if !self.muet() {
+            self.consignes.donner(&etat);
+        }
+        Etat {
+            volume: 1.0,
+            interface: 0.0,
+            ..etat
+        }
     }
 
     /// La fenêtre passe derrière : plus d'image, donc plus de consigne, mais le son doit se taire.

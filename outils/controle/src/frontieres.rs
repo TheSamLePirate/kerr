@@ -119,6 +119,8 @@ const AUTORISEES: &[(&str, &[&str])] = &[
         &[
             "objc2",
             "objc2-av-foundation",
+            "objc2-avf-audio",
+            "objc2-core-audio-types",
             "objc2-core-foundation",
             "objc2-core-media",
             "objc2-core-video",
