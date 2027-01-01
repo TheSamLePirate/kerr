@@ -2,6 +2,16 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Les deux reliefs à 30 m, en ligne
+
+- **Accord de Sam** (D-051), pour la version fine. Publication `reliefs-30`, qui remplace les reliefs de `tuiles-mont-blanc` et `tuiles-toulon`. La construction est racontée dans l'entrée suivante.
+- **Contrôlé avant.** Empreintes recalculées, sources par niveau relues : IGN, Copernicus à 30 m et la Terre à 305 m, rien d'autre. Mention du GLO-30 recopiée en entier dans `FINES.tsv` et dans la publication.
+- **Descentes jouées dans l'application**, de l'orbite au sol et retour, aux deux lieux, 1 920 × 1 080 sur M1 Max : aucun trou, aucun bord droit dans les images regardées. Mont-Blanc : 112 à 120 images par seconde selon l'étape.
+- **Coût à Toulon**, qui manquait : en tournant au sol, 9,5 et 10,0 ms de GPU avec le nouveau relief, 9,4 et 9,1 avec l'ancien. Mac chaud et compilation en parallèle sur une partie des passages : l'ordre de grandeur vaut, environ 0,5 ms, pas la décimale.
+- **Ouverts, inscrits.** KR-32, la coupure droite en Camargue, et KR-33, le saut de teinte vers 270 km. Déjà en ligne avant ces reliefs. Sam a accordé les deux corrections (D-052).
+- **Pourquoi la Terre à 305 m n'était pas en jeu.** Fabriquée le 31 décembre et déposée « à contrôler », elle n'a jamais été contrôlée ni inscrite. Aucune raison écrite : un oubli, pas un refus.
+- **Limites.** Non mesuré sur kerr-mini.
+
 ## 2027-01-01 · J04 · Le relief à 30 m autour du Mont-Blanc et de Toulon
 
 - **Demande.** Accord de Sam, D-050 : le relief à 30 m au lieu de 305 m, jusqu'à 100 km autour des deux lieux. Archives construites, pas publiées : leur mise en ligne attend son accord.
