@@ -5,7 +5,7 @@
 //! Une vue notée est le fichier que la touche V écrit : `kerr vue-007.txt` rouvre exactement la même image.
 //!
 //! Clés : contenu=<dossier>, sauvegardes=<dossier>, finesse=haute|moyenne|basse, taille=1920x1080, devant=oui, avance=1|2,
-//! langue=fr|en,
+//! langue=fr|en, son=0…100,
 //! parcours=<fichier> (une ligne « seconde commande » par geste), releve=<fichier.tsv> (une ligne par image).
 
 #[cfg(any(target_os = "macos", windows))]
@@ -29,7 +29,13 @@ mod mesures;
 #[cfg(any(target_os = "macos", windows))]
 mod mots;
 #[cfg(any(target_os = "macos", windows))]
+mod ordres;
+#[cfg(any(target_os = "macos", windows))]
 mod pertes;
+#[cfg(any(target_os = "macos", windows))]
+mod preferences;
+#[cfg(any(target_os = "macos", windows))]
+mod son;
 #[cfg(any(target_os = "macos", windows))]
 mod souplesse;
 #[cfg(any(target_os = "macos", windows))]

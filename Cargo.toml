@@ -22,6 +22,8 @@ kerr-monde = { path = "crates/monde" }
 kerr-rendu = { path = "crates/rendu" }
 kerr-services = { path = "crates/services" }
 kerr-session = { path = "crates/session" }
+kerr-son = { path = "crates/son" }
+kerr-tars = { path = "crates/tars" }
 kerr-suite = { path = "crates/suite" }
 kerr-simulation = { path = "crates/simulation" }
 # Fonctions mathématiques en Rust pur : mêmes bits sur Mac et Windows (docs/DECISIONS.md, D-003).
@@ -40,11 +42,15 @@ winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] 
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "bitflags", "NSArray", "NSDictionary", "NSError", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }
 # Langues préférées, demandées au système.
 sys-locale = { version = "=0.3.2", default-features = false }
+# Sortie audio : CoreAudio et WASAPI.
+cpal = { version = "=0.18.2", default-features = false }
 # Encodeur vidéo du Mac. Seul `kerr-film` s'en sert (docs/DECISIONS.md, D-049).
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
 objc2-av-foundation = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-media", "objc2-core-video", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std"] }
-objc2-core-media = { version = "=0.3.2", default-features = false, features = ["std", "CMTime"] }
+objc2-avf-audio = { version = "=0.3.2", default-features = false, features = ["std", "AVAudioSettings"] }
+objc2-core-audio-types = { version = "=0.3.2", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+objc2-core-media = { version = "=0.3.2", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMTime", "objc2-core-audio-types"] }
 objc2-core-video = { version = "=0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
 wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "metal", "dx12", "static-dxc", "counters"] }
 # Contenus : manifestes, reliefs compressés, photographies. Tous en Rust pur.

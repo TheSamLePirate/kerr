@@ -59,14 +59,15 @@ fn nocturne(c: vec3f) -> vec3f {
 // Exposition locale. L'œil passe d'une vallée sombre au ciel clair et s'habitue à chacun ; l'écran montre les deux à la fois. On
 // rapproche donc les grandes plages de clarté du milieu, sans toucher au détail qu'elles portent.
 const MILIEU = -2.0;
-fn ouvrir(c: vec3f, uv: vec2f) -> vec3f {
-    let l = dot(c, vec3f(0.2126, 0.7152, 0.0722));
+// Rend le facteur à appliquer. `l` : clarté du point sans la lumière diffusée par l'optique, comme la grille la compte. Avec elle, l'éclat
+// du Soleil dans un ciel sombre passait par des clartés que la grille ne connaît pas, et finissait par un bord net.
+fn ouverture(l: f32, uv: vec2f) -> f32 {
     if reglage.w <= 0.0 || l <= exp2(-12.0) {
-        return c;
+        return 1.0;
     }
     let lu = textureSampleLevel(clartes, lisse, vec3f(uv, (log2(l) + 12.0) / 18.0), 0.0).xy;
     if lu.y <= 1.0e-4 {
-        return c;
+        return 1.0;
     }
     // Le disque du Soleil et son éclat sont trop petits pour faire une plage : les retenir dessinait un cadre autour d'eux.
     // Une correction qui change plus vite que la clarté renverserait leur ordre : elle s'efface en douceur dans les hautes lumières.
@@ -74,13 +75,17 @@ fn ouvrir(c: vec3f, uv: vec2f) -> vec3f {
     let ecart = max(MILIEU - lu.x / lu.y, -2.0);
     // Ce qui est vraiment noir le reste : le ciel de la nuit, une ombre sur la Lune. Et une nuit ne devient pas un jour pâle.
     let sombre = 0.55 * ecart * (1.0 - smoothstep(4.0, 8.0, ecart)) * smoothstep(-1.0, 2.0, log2(max(etat.mesure, 1.0e-6)) / 3.3219);
-    return c * exp2(sur * reglage.w * select(0.25 * ecart, sombre, ecart > 0.0));
+    return exp2(sur * reglage.w * select(0.25 * ecart, sombre, ecart > 0.0));
 }
 
 fn developpee(s: Sommet) -> vec3f {
     let nette = textureLoad(scene, vec2u(s.place.xy), 0).rgb;
     let diffuse = textureSampleLevel(halo, lisse, s.uv, 0.0).rgb;
-    let c = ouvrir(nocturne(mix(nette, diffuse, reglage.x)), s.uv);
+    let gris = vec3f(0.2126, 0.7152, 0.0722);
+    let vue = mix(nette, diffuse, reglage.x);
+    // On ouvre le paysage, pas l'éblouissement : celui du Soleil deviendrait une boule blanche.
+    let eblouie = clamp(reglage.x * dot(diffuse, gris) / max(dot(vue, gris), 1.0e-12), 0.0, 1.0);
+    let c = nocturne(vue) * mix(ouverture(dot(nette, gris), s.uv), 1.0, eblouie);
     return srgb(courbe(developper(c * BLANC)));
 }
 

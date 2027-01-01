@@ -5,8 +5,10 @@ use std::io;
 
 use kerr_jeu::commande::{Commande, VITESSES, lire_date};
 use kerr_jeu::partie::{ErreurOuverture, Partie, RefusPartie};
+use kerr_jeu::vol::Allure;
 use kerr_jeu::vue::Vue;
 use kerr_langue::Langue;
+use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::math::{atan2, hypot};
 use kerr_mesures::temps::{DateUtc, Duree, QualiteUtc};
@@ -203,6 +205,44 @@ fn une_partie_se_rouvre_au_sol() {
     // Le cadran compte depuis le sol, pas depuis l'ellipsoïde.
     let hauteur = q.tableau(&c).hauteur.unwrap();
     assert!((0.5..50.0).contains(&hauteur), "à {hauteur} m du sol");
+}
+
+/// Descendre à une hauteur y mène, même de très loin et même si le sol n'est pas encore connu. Le témoin fautif s'arrêtait à cent
+/// kilomètres, le plancher d'un sol inconnu.
+#[test]
+fn une_hauteur_demandee_est_atteinte() {
+    for connu in [true, false] {
+        let mut p = commencer("terre-lune");
+        faire(&mut p, &["lieu 6.865 45.833"]);
+        for _ in 0..600 {
+            if connu {
+                survoler(&mut p);
+            } else {
+                attendre(&mut p, 1);
+            }
+        }
+        for h in [15_000.0, 3_000.0, 800.0, 20_000.0] {
+            p.commander(Commande::Hauteur(h)).unwrap();
+            let mut ici = 0.0;
+            for _ in 0..900 {
+                ici = survoler(&mut p) - 1_000.0;
+            }
+            assert!(
+                (ici - h).abs() < 0.011 * h,
+                "{h} m demandés, {ici} m atteints, sol connu : {connu}"
+            );
+        }
+    }
+    // Un geste prend le pas : la caméra ne repart pas d'elle-même vers la hauteur demandée avant.
+    let mut p = commencer("terre-lune");
+    faire(&mut p, &["hauteur 5000"]);
+    attendre(&mut p, 10);
+    faire(&mut p, &["hauteur 300000", "aller kerr:lune"]);
+    attendre(&mut p, 600);
+    assert_eq!(p.point().ancre.to_string(), "kerr:lune");
+    let avant = p.point().distance;
+    p.survoler(1e6);
+    assert_eq!(p.point().distance, avant);
 }
 
 /// Regarder un autre corps depuis le sol ne déplace pas la caméra, ni pendant le passage ni après.
@@ -538,4 +578,89 @@ fn chaque_depart_s_ouvre() {
         n += 1;
     }
     assert!(n >= 4, "{n} départs");
+}
+
+fn vue_de_depart(f: &str) -> Vue {
+    let f = format!("{}/../../contenu/departs/{f}", env!("CARGO_MANIFEST_DIR"));
+    Vue::lire(&std::fs::read_to_string(f).unwrap()).unwrap()
+}
+
+/// Du vide à l'air, puis une vitesse par rapport au sol : la rotation de la Terre ne compte pas.
+#[test]
+fn le_vol_dit_l_air_et_la_vitesse() {
+    let voler = |p: &mut Partie| {
+        let c = p.cliche(Duree::ZERO).unwrap();
+        p.vol(&c).unwrap()
+    };
+    // Loin au-dessus, puis sur un corps sans air : rien.
+    let mut p = Partie::commencer("terre-lune", IdSession(1), &lire).unwrap();
+    assert_eq!(voler(&mut p).air, 0.0);
+    let mut lune = Partie::commencer("lune-seule", IdSession(1), &lire).unwrap();
+    assert_eq!(voler(&mut lune).air, 0.0);
+    // Près du sol de Toulon : presque tout l'air, et la place des cartes.
+    let mut bas =
+        Partie::depuis_vue(&vue_de_depart("1-toulon-rayons-du-soir.txt"), IdSession(1), &lire).unwrap();
+    let v = voler(&mut bas);
+    assert!((0.9..=1.0).contains(&v.air), "{v:?}");
+    assert!(
+        (v.latitude - 43.12).abs() < 0.1 && (v.longitude - 6.05).abs() < 0.1,
+        "{v:?}"
+    );
+    let mut a = Allure::default();
+    a.suivre(Some(&v), 1.0, false);
+    assert_eq!(a.vitesse.norme(), 0.0, "la première image ne dit pas de vitesse");
+    bas.commander(Commande::Pause(false)).unwrap();
+    attendre(&mut bas, 2);
+    a.suivre(Some(&voler(&mut bas)), 2.0, false);
+    assert!(a.vitesse.norme() < 0.2, "{a:?}");
+}
+
+/// Un lieu, un regard et un geste connus d'avance, lus sur le cadran.
+#[test]
+fn le_cadran_dit_vrai() {
+    use kerr_mesures::longueur::Metres;
+    let mut v = vue_de_depart("1-toulon-rayons-du-soir.txt");
+    v.pause = true;
+    let lire_a = |cap: f64, leve: f64, nord: f64, distance: f64| {
+        let mut w = v.clone();
+        w.point.cap = Radians(cap.to_radians());
+        // Zéro regarde le centre du corps ; un quart de tour, l'horizon.
+        w.point.ecart = (Radians(0.0), Radians((90.0 + leve).to_radians()));
+        w.point.latitude = Radians(w.point.latitude.0 + nord);
+        w.point.distance = Metres(w.point.distance.0 + distance);
+        let mut p = Partie::depuis_vue(&w, IdSession(1), &lire).unwrap();
+        let c = p.cliche(Duree::ZERO).unwrap();
+        p.vol(&c).unwrap()
+    };
+    let depart = lire_a(0.0, 0.0, 0.0, 0.0);
+    // Le cap de la caméra se compte depuis le nord, vers l'est : le cadran lit le même, même presque à la verticale.
+    for (cap, leve) in [
+        (0.0, 20.0),
+        (90.0, 0.0),
+        (200.0, -45.0),
+        (300.0, -89.0),
+        (45.0, 89.0),
+    ] {
+        let l = lire_a(cap, leve, 0.0, 0.0);
+        let ecart = (l.cap - cap + 180.0).rem_euclid(360.0) - 180.0;
+        assert!(ecart.abs() < 0.3, "{cap}, {leve} : {}", l.cap);
+        // La verticale des cartes n'est pas tout à fait celle du centre : jusqu'à 0,2°.
+        assert!((l.assiette - leve).abs() < 0.3, "{leve} : {}", l.assiette);
+    }
+    // Cent mètres au nord en une seconde, puis dix mètres plus haut.
+    let mut a = Allure::default();
+    a.suivre(Some(&depart), 1.0, false);
+    a.suivre(Some(&lire_a(0.0, 0.0, 100.0 / 6_368_000.0, 0.0)), 1.0, false);
+    assert!(
+        (a.vitesse.y - 100.0).abs() < 1.0 && a.vitesse.x.abs() < 0.1,
+        "{a:?}"
+    );
+    assert!(a.lue.y > 90.0 && a.lue.y < a.vitesse.y, "{a:?}");
+    let mut a = Allure::default();
+    a.suivre(Some(&depart), 1.0, false);
+    a.suivre(Some(&lire_a(0.0, 0.0, 0.0, 10.0)), 1.0, false);
+    assert!((a.vitesse.z - 10.0).abs() < 0.1, "{a:?}");
+    // Un saut n'est pas un mouvement.
+    a.suivre(Some(&depart), 1.0, true);
+    assert_eq!(a.lue.norme(), 0.0);
 }

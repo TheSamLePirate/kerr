@@ -22,6 +22,52 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Deux témoins demandés par Kerr Rust.** Quand le lieu et la Terre ont la même teinte, rien ne bouge : 0,0001 au plus. Les glaciers d'Aletsch restent blancs, regardés sans puis avec à 180, 90, 45 et 20 km.
 - **Coût**, M1 Max au calme, 1 920 × 1 080 à 66 %, nuages compris, quatre films de 90 images sans et quatre avec, alternés. Milieu des médianes : 7,05 ms au lieu de 6,96 à 270 km, 6,90 au lieu de 6,87 à 120 km, 6,08 au lieu de 6,00 à 60 km. Deux films isolés, un de chaque côté, ont pris 3 à 4 ms de plus sans cause trouvée.
 - **Limites.** La teinte de la Terre descend plus bas qu'avant : ses défauts aussi, d'où la reprise de l'eau des lacs. Coût non mesuré sur kerr-mini.
+- **Un seul premier niveau pour toute la carte** (`lieux`, `tuiles.rs`). Le Mont-Blanc et Toulon commencent tous deux à 7, c'est donc juste aujourd'hui. Un lieu qui commencerait à 8 garderait son saut de teinte.
+
+## 2027-01-01 · J04 · L'éclat du Soleil sans disque gris (KR-39)
+
+- **Trouvé** en essayant TARS, « Nice à 20 km, puis regarde le Soleil » : un disque gris à bord net de douze degrés autour du Soleil.
+- **Cause.** L'exposition locale range les points de l'image par clarté avant le ciel et avant l'éclat de l'optique, pour que les étoiles ne la fassent pas trembler. Elle corrigeait ensuite l'image avec cet éclat : là où il passait par des clartés que personne n'occupe, rien ne s'ouvrait, puis tout s'ouvrait d'un coup.
+- **Correction.** La clarté du point seul décide, et l'ouverture porte sur le paysage, pas sur l'éblouissement. Première version essayée et écartée : tout ouvrir ensemble faisait du Soleil une boule blanche deux fois trop large.
+- **Preuve.** Clarté moyenne par anneaux autour du Soleil, à 12, 20 et 30 km, deux grossissements : remontée de 51 niveaux avant, 0,2 après. Les 56 essais d'images restent verts. Dans la fenêtre, avant et après : le Soleil à 20 km, puis le soir à Toulon, dont les rayons ne changent pas.
+- **Coût.** Quelques opérations par point, aucune lecture de plus. Durée non mesurée.
+- **Reste.** Un Soleil de moins de deux points de rayon se dessine avec les étoiles et ne compte pas dans l'exposition : invisible à la taille du jeu près de la Terre, à revoir pour les planètes lointaines.
+
+## 2027-01-01 · J04 · TARS comprend une phrase et agit, sans réseau
+
+- **Contribution.** J04, TARS local (S04, première unité). Touche Entrée, une phrase, Entrée : « va au-dessus de Nice à 15 h, puis descends à 3 000 m », « Toulon, evening rays, then hide the clouds ». Il voyage, règle la date et l'heure, le temps, la hauteur, les effets, le son, la langue ; il filme, photographie, sauvegarde, note une vue ; il dit où l'on est, à quelle hauteur et à quelle vitesse. « Aide » donne des exemples, « annule » ramène avant la phrase, la flèche du haut rend la précédente.
+- **Construction** (D-055). `crates/tars` lit la phrase et rend des ordres, sans rien toucher. `hotes/kerr/src/ordres.rs` les donne un par un, chacun après l'arrivée du précédent, par les commandes du joueur. Une nouvelle commande, `hauteur`, vaut aussi pour les parcours.
+- **Preuve.** Soixante-dix phrases des deux langues et leurs ordres exacts. Quinze phrases à moitié comprises, refusées avec le bon mot cité. Chaque lieu et chaque départ, dans les deux langues. Des phrases au hasard, sans arrêt du programme.
+- **Trouvé dans la fenêtre, corrigé.** KR-38 : la descente s'arrêtait à 110 km. En changeant de hauteur, la caméra oubliait le sol qu'elle survolait et prenait le plancher de cent kilomètres d'un sol inconnu. Elle le garde maintenant, et reprend sa visée une fois arrivée si le relief n'était pas encore connu. Le mot cité était aussi le premier de la phrase au lieu de celui qui gêne.
+- **Dans la fenêtre**, muet, en français puis en anglais : 3 012 m au-dessus de Nice à 15 h ; retour à 14 623 km ; « sous-marin » cité ; 29 février 2026 refusé, pause défaite ; départ de Toulon ouvert, nuages cachés ensuite.
+- **Limites.** Pas de voix, pas de conversation, pas de pilotage d'appareil : J13. Les lieux hors de la liste se donnent par leurs coordonnées. L'anglais attend une relecture.
+
+## 2027-01-01 · J04 · Un cadran de vol, et les choix du joueur dans un seul fichier
+
+- **Contribution.** J04, instruments de base (X04) pour la caméra libre, sous 200 km : une boussole qui défile en haut, le cap exact, la vitesse par rapport au sol, la montée ou la descente, la latitude et la longitude des cartes. Touche U pour le montrer ou le cacher ; le choix est gardé.
+- **Construction.** `crates/jeu/src/vol.rs` mesure une fois par image où l'on est et comment on va. Le cadran et le son lisent cette même mesure : le vent ne peut plus dire autre chose que la vitesse affichée. Droit vers le sol, le cap devient celui du haut de l'image, sans saut. Un changement de scène n'est pas un mouvement.
+- **Préférences.** Langue, volume et cadran vont dans `preferences.txt`, à part des réglages d'image qui, eux, dépendent de la machine. Une valeur abîmée garde celle d'avant ; une ligne d'une version plus récente est conservée.
+- **Preuve.** Cinq regards connus d'avance, de −89 à 89° : cap et assiette à 0,3° près. Cent mètres au nord, dix vers le haut : lus à 1 % près. La rotation de la Terre ne compte pas. Textes vérifiés dans les deux langues, O et W compris.
+- **Dans la fenêtre**, à Toulon le 21 juin au soir : le Soleil se couche vers 300°, là où la boussole le place.
+- **Limites.** Unités métriques seulement. Pas d'horizon artificiel ni d'instruments d'appareil : ils viennent avec les appareils. À la touche Z, près des nuages, la caméra dépasse 13 000 km/h : c'est l'allure choisie par D-043, maintenant visible.
+
+## 2027-01-01 · J04 · Les films ont du son
+
+- **Contribution.** C06, le direct : une piste sonore, AAC à deux voix, 48 kHz et 192 kbit/s, à côté de l'image.
+- **Construction.** Le fil du film refait le son lui-même, à partir de ce que l'oreille avait autour d'elle à chaque image. Il ne dépend donc ni de la carte son, ni du volume du jeu : un film tourné en muet a son vent. Les sons d'interface n'y sont pas, comme les textes. Une image peut manquer, un échantillon non : ce que l'encodeur refuse attend et se redonne.
+- **Code non vérifié.** Quatre blocs de plus dans `crates/film`, chacun expliqué (D-049).
+- **Preuve.** Deux pistes de même durée, aucun échantillon perdu. Bande de 240 images de durées inégales : le bon nombre d'échantillons, du vent dans l'air, moins d'un millionième dans le vide.
+- **Dans la fenêtre**, haut-parleurs muets, plongée de l'orbite au sol de Toulon : 1 451 images, aucune manquée, 24,385 s d'image et 24,384 s de son. Silence au-dessus de l'air, montée dans les nuages, brise une fois posé. Un film coupé net garde son image et son son jusqu'au dernier morceau.
+- **Limites.** Windows : ni image ni son. Pas encore de son dans les films refaits image par image par `kerr-capture`.
+
+## 2027-01-01 · J04 · Les premiers sons : l'air, le vide, l'interface
+
+- **Contribution.** J04, audio de base (X04). Le vent monte avec la vitesse et la densité de l'air, devient plus aigu, respire par rafales. Près du sol, sans bouger, il reste une brise. Au-dessus de l'atmosphère et sur la Lune, rien. Petits sons à l'accueil, dans les réglages et quand quelque chose échoue. Volume à l'accueil : 60, 100, coupé, 30 %.
+- **Construction** (D-054). `crates/son` calcule des échantillons, sans horloge ni carte son. `hotes/kerr/src/son.rs` tient la carte sur un fil à part, et la rouvre si elle disparaît. Le fil du jeu pose cinq nombres, sans verrou ; le rappel de la carte ne demande ni mémoire ni attente.
+- **Trouvé dans le spectre, corrigé.** Huit essais étaient verts, mais l'image du spectre montrait un creux de 15 dB vers 700 Hz : deux couches tirées du même bruit s'annulaient là où elles se croisaient. Chaque couche a maintenant le sien, et un neuvième essai cherche ce creux à trois vitesses. Sous 45 Hz, l'énergie inaudible est retirée.
+- **Preuve**, sur les échantillons, sans rien faire entendre. Silence exact dans le vide et à volume nul. Plus fort et plus aigu de 0 à 340 m/s, trente décibels d'écart. Aucun claquement quand tout change d'un coup. Jamais plus de 0,89, états aberrants et quatre fréquences de carte compris. Les deux oreilles diffèrent. Une, deux, six ou huit voix. Dans la partie : rien en orbite ni sur la Lune, presque tout l'air à Toulon, et la rotation de la Terre ne souffle pas.
+- **Dans la fenêtre**, volume zéro : carte ouverte à 48 000 Hz, deux scènes, fermeture propre. Coût : moins de 0,4 % d'un cœur de M1 Max.
+- **Limites.** Écouté par personne encore : le caractère du vent est à juger à l'oreille. Pas de mer, de ville, de tonnerre ni de moteur. Pas dans le film. Un casque branché en cours de jeu : suivi promis par `cpal`, non essayé. Non mesuré sur kerr-mini ni sur un vrai Windows.
 
 ## 2027-01-01 · J04 · Le jeu parle français et anglais
 
@@ -42,6 +88,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Ouverts, inscrits.** KR-32, la coupure droite en Camargue, et KR-33, le saut de teinte vers 270 km. Déjà en ligne avant ces reliefs. Sam a accordé les deux corrections (D-052).
 - **Pourquoi la Terre à 305 m n'était pas en jeu.** Fabriquée le 31 décembre et déposée « à contrôler », elle n'a jamais été contrôlée ni inscrite. Aucune raison écrite : un oubli, pas un refus. Le contrôle fait depuis par la session Terre trouve un défaut : l'eau des lacs de moins de 12 km de large. L'ouest du Léman y est une tache brune, l'étang de Berre a des bords carrés. Elle n'entre donc pas en jeu : recette à corriger, archive à refaire, puis mesure à froid.
 - **Limites.** Non mesuré sur kerr-mini.
+
 ## 2027-01-01 · J04 · Le relief à 30 m autour du Mont-Blanc et de Toulon
 
 - **Demande.** Accord de Sam, D-050 : le relief à 30 m au lieu de 305 m, jusqu'à 100 km autour des deux lieux. Archives construites, pas publiées : leur mise en ligne attend son accord.

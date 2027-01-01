@@ -9,14 +9,23 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
     AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVAssetWriterStatus,
-    AVFileTypeMPEG4, AVMediaTypeVideo, AVVideoAllowFrameReorderingKey, AVVideoAverageBitRateKey,
-    AVVideoCodecKey, AVVideoCodecTypeHEVC, AVVideoColorPrimaries_ITU_R_709_2, AVVideoColorPrimariesKey,
-    AVVideoColorPropertiesKey, AVVideoCompressionPropertiesKey, AVVideoExpectedSourceFrameRateKey,
-    AVVideoHeightKey, AVVideoMaxKeyFrameIntervalDurationKey, AVVideoTransferFunction_ITU_R_709_2,
-    AVVideoTransferFunctionKey, AVVideoWidthKey, AVVideoYCbCrMatrix_ITU_R_709_2, AVVideoYCbCrMatrixKey,
+    AVFileTypeMPEG4, AVMediaTypeAudio, AVMediaTypeVideo, AVVideoAllowFrameReorderingKey,
+    AVVideoAverageBitRateKey, AVVideoCodecKey, AVVideoCodecTypeHEVC, AVVideoColorPrimaries_ITU_R_709_2,
+    AVVideoColorPrimariesKey, AVVideoColorPropertiesKey, AVVideoCompressionPropertiesKey,
+    AVVideoExpectedSourceFrameRateKey, AVVideoHeightKey, AVVideoMaxKeyFrameIntervalDurationKey,
+    AVVideoTransferFunction_ITU_R_709_2, AVVideoTransferFunctionKey, AVVideoWidthKey,
+    AVVideoYCbCrMatrix_ITU_R_709_2, AVVideoYCbCrMatrixKey,
+};
+use objc2_avf_audio::{AVEncoderBitRateKey, AVFormatIDKey, AVNumberOfChannelsKey, AVSampleRateKey};
+use objc2_core_audio_types::{
+    AudioStreamBasicDescription, kAudioFormatFlagIsFloat, kAudioFormatFlagIsPacked, kAudioFormatLinearPCM,
+    kAudioFormatMPEG4AAC,
 };
 use objc2_core_foundation::{CFRetained, CFString};
-use objc2_core_media::CMTime;
+use objc2_core_media::{
+    CMAudioFormatDescriptionCreate, CMAudioSampleBufferCreateReadyWithPacketDescriptions, CMBlockBuffer,
+    CMFormatDescription, CMSampleBuffer, CMTime, kCMBlockBufferAssureMemoryNowFlag,
+};
 use objc2_core_video::{
     CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferLockBaseAddress,
     CVPixelBufferLockFlags, CVPixelBufferPool, CVPixelBufferUnlockBaseAddress, kCVPixelBufferHeightKey,
@@ -24,10 +33,12 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL, NSURLVolumeAvailableCapacityKey};
 
-use crate::{Format, Pose};
+use crate::{Format, Pose, SONS};
 
 /// Graduations d'une seconde : celles de QuickTime, où 24, 25, 30 et 60 images tombent juste, fois cent.
 const ECHELLE: i32 = 60_000;
+/// Débit du son [bit/s] : assez pour qu'aucune perte ne s'entende.
+const DEBIT_DU_SON: u32 = 192_000;
 /// Un morceau toutes les deux secondes : ce qu'un arrêt brutal peut coûter.
 const MORCEAU: Duration = Duration::from_secs(2);
 
@@ -36,6 +47,9 @@ type Reglages = NSDictionary<NSString, AnyObject>;
 pub struct Ecrivain {
     ecrivain: Retained<AVAssetWriter>,
     entree: Retained<AVAssetWriterInput>,
+    voix: Retained<AVAssetWriterInput>,
+    /// Ce que sont les échantillons qu'on donne : flottants, deux voix entrelacées.
+    sons: CFRetained<CMFormatDescription>,
     adaptateur: Retained<AVAssetWriterInputPixelBufferAdaptor>,
     taille: (usize, usize),
 }
@@ -91,6 +105,16 @@ impl Ecrivain {
                 Some(&source),
             )
         };
+        // SAFETY: lecture d'une constante du système.
+        let audio = nom(unsafe { AVMediaTypeAudio })?;
+        let reglages = reglages_du_son()?;
+        // SAFETY: les quatre clés qu'AVAudioSettings demande pour de l'AAC.
+        let voix = unsafe {
+            let v = AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(audio, Some(&reglages));
+            v.setExpectsMediaDataInRealTime(true);
+            v
+        };
+        let sons = forme_du_son()?;
         // SAFETY: dans l'ordre que demande AVAssetWriter : régler, ajouter l'entrée si elle est acceptée, commencer, ouvrir la séance.
         unsafe {
             ecrivain.setMovieFragmentInterval(temps(MORCEAU));
@@ -98,6 +122,10 @@ impl Ecrivain {
                 return Err("l'encodeur refuse ce format".into());
             }
             ecrivain.addInput(&entree);
+            if !ecrivain.canAddInput(&voix) {
+                return Err("l'encodeur refuse ce son".into());
+            }
+            ecrivain.addInput(&voix);
             if !ecrivain.startWriting() {
                 return Err(faute(&ecrivain));
             }
@@ -106,6 +134,8 @@ impl Ecrivain {
         Ok(Self {
             ecrivain,
             entree,
+            voix,
+            sons,
             adaptateur,
             taille: (f.taille.0 as usize, f.taille.1 as usize),
         })
@@ -136,6 +166,25 @@ impl Ecrivain {
         }
     }
 
+    /// `place` : rang du premier de ces échantillons depuis le début.
+    pub fn poser_son(&mut self, echantillons: &[f32], place: u64) -> Result<Pose, String> {
+        // SAFETY: simples lectures de l'état.
+        let (etat, prete) = unsafe { (self.ecrivain.status(), self.voix.isReadyForMoreMediaData()) };
+        if etat != AVAssetWriterStatus::Writing {
+            return Err(faute(&self.ecrivain));
+        }
+        if !prete {
+            return Ok(Pose::Refusee);
+        }
+        let paquet = emballer(echantillons, place, &self.sons)?;
+        // SAFETY: la séance est ouverte, l'entrée vient de se dire prête, et les échantillons ont la forme annoncée à son ouverture.
+        if unsafe { self.voix.appendSampleBuffer(&paquet) } {
+            Ok(Pose::Ecrite)
+        } else {
+            Err(faute(&self.ecrivain))
+        }
+    }
+
     pub fn finir(self, fin: Duration) -> Result<(), String> {
         // SAFETY: lecture de l'état, puis la fin dans l'ordre demandé. `finishWriting` attend l'écriture : ce fil n'est pas celui du jeu.
         #[allow(deprecated)]
@@ -144,6 +193,7 @@ impl Ecrivain {
                 return Err(faute(&self.ecrivain));
             }
             self.entree.markAsFinished();
+            self.voix.markAsFinished();
             self.ecrivain.endSessionAtSourceTime(temps(fin));
             self.ecrivain.finishWriting()
         };
@@ -198,6 +248,109 @@ fn remplir(
     juste
         .then_some(())
         .ok_or_else(|| "mémoire d'image d'une autre taille".into())
+}
+
+fn reglages_du_son() -> Result<Retained<Reglages>, String> {
+    // SAFETY: lecture de constantes du système, jamais modifiées.
+    let cles = unsafe {
+        [
+            (AVFormatIDKey, kAudioFormatMPEG4AAC),
+            (AVSampleRateKey, SONS),
+            (AVNumberOfChannelsKey, 2),
+            (AVEncoderBitRateKey, DEBIT_DU_SON),
+        ]
+    };
+    let mut t = Vec::new();
+    for (c, v) in cles {
+        t.push((nom(c)?, nombre(v)));
+    }
+    Ok(table(&t))
+}
+
+fn forme_du_son() -> Result<CFRetained<CMFormatDescription>, String> {
+    let mut a = AudioStreamBasicDescription {
+        mSampleRate: f64::from(SONS),
+        mFormatID: kAudioFormatLinearPCM,
+        mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+        mBytesPerPacket: 8,
+        mFramesPerPacket: 1,
+        mBytesPerFrame: 8,
+        mChannelsPerFrame: 2,
+        mBitsPerChannel: 32,
+        mReserved: 0,
+    };
+    let mut p: *const CMFormatDescription = std::ptr::null();
+    // SAFETY: `a` et `p` sont des places valides le temps de l'appel ; ni disposition des voix ni biscuit, donc deux tailles nulles.
+    let r = unsafe {
+        CMAudioFormatDescriptionCreate(
+            None,
+            NonNull::from(&mut a),
+            0,
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+            None,
+            NonNull::from(&mut p),
+        )
+    };
+    match NonNull::new(p.cast_mut()) {
+        // SAFETY: la fonction rend une référence qui nous appartient.
+        Some(p) if r == 0 => Ok(unsafe { CFRetained::from_raw(p) }),
+        _ => Err(format!("forme du son refusée ({r})")),
+    }
+}
+
+/// Copie des échantillons dans un paquet daté. La copie appartient au système, qui la garde le temps qu'il faut.
+fn emballer(
+    echantillons: &[f32],
+    place: u64,
+    forme: &CMFormatDescription,
+) -> Result<CFRetained<CMSampleBuffer>, String> {
+    let octets = std::mem::size_of_val(echantillons);
+    let mut p: *mut CMBlockBuffer = std::ptr::null_mut();
+    // SAFETY: aucun bloc fourni, donc le système réserve `octets` octets lui-même, tout de suite ; `p` est une place valide.
+    let r = unsafe {
+        CMBlockBuffer::create_with_memory_block(
+            None,
+            std::ptr::null_mut(),
+            octets,
+            None,
+            std::ptr::null(),
+            0,
+            octets,
+            kCMBlockBufferAssureMemoryNowFlag,
+            NonNull::from(&mut p),
+        )
+    };
+    let bloc = match NonNull::new(p) {
+        // SAFETY: la fonction rend une référence qui nous appartient.
+        Some(p) if r == 0 => unsafe { CFRetained::from_raw(p) },
+        _ => return Err(format!("mémoire du son refusée ({r})")),
+    };
+    // SAFETY: `echantillons` et le bloc font tous deux `octets` octets, et ne se recouvrent pas.
+    let r =
+        unsafe { CMBlockBuffer::replace_data_bytes(NonNull::from(echantillons).cast(), &bloc, 0, octets) };
+    if r != 0 {
+        return Err(format!("copie du son refusée ({r})"));
+    }
+    let mut p: *mut CMSampleBuffer = std::ptr::null_mut();
+    // SAFETY: le bloc contient ce nombre de cadres de huit octets, dans la forme décrite ; un paquet par cadre, donc aucune description.
+    let r = unsafe {
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+            None,
+            &bloc,
+            forme,
+            (echantillons.len() / 2) as isize,
+            CMTime::new(place as i64, SONS as i32),
+            std::ptr::null(),
+            NonNull::from(&mut p),
+        )
+    };
+    match NonNull::new(p) {
+        // SAFETY: la fonction rend une référence qui nous appartient.
+        Some(p) if r == 0 => Ok(unsafe { CFRetained::from_raw(p) }),
+        _ => Err(format!("paquet de son refusé ({r})")),
+    }
 }
 
 /// Couleurs de l'écran, sRGB : mêmes primaires que la télévision, décrites ainsi pour que tous les lecteurs les reconnaissent.

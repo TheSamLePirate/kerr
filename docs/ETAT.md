@@ -86,7 +86,10 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Accueil : départs, sauvegarde, réglages, aide, plein écran, quitter ; clavier et souris (X01, X02) | Fait. Essayé par Sam le 1er janvier 2027, clavier et souris : « ok » |
 | Définition qui cède sous 30 images par seconde, et revient (D-048) | Fait, joué dans la fenêtre. Attend l'essai de Sam |
 | Langues : français et anglais, choix à l'accueil, langue du système au premier lancement (X02) | Fait, joué dans la fenêtre. Attend l'essai de Sam |
-| Vidéo encodée en direct pendant le jeu (C06, V-01 et V-13) | Écrite sur Mac, touche Y, HEVC par l'encodeur du système. 0,1 ms par image en 1 920 × 1 080 sur M1 Max, aucune image manquée par sa faute. Reste : Windows, le son |
+| Son : vent selon la vitesse et l'air, silence dans le vide, sons d'interface, volume à l'accueil (X04, base) | Écrit, prouvé sur les échantillons. Attend l'oreille de Sam |
+| Cadran de vol sous 200 km : boussole, cap, vitesse, montée, position ; touche U. Préférences du joueur dans un fichier (X04, base) | Fait, joué dans la fenêtre. Attend l'essai de Sam |
+| TARS local : une phrase en français ou en anglais, touche Entrée ; annonce, suite d'ordres, retour en arrière (S04, première unité, D-055) | Fait, joué dans la fenêtre. Attend l'essai de Sam |
+| Vidéo encodée en direct pendant le jeu (C06, V-01 et V-13) | Écrite sur Mac, touche Y, HEVC par l'encodeur du système. 0,1 ms par image en 1 920 × 1 080 sur M1 Max, aucune image manquée par sa faute. Son compris. Reste : Windows |
 
 ## À vérifier sur kerr-mini quand Sam le rendra
 
@@ -120,9 +123,9 @@ Sam a réservé le Mac mini à deux autres sessions le 31 décembre 2026 au soir
 - Recherche systématique avant chaque choix technique. [Consigne commune](../CLAUDE.md) écrite le 31 décembre 2026. Études sur [les nuages et les arbres](../../analyse-refonte-kerr/plan-rust/18-recherche-rendu.md) et [la ville à 300 km/h](../../analyse-refonte-kerr/plan-rust/19-ville.md) à éprouver sur les machines cibles.
 - Villes qui éclairent les nuages par-dessous. Sam, 31 décembre 2026 : attendre d'avoir construit les vraies lumières des villes (lampadaires, routes…).
 - Cache des données téléchargées, exigences C-01 à C-17 du plan 02 § M07. Prévu en J05, rien d'écrit encore hors les archives locales de tuiles.
-- Enregistrer et analyser l'image en mouvement, exigences V-01 à V-18 du plan 08 § C06. Outil de développement et direct sur Mac écrits, Studio en J14. Reste du direct : Windows, le son, les options.
+- Enregistrer et analyser l'image en mouvement, exigences V-01 à V-18 du plan 08 § C06. Outil de développement et direct sur Mac écrits, Studio en J14. Reste du direct : Windows, les options.
 
 ## Suite proposée
 
-1. J04 : suite du direct vidéo ([contrat C06](../../analyse-refonte-kerr/plan-rust/08-creation.md)), puis profils, fenêtres, instruments, audio de base, TARS local, automatisation.
+1. J04 : suite du direct vidéo ([contrat C06](../../analyse-refonte-kerr/plan-rust/08-creation.md)), puis fenêtres, automatisation.
 2. J00 en parallèle : confronter les menus vivants du jeu au registre.

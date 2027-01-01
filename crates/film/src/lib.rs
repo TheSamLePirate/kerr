@@ -21,6 +21,9 @@ pub fn place_libre(dossier: &Path) -> Option<u64> {
     systeme::place_libre(dossier)
 }
 
+/// Échantillons par seconde de la piste sonore, à deux voix.
+pub const SONS: u32 = 48_000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Format {
     /// Points, deux nombres pairs.
@@ -42,6 +45,8 @@ pub struct Ecrivain {
     dedans: systeme::Ecrivain,
     format: Format,
     derniere: Option<Duration>,
+    /// Échantillons par voix déjà écrits.
+    sons: u64,
 }
 
 impl Ecrivain {
@@ -61,6 +66,7 @@ impl Ecrivain {
             dedans: systeme::Ecrivain::ouvrir(fichier, format)?,
             format,
             derniere: None,
+            sons: 0,
         })
     }
 
@@ -77,6 +83,18 @@ impl Ecrivain {
         let pose = self.dedans.poser(bvra, pas, instant)?;
         if pose == Pose::Ecrite {
             self.derniere = Some(instant);
+        }
+        Ok(pose)
+    }
+
+    /// La suite du son : gauche, droite, gauche… Elle se pose au bout de ce qui précède, depuis le début du film.
+    pub fn poser_son(&mut self, echantillons: &[f32]) -> Result<Pose, String> {
+        if echantillons.is_empty() || !echantillons.len().is_multiple_of(2) {
+            return Err(format!("{} échantillons pour deux voix", echantillons.len()));
+        }
+        let pose = self.dedans.poser_son(echantillons, self.sons)?;
+        if pose == Pose::Ecrite {
+            self.sons += echantillons.len() as u64 / 2;
         }
         Ok(pose)
     }

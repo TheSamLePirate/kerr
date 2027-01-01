@@ -18,6 +18,9 @@ impl Ecrivain {
     pub fn poser(&mut self, _: &[u8], _: usize, _: Duration) -> Result<Pose, String> {
         match *self {}
     }
+    pub fn poser_son(&mut self, _: &[f32], _: u64) -> Result<Pose, String> {
+        match *self {}
+    }
     pub fn finir(self, _: Duration) -> Result<(), String> {
         match self {}
     }

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use kerr_film::{Ecrivain, Format, Pose};
+use kerr_film::{Ecrivain, Format, Pose, SONS};
 
 const TAILLE: (u32, u32) = (320, 180);
 const FORMAT: Format = Format {
@@ -76,10 +76,14 @@ fn mot(o: &[u8], i: usize) -> u32 {
 
 /// Durée de chaque image du film [s].
 fn durees(o: &[u8]) -> Vec<f64> {
+    durees_de(o, 0)
+}
+/// Durée de chaque échantillon d'une piste [s] : l'image, puis le son.
+fn durees_de(o: &[u8], piste: usize) -> Vec<f64> {
     let media = [b"moov", b"trak", b"mdia"];
-    let tete = boites(o, &[media[0], media[1], media[2], b"mdhd"])[0];
+    let tete = boites(o, &[media[0], media[1], media[2], b"mdhd"])[piste];
     let echelle = f64::from(mot(tete, if tete[0] == 1 { 20 } else { 12 }));
-    let t = boites(o, &[media[0], media[1], media[2], b"minf", b"stbl", b"stts"])[0];
+    let t = boites(o, &[media[0], media[1], media[2], b"minf", b"stbl", b"stts"])[piste];
     (0..mot(t, 4) as usize)
         .flat_map(|i| {
             let d = f64::from(mot(t, 12 + 8 * i)) / echelle;
@@ -110,6 +114,40 @@ fn un_film_garde_chaque_image_et_sa_duree() {
         assert!((a - b).abs() < 1e-4, "image {i} : {a} au lieu de {b}");
     }
     assert!(o.windows(4).any(|m| m == b"hvc1"), "pas du HEVC lisible partout");
+    std::fs::remove_file(f).unwrap();
+}
+
+/// Le son va jusqu'au bout du film, à un paquet près, et rien ne s'y perd : chaque refus se redonne.
+#[test]
+fn un_film_a_sa_piste_sonore() {
+    let f = fichier("son");
+    let mut e = Ecrivain::ouvrir(&f, FORMAT).unwrap();
+    assert!(e.poser_son(&[]).is_err() && e.poser_son(&[0.0; 3]).is_err());
+    let par_image = SONS as usize / 60;
+    for i in 0..120 {
+        ecrire(&mut e, i, Duration::from_secs_f64(f64::from(i) / 60.0));
+        // Un éclat d'une image sur trente, pour vérifier à l'œil et à l'oreille que les deux tombent ensemble.
+        let s: Vec<f32> = (0..2 * par_image)
+            .map(|k| {
+                let t = (k / 2) as f32 / SONS as f32;
+                if i % 30 == 0 {
+                    0.5 * (t * 6283.2).sin()
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        while e.poser_son(&s).unwrap() == Pose::Refusee {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    e.finir(Duration::from_secs(2)).unwrap();
+    let o = std::fs::read(&f).unwrap();
+    assert_eq!(boites(&o, &[b"moov", b"trak"]).len(), 2);
+    assert_eq!(durees(&o).len(), 120);
+    let son: f64 = durees_de(&o, 1).iter().sum();
+    assert!((1.99..2.1).contains(&son), "{son} s de son");
+    assert!(o.windows(4).any(|m| m == b"mp4a"));
     std::fs::remove_file(f).unwrap();
 }
 

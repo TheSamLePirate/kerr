@@ -29,6 +29,8 @@ pub enum Etape {
     Filmer(bool),
     /// Ouvre l'accueil, puis s'y déplace comme au clavier.
     Accueil(Option<accueil::Geste>),
+    /// Une phrase pour TARS. Finie par « _ », elle reste à l'écran, en train de s'écrire.
+    Tars(String),
     /// Réglage de l'image, par sa clé.
     Effet(String, String),
     /// Détruit le périphérique graphique : le jeu doit s'en relever.
@@ -138,6 +140,7 @@ pub fn lire(texte: &str, reglage: &dyn Fn(&str, &str) -> bool) -> Result<Parcour
                 "retour" => Some(accueil::Geste::Retour),
                 _ => return Err(faute()),
             }),
+            ("tars", t) if !t.is_empty() => Etape::Tars(t.into()),
             ("filmer", "") => Etape::Filmer(true),
             ("filmer", "fin") => Etape::Filmer(false),
             ("sauver", "") => Etape::Sauver,

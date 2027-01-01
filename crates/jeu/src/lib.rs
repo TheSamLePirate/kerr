@@ -6,4 +6,5 @@ pub mod commande;
 pub mod moment;
 pub mod parcours;
 pub mod partie;
+pub mod vol;
 pub mod vue;

@@ -8,6 +8,10 @@ use crate::Resultat;
 /// Paquets du noyau : leurs dépendances directes, internes et externes.
 const AUTORISEES: &[(&str, &[&str])] = &[
     ("kerr-langue", &[]),
+    // Il comprend, il n'agit pas : ni fenêtre, ni réseau.
+    ("kerr-tars", &["kerr-jeu", "kerr-langue", "kerr-mesures"]),
+    // La synthèse : des nombres qui entrent, des échantillons qui sortent.
+    ("kerr-son", &[]),
     ("kerr-mesures", &["libm"]),
     ("kerr-monde", &["kerr-mesures"]),
     ("kerr-session", &["kerr-mesures"]),
@@ -76,9 +80,13 @@ const AUTORISEES: &[(&str, &[&str])] = &[
             "kerr-rendu",
             "kerr-services",
             "kerr-session",
+            "kerr-son",
+            "kerr-tars",
             "kerr-vue",
             // Mac seulement : dire au système que le jeu travaille en temps réel.
             "objc2-foundation",
+            // Sortie audio du système.
+            "cpal",
             "png",
             // Langues préférées du système.
             "sys-locale",
@@ -114,6 +122,8 @@ const AUTORISEES: &[(&str, &[&str])] = &[
         &[
             "objc2",
             "objc2-av-foundation",
+            "objc2-avf-audio",
+            "objc2-core-audio-types",
             "objc2-core-foundation",
             "objc2-core-media",
             "objc2-core-video",
@@ -209,7 +219,7 @@ fn controler(arbre: &str) -> Resultat {
 mod essais {
     use super::*;
 
-    const SAIN: &str = "0 kerr-langue v0\n\n0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-hote v0\n\n0 kerr-rendu v0\n\n0 kerr-services v0\n\n0 kerr-sonde v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-capture v0\n\n0 kerr-contenu v0\n\n0 kerr-vue v0\n\n0 kerr-jeu v0\n\n0 kerr v0\n\n0 kerr-suite v0\n\n0 kerr-examen v0\n\n0 kerr-controle v0\n\n0 kerr-film v0\n";
+    const SAIN: &str = "0 kerr-langue v0\n\n0 kerr-son v0\n\n0 kerr-tars v0\n\n0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-hote v0\n\n0 kerr-rendu v0\n\n0 kerr-services v0\n\n0 kerr-sonde v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-capture v0\n\n0 kerr-contenu v0\n\n0 kerr-vue v0\n\n0 kerr-jeu v0\n\n0 kerr v0\n\n0 kerr-suite v0\n\n0 kerr-examen v0\n\n0 kerr-controle v0\n\n0 kerr-film v0\n";
 
     #[test]
     fn un_import_interdit_est_vu() {

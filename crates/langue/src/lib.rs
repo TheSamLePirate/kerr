@@ -188,6 +188,12 @@ pub fn jour(l: Langue, annee: i64, mois: usize, jour: u32) -> String {
     }
 }
 
+/// « 12 août », « 12 August ».
+pub fn jour_et_mois(l: Langue, mois: usize, j: u32) -> String {
+    let t = jour(l, 0, mois, j);
+    t.strip_suffix(" 0").unwrap_or(&t).to_owned()
+}
+
 /// « la Terre », « le Soleil », « the Moon », mais « Mars » tout court.
 pub fn avec_article(l: Langue, nom: &str) -> String {
     match (l, nom) {
@@ -277,6 +283,8 @@ mod essais {
         }
         assert_eq!(jour(Francais, 2027, 1, 1), "1er janvier 2027");
         assert_eq!(jour(Anglais, 2027, 8, 1), "1 August 2027");
+        assert_eq!(jour_et_mois(Francais, 7, 1), "1er juillet");
+        assert_eq!(jour_et_mois(Anglais, 10, 20), "20 October");
         assert_eq!(avec_article(Francais, "Terre"), "la Terre");
         assert_eq!(avec_article(Anglais, "Earth"), "Earth");
         assert_eq!(avec_article(Anglais, "Moon"), "the Moon");

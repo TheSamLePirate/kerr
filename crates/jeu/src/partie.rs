@@ -8,7 +8,7 @@ use kerr_langue::Titre;
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::{HauteurEllipsoidale, Metres};
-use kerr_mesures::math::{atan2, hypot};
+use kerr_mesures::math::{atan2, cos, hypot, sin};
 use kerr_mesures::repere::Position;
 use kerr_mesures::temps::{DateUtc, Duree, Instant, QualiteUtc, Tai};
 use kerr_mesures::unite::Unite;
@@ -28,6 +28,8 @@ use crate::vue::Vue;
 
 /// Hauteur au-dessus du sol sous laquelle la caméra tourne avec lui [m].
 const ATTACHE: f64 = 50_000.0;
+/// Une première fois quand le sol se découvre, une seconde quand son relief fin arrive.
+const CORRECTIONS: u8 = 2;
 
 /// Version du document d'une partie, qui contient celui de la session.
 const VERSION: u32 = 1;
@@ -99,6 +101,8 @@ pub struct Partie {
     bute: bool,
     /// Caméra, correction et instant du dernier cliché. Ne se sauvegardent pas : la vue suffit à les retrouver.
     derniere: Option<(Camera, f64, Instant<Tai>)>,
+    /// Hauteur demandée [m] et corrections qui restent : de loin, le sol est mal connu. Ne se sauvegarde pas.
+    visee: Option<(f64, u8)>,
 }
 
 fn joueur() -> Auteur {
@@ -146,6 +150,7 @@ impl Partie {
             pilote,
             bute: false,
             derniere: None,
+            visee: None,
         }
     }
 
@@ -224,6 +229,8 @@ impl Partie {
     /// Une commande refusée ne change rien.
     pub fn commander(&mut self, c: Commande) -> Result<(), RefusPartie> {
         let facteur = f64::from(self.session.regime_effectif().en_milliemes()) / 1000.0;
+        // Tout autre ordre est une nouvelle intention.
+        self.visee = None;
         match c {
             Commande::Pause(active) => self.pause(active),
             Commande::BasculerPause => self.pause(!self.session.en_pause()),
@@ -306,6 +313,13 @@ impl Partie {
                 self.pilote.aller(&self.systeme, point, false)?;
                 Ok(())
             }
+            Commande::Hauteur(h) => {
+                if !(1.0..=4e8).contains(&h) {
+                    return Err(RefusPartie::Valeur);
+                }
+                self.visee = Some((h, CORRECTIONS));
+                self.monter_a(h)
+            }
             Commande::Suivant => {
                 let astres = self.systeme.astres();
                 let i = self.systeme.rang(&self.point().ancre).unwrap_or(0);
@@ -355,10 +369,36 @@ impl Partie {
         }
     }
 
+    /// Va à cette hauteur, tout droit.
+    fn monter_a(&mut self, h: f64) -> Result<(), RefusPartie> {
+        let avant = self.point().clone();
+        // Le rayon du sol sous la caméra, ou celui de l'ellipsoïde à cette latitude.
+        let rayon = self.pilote.sol().unwrap_or_else(|| {
+            let rang = self.systeme.rang(&avant.ancre).unwrap_or(0);
+            let f = self.systeme.astres()[rang].figure;
+            let (a, b) = (f.demi_grand_axe().0, f.demi_petit_axe().0);
+            a * b / hypot(b * cos(avant.latitude.0), a * sin(avant.latitude.0))
+        });
+        let point = Point {
+            distance: Metres(rayon + h),
+            ..avant
+        };
+        self.pilote.aller(&self.systeme, point, false)?;
+        Ok(())
+    }
+
     /// Hauteur de la caméra au-dessus du sol sur la dernière image [m]. Près du sol, la caméra s'y attache : fixe par rapport aux
     /// étoiles, elle le verrait filer à la vitesse de la rotation, 465 m/s à l'équateur.
     pub fn survoler(&mut self, hauteur: f64) {
         self.pilote.survoler(&self.systeme, hauteur);
+        if let Some((h, reste)) = self.visee.filter(|_| !self.pilote.en_passage()) {
+            self.visee = None;
+            // Un centième d'écart ne se voit pas. Une hauteur sous celle des yeux reste à celle des yeux.
+            if (hauteur - h.max(DEBOUT)).abs() > (0.01 * h).max(1.0) && reste > 0 && self.monter_a(h).is_ok()
+            {
+                self.visee = Some((h, reste - 1));
+            }
+        }
         if hauteur < ATTACHE && !self.pilote.en_passage() && !self.point().solidaire {
             // Un refus laisse la vue comme elle est : rien d'autre à faire.
             let _ = self.pilote.solidariser(&self.systeme, self.date(), true);

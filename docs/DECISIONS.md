@@ -129,9 +129,22 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-053 · Français et anglais, dans un seul catalogue vérifié à la compilation.** Choix technique du 1er janvier 2027. Les deux langues de l'ancien jeu, comme le demande le plan (X02). Chaque texte s'écrit dans les deux langues au même endroit, `crates/langue/src/textes.rs`. Une traduction absente, ou qui n'attend pas les mêmes valeurs, empêche la construction. L'ancien jeu prenait l'anglais comme clé d'un dictionnaire : un oubli s'y voyait à l'écran. Project Fluent et ICU4X répondent à beaucoup de langues et à des fichiers chargés au lancement ; ni l'un ni l'autre n'est nécessaire pour deux.
 
-- **Au premier lancement**, la première langue du système que le jeu parle ; aucune, l'anglais. Ensuite, le choix du joueur, à l'accueil, gardé dans `langue.txt`.
+- **Au premier lancement**, la première langue du système que le jeu parle ; aucune, l'anglais. Ensuite, le choix du joueur, à l'accueil, gardé avec ses autres préférences.
 - **Un message, une langue.** Ce qui rate se dit par un fait simple, avec sa cause quand la personne y peut quelque chose. Le détail technique va à la console : il était souvent en anglais au milieu du français.
 - **Les fichiers ne changent pas de langue** : réglages, vues notées, relevés et légendes se relisent partout.
+
+**D-054 · Des sons calculés, pas enregistrés, sur `cpal`.** Choix technique du 1er janvier 2027. Le vent suit la pression de l'air, ½ρv², comme dans l'ancien jeu : aucun fichier, aucun droit à vérifier, aucune boucle qui revient. `cpal` 0.18.2 (Apache-2.0) ouvre CoreAudio et WASAPI et suit la sortie par défaut. Kira, plus complet, sert surtout à mélanger des enregistrements : à revoir quand il y en aura, pour les voix et les moteurs.
+
+- **Dans le vide, rien ne s'entend**, sauf l'interface. Le profil de jeu de l'ancien jeu, qui laissait entendre le vaisseau de loin, viendra avec les appareils.
+- **Un test se tait**, sauf demande `son=…` : il tourne aussi la nuit.
+- **Fenêtre derrière une autre : silence.** Volume à 60 % au premier lancement.
+
+**D-055 · TARS comprend par règles, sur la machine.** Choix technique du 1er janvier 2027, pour l'unité « TARS local » de J04. Une grammaire française et anglaise, 62 lieux, trois corps, les départs du jeu. Aucun réseau, aucune clé, aucun modèle à charger : réponse immédiate, et la même phrase donne toujours les mêmes ordres. Un modèle de langue local prendrait plusieurs centaines de Mo et peut inventer un ordre ; à revoir avec le TARS complet de J13, derrière la même porte `comprendre → ordres`.
+
+- **Tout ou rien.** Chaque mot doit avoir servi. Sinon TARS cite le mot qui l'arrête et ne fait rien.
+- **Mêmes commandes et mêmes refus que le joueur.** Un ordre attend l'arrivée du précédent. Un refus en chemin défait toute la phrase.
+- **La main d'abord.** Une touche, un clic ou la molette arrête la suite. « Annule » ramène la partie d'avant la dernière phrase ; une photo ou un film restent.
+- **Les heures sont en temps universel**, comme le reste de l'écran, et annoncées ainsi.
 
 ## Ouvertes, à trancher par Sam
 

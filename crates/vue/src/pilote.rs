@@ -326,8 +326,8 @@ impl Pilote {
             rang(systeme, n)?;
         }
         let avant = self.destination.clone();
-        // Regarder ailleurs sans bouger : le sol sous la caméra reste le même.
-        let lieu = |p: &Point| (p.ancre.clone(), p.solidaire, p.longitude, p.latitude, p.distance);
+        // Regarder ailleurs, monter ou descendre tout droit : le sol sous la caméra reste le même.
+        let lieu = |p: &Point| (p.ancre.clone(), p.solidaire, p.longitude, p.latitude);
         self.sol = self.sol.filter(|_| lieu(&point) == lieu(&avant));
         let plancher = self.plancher();
         point.borner_sur(systeme, &avant, plancher);

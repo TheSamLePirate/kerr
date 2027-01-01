@@ -8,8 +8,10 @@ use std::process::Command;
 /// Une nouvelle venue doit être regardée avant d'entrer ici.
 fn texte_du_depot(nom: &str) -> Option<&'static str> {
     match nom {
-        "block2" | "objc-sys" => Some(include_str!("../licences/objc2.txt")),
+        // Même dépôt que les autres objc2.
+        "block2" | "dispatch2" | "objc-sys" => Some(include_str!("../licences/objc2.txt")),
         n if n.starts_with("objc2") => Some(include_str!("../licences/objc2.txt")),
+        "dasp_sample" => Some(include_str!("../licences/dasp.txt")),
         "dispatch" => Some(include_str!("../licences/dispatch.txt")),
         "profiling" => Some(include_str!("../licences/profiling.txt")),
         _ => None,
