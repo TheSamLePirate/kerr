@@ -49,3 +49,4 @@ KR-31	hotes/kerr/src/interface.rs::une_longue_liste_tient_dans_une_petite_fenetr
 KR-35	hotes/kerr/src/interface.rs::un_message_cite_la_bonne_touche	Le message de fin des dates et l'aide citent la même touche, dans les deux langues. Défaut : D. Corrigé : T
 KR-36	hotes/kerr/src/interface.rs::le_rappel_laisse_la_place_aux_panneaux	Rappel affiché seul, puis avec chaque panneau ouvert. Défaut : il restait sous les réglages. Corrigé : il se retire
 KR-38	crates/jeu/tests/partie.rs::une_hauteur_demandee_est_atteinte	15 000, 3 000, 800 puis 20 000 m demandés au-dessus du mont Blanc, sol connu d'avance ou non. Défaut : arrêt vers 110 000 m d'altitude. Corrigé : à 1 % près
+KR-39	crates/rendu/tests/scene.rs::l_eclat_du_soleil_n_a_pas_de_bord	Soleil vu de 12, 20 et 30 km, deux grossissements : plus forte remontée de clarté en s'éloignant de lui. Défaut : 51 niveaux. Corrigé : 0,2

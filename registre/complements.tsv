@@ -39,3 +39,4 @@ KR-33	Vers 270 km d'altitude, la teinte du sol change d'un coup quand la photo d
 KR-35	Suivi du message de fin des dates, la touche D tournait le regard au lieu de demander une date : c'est T depuis D-043 (corrigé)	kerr:docs/JOURNAL.md	
 KR-36	Panneau de réglages ouvert au début d'une partie, le rappel des touches s'écrit par-dessus sa dernière ligne (corrigé)	kerr:docs/JOURNAL.md	
 KR-38	Descendre à une hauteur dite s'arrête à cent kilomètres : la caméra oublie le sol qu'elle survole dès que sa hauteur change (corrigé)	kerr:docs/JOURNAL.md	
+KR-39	Vu de haut dans un ciel sombre, un disque gris à bord net entoure le Soleil : l'exposition locale classe l'éclat de l'optique sans l'avoir compté (corrigé)	kerr:docs/JOURNAL.md	

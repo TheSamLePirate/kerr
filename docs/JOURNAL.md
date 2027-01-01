@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · L'éclat du Soleil sans disque gris (KR-39)
+
+- **Trouvé** en essayant TARS, « Nice à 20 km, puis regarde le Soleil » : un disque gris à bord net de douze degrés autour du Soleil.
+- **Cause.** L'exposition locale range les points de l'image par clarté avant le ciel et avant l'éclat de l'optique, pour que les étoiles ne la fassent pas trembler. Elle corrigeait ensuite l'image avec cet éclat : là où il passait par des clartés que personne n'occupe, rien ne s'ouvrait, puis tout s'ouvrait d'un coup.
+- **Correction.** La clarté du point seul décide, et l'ouverture porte sur le paysage, pas sur l'éblouissement. Première version essayée et écartée : tout ouvrir ensemble faisait du Soleil une boule blanche deux fois trop large.
+- **Preuve.** Clarté moyenne par anneaux autour du Soleil, à 12, 20 et 30 km, deux grossissements : remontée de 51 niveaux avant, 0,2 après. Les 56 essais d'images restent verts. Dans la fenêtre, avant et après : le Soleil à 20 km, puis le soir à Toulon, dont les rayons ne changent pas.
+- **Coût.** Quelques opérations par point, aucune lecture de plus. Durée non mesurée.
+- **Reste.** Un Soleil de moins de deux points de rayon se dessine avec les étoiles et ne compte pas dans l'exposition : invisible à la taille du jeu près de la Terre, à revoir pour les planètes lointaines.
+
 ## 2027-01-01 · J04 · TARS comprend une phrase et agit, sans réseau
 
 - **Contribution.** J04, TARS local (S04, première unité). Touche Entrée, une phrase, Entrée : « va au-dessus de Nice à 15 h, puis descends à 3 000 m », « Toulon, evening rays, then hide the clouds ». Il voyage, règle la date et l'heure, le temps, la hauteur, les effets, le son, la langue ; il filme, photographie, sauvegarde, note une vue ; il dit où l'on est, à quelle hauteur et à quelle vitesse. « Aide » donne des exemples, « annule » ramène avant la phrase, la flèche du haut rend la précédente.

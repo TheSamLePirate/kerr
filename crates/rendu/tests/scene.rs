@@ -2065,6 +2065,49 @@ fn les_ombres_s_ouvrent_sous_le_ciel_seulement() {
     }
 }
 
+/// Dans un ciel sombre, l'éclat du Soleil baisse sans cesse en s'éloignant de lui. L'exposition locale classait chaque point avec cet éclat,
+/// mais le comptait sans : un disque gris à bord net entourait le Soleil.
+#[test]
+fn l_eclat_du_soleil_n_a_pas_de_bord() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    b.moteur.effets.ombres_ouvertes = Effets::default().ombres_ouvertes;
+    let mut pire = (0.0, 0.0);
+    // Assez grossi pour que le Soleil soit un disque : plus petit, il se dessine avec les étoiles, après la mesure de la lumière.
+    for (altitude, champ) in [12.0e3, 20.0e3, 30.0e3]
+        .into_iter()
+        .flat_map(|a| [(a, 12.0), (a, 18.0)])
+    {
+        let mut p = point("terre", "soleil", (7.27, 43.5), 6_368_000.0 + altitude, champ);
+        p.solidaire = true;
+        let c = b.cliche(&p, date(2026, 6, 21, 9, 0));
+        let image = b.rendre(&c).1;
+        // Clarté moyenne de chaque anneau autour du centre.
+        let mut anneaux = vec![(0.0, 0.0); 120];
+        for (i, v) in image.as_chunks::<4>().0.iter().enumerate() {
+            let x = (i % TAILLE.0 as usize) as f64 - 239.5;
+            let y = (i / TAILLE.0 as usize) as f64 - 134.5;
+            if let Some(a) = anneaux.get_mut(kerr_mesures::math::hypot(x, y) as usize) {
+                *a = (a.0 + f64::from(v[1]), a.1 + 1.0);
+            }
+        }
+        let mut bas = 255.0_f64;
+        for (r, a) in anneaux.iter().enumerate() {
+            let clarte = a.0 / a.1;
+            bas = bas.min(clarte);
+            if clarte - bas > pire.0 {
+                pire = (clarte - bas, r as f64);
+            }
+        }
+    }
+    b.moteur.effets = depart;
+    println!(
+        "remontée la plus forte en s'éloignant du Soleil : {:.1} niveaux à {} points",
+        pire.0, pire.1
+    );
+    assert!(pire.0 < 3.0, "{pire:?}");
+}
+
 /// La lumière du sol traverse un nuage épais en désordre : à quelques kilomètres au-dessus, on n'en lit plus le dessin. Le même lieu, sol clair
 /// puis sol noir : sous une couverture, la différence ne doit presque plus se voir. Les quais de Toulon se lisaient à travers une nappe.
 #[test]
