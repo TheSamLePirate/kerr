@@ -161,8 +161,8 @@ struct Application {
     photos: Vec<std::thread::JoinHandle<Result<String, String>>>,
     /// On a demandé à filmer.
     filme: bool,
-    /// Le film en cours, et l'heure de sa première image.
-    tournage: Option<(Tournage, Instant<Monotone>)>,
+    /// Le film en cours, et l'heure de sa première image : elle attend que l'encodeur soit ouvert.
+    tournage: Option<(Tournage, Option<Instant<Monotone>>)>,
     erreur: Option<String>,
     /// Dernière partie écrite pendant cette séance.
     sauvee: Option<Vec<u8>>,
@@ -1270,7 +1270,7 @@ impl Application {
         self.contexte.film = self
             .tournage
             .as_ref()
-            .map(|(_, depart)| (debut - *depart).en_secondes());
+            .map(|(_, depart)| depart.map_or(0.0, |d| (debut - d).en_secondes()));
         let legende = (self.filme && self.tournage.is_none()).then(|| self.legende());
         let Some(g) = &mut self.gpu else { return Ok(()) };
         self.image += 1;
@@ -1372,7 +1372,7 @@ impl Application {
                         annonce = t
                             .possible
                             .map(|s| format!("On filme. Place pour {}", interface::duree_ronde(s)));
-                        self.tournage = Some((t, debut));
+                        self.tournage = Some((t, None));
                     }
                     Err(e) => {
                         self.filme = false;
@@ -1380,8 +1380,8 @@ impl Application {
                     }
                 }
             }
-            if let Some((t, depart)) = &mut self.tournage {
-                let instant = (debut - *depart).en_secondes().max(0.0);
+            if let Some((t, depart)) = self.tournage.as_mut().filter(|t| t.0.pret()) {
+                let instant = (debut - *depart.get_or_insert(debut)).en_secondes().max(0.0);
                 t.prendre(&g.p, ecran, Duration::from_secs_f64(instant));
             }
         }

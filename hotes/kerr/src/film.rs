@@ -3,7 +3,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -28,6 +28,8 @@ pub struct Tournage {
     camera: Camera,
     fil: JoinHandle<Result<String, String>>,
     derniere: Option<Duration>,
+    /// L'encodeur est ouvert. Le premier d'une séance demande un dixième de seconde : le film commence après, sans trou.
+    pret: Arc<AtomicBool>,
     manquees: Arc<AtomicU32>,
 }
 
@@ -59,9 +61,11 @@ impl Tournage {
         };
         let manquees = Arc::new(AtomicU32::new(0));
         let compte = Arc::clone(&manquees);
+        let pret = Arc::new(AtomicBool::new(false));
+        let ouvert = Arc::clone(&pret);
         let fil = std::thread::Builder::new()
             .name("film".into())
-            .spawn(move || ecrire(&fichier, format, &recu, &compte, &legende))
+            .spawn(move || ecrire(&fichier, format, &recu, (&ouvert, &compte), &legende))
             .map_err(|e| e.to_string())?;
         let par_seconde = f64::from(format.debit) / 8.0;
         Ok(Self {
@@ -69,6 +73,7 @@ impl Tournage {
             camera,
             fil,
             derniere: None,
+            pret,
             manquees,
         })
     }
@@ -76,6 +81,11 @@ impl Tournage {
     /// Faux : la fenêtre a changé de taille, ou l'encodeur s'est arrêté. Le film s'arrête là.
     pub fn peut_continuer(&self, ecran: &wgpu::Texture) -> bool {
         self.camera.convient(ecran) && !self.fil.is_finished()
+    }
+
+    /// Faux : l'encodeur s'ouvre encore, aucune image n'est perdue.
+    pub fn pret(&self) -> bool {
+        self.pret.load(Ordering::Acquire)
     }
 
     /// `instant` : depuis la première image du film.
@@ -111,10 +121,11 @@ fn ecrire(
     fichier: &Path,
     format: Format,
     recu: &Receiver<ImageDeFilm>,
-    manquees: &AtomicU32,
+    (pret, manquees): (&AtomicBool, &AtomicU32),
     legende: &str,
 ) -> Result<String, String> {
     let mut e = Ecrivain::ouvrir(fichier, format)?;
+    pret.store(true, Ordering::Release);
     let (mut images, mut fin, mut avant) = (0_u32, Duration::ZERO, Duration::ZERO);
     let (mut verifiee, mut plein) = (Duration::ZERO, false);
     for i in recu {
@@ -144,6 +155,12 @@ fn ecrire(
                 manquees.fetch_add(1, Ordering::Relaxed);
             }
         }
+    }
+    if images == 0 {
+        // Arrêté avant la première image : pas de fichier vide derrière soi.
+        drop(e);
+        let _ = std::fs::remove_file(fichier);
+        return Ok("Film trop court : rien à garder".into());
     }
     // La dernière image dure autant que celle d'avant.
     let duree = fin + fin.saturating_sub(avant).min(Duration::from_millis(100));
