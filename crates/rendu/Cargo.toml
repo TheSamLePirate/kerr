@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 fontdue.workspace = true
 kerr-contenu.workspace = true
+kerr-langue.workspace = true
 kerr-mesures.workspace = true
 kerr-vue.workspace = true
 pollster.workspace = true

@@ -1,9 +1,12 @@
 //! Ce que l'écran dit : une page par image, composée depuis le tableau de la partie. Aucun état, aucune décision.
 
 use kerr_jeu::partie::Tableau;
+use kerr_langue::{Langue, Texte, accorder, avec_article, nombre, textes};
 use kerr_mesures::temps::QualiteUtc;
 use kerr_rendu::texte::{Couleur, Page, Plume, Police};
 use kerr_vue::cliche::Cliche;
+
+use crate::mains::Lettres;
 
 const CLAIR: Couleur = [0.93, 0.95, 0.98, 1.0];
 // Le texte se lit sur l'espace noir comme sur un sol lunaire en plein soleil : clair, et cerné de sombre. La taille dit l'importance.
@@ -12,73 +15,73 @@ const DISCRET: Couleur = [0.78, 0.83, 0.89, 0.92];
 const ALERTE: Couleur = [1.0, 0.72, 0.38, 1.0];
 const VOILE: Couleur = [0.02, 0.03, 0.05, 0.78];
 
-const MOIS: [&str; 12] = [
-    "janvier",
-    "février",
-    "mars",
-    "avril",
-    "mai",
-    "juin",
-    "juillet",
-    "août",
-    "septembre",
-    "octobre",
-    "novembre",
-    "décembre",
-];
+/// Ce qui nomme une touche dans l'aide.
+#[derive(Clone, Copy)]
+enum Touche {
+    /// Pareil dans toutes les langues.
+    Signe(&'static str),
+    Mot(Texte),
+}
+use Touche::{Mot, Signe};
 
 /// Touches, dans l'ordre de l'aide.
-pub const AIDE: [(&str, &str); 29] = [
+const AIDE: [(Touche, Texte); 29] = [
+    (Mot(textes::T_DEPLACER), textes::A_DEPLACER),
+    (Mot(textes::T_MONTER), textes::A_MONTER),
+    (Mot(textes::T_FLECHES), textes::A_FLECHES),
+    (Mot(textes::T_MAJ), textes::A_MAJ),
+    (Mot(textes::T_GLISSER), textes::A_GLISSER),
+    (Mot(textes::T_CLIC_DROIT), textes::A_CLIC_DROIT),
+    (Signe("Tab"), textes::A_TAB),
+    (Mot(textes::T_MOLETTE), textes::A_MOLETTE),
+    (Mot(textes::T_CLIC), textes::A_CLIC),
+    (Signe("1 2 3"), textes::A_CORPS),
+    (Signe("Alt + 1 2 3"), textes::A_VISER),
+    (Signe("C"), textes::A_SUIVANT),
+    (Signe("F"), textes::A_SOLIDAIRE),
+    (Mot(textes::T_CHAMP), textes::A_CHAMP),
+    (Signe("+  −"), textes::A_EXPOSER),
+    (Signe("R"), textes::A_REGLER),
+    (Mot(textes::T_ESPACE), textes::A_PAUSE),
+    (Signe("L  J"), textes::A_VITESSE),
+    (Signe("K"), textes::A_REEL),
+    (Signe("T"), textes::A_DATE),
     (
-        "Z Q S D",
-        "avancer vers où l'on regarde, aller à gauche, reculer, à droite",
-    ),
-    ("E  A", "monter, descendre"),
-    ("Flèches", "tourner le regard"),
-    ("Maj", "tenue avec ces touches : quatre fois plus vite"),
-    (
-        "Glisser",
-        "tourner autour du corps ; près du sol, tourner la tête",
-    ),
-    ("Clic droit", "glisser pour tourner la tête, à toute hauteur"),
-    (
-        "Tab",
-        "la souris tourne le regard sans appuyer ; Tab ou Échap la rend",
-    ),
-    ("Molette", "approcher, reculer"),
-    ("Clic sur un corps", "aller vers lui"),
-    ("1 2 3", "aller vers la Terre, la Lune, le Soleil"),
-    ("Alt + 1 2 3", "regarder ce corps sans bouger"),
-    ("C", "corps suivant"),
-    ("F", "tourner avec le corps, ou rester face aux étoiles"),
-    ("X  W", "resserrer, élargir le champ"),
-    ("+  −", "image plus claire, plus sombre"),
-    ("R", "régler l'image : nuages, ombres, étoiles, qualité"),
-    ("Espace", "pause"),
-    ("L  J", "plus vite, moins vite"),
-    ("K", "vitesse réelle"),
-    ("T", "choisir la date"),
-    (
-        if cfg!(target_os = "macos") {
+        Signe(if cfg!(target_os = "macos") {
             "Cmd S, O"
         } else {
             "Ctrl S, O"
-        },
-        "sauvegarder, rouvrir",
+        }),
+        textes::A_SAUVER,
     ),
-    ("G", "scène suivante"),
-    ("N", "revenir au départ de la scène"),
-    ("P", "enregistrer l'image"),
-    ("Y", "filmer le jeu, sans les textes ; Y encore pour finir"),
-    ("V", "noter cette vue et les 30 s d'avant : à coller dans le chat"),
-    ("I  M  F11", "masquer les textes, mesures, plein écran"),
-    ("Échap", "accueil : départs, sauvegarde, réglages, quitter"),
-    ("H", "fermer cette aide"),
+    (Signe("G"), textes::A_SCENE),
+    (Signe("N"), textes::A_DEPART),
+    (Signe("P"), textes::A_IMAGE),
+    (Signe("Y"), textes::A_FILMER),
+    (Signe("V"), textes::A_NOTER),
+    (Signe("I  M  F11"), textes::A_MASQUER),
+    (Mot(textes::T_ECHAP), textes::A_ACCUEIL),
+    (Signe("H"), textes::A_FERMER),
 ];
+
+/// Lignes de l'aide, avec les lettres du clavier de la personne.
+fn lignes_d_aide(l: Langue, lettres: &Lettres) -> Vec<(String, &'static str)> {
+    AIDE.iter()
+        .map(|(t, effet)| {
+            let t = match t {
+                Signe(s) => s,
+                Mot(m) => m.dire(l),
+            };
+            (lettres.placer(l, t), effet.dire(l))
+        })
+        .collect()
+}
 
 /// Ce que la fenêtre ajoute au tableau de la partie.
 #[derive(Clone, Debug, Default)]
 pub struct Contexte {
+    pub langue: Langue,
+    pub lettres: Lettres,
     /// Part faite d'un chargement.
     pub chargement: Option<f32>,
     pub message: Option<String>,
@@ -120,11 +123,11 @@ pub fn chrono(s: f64) -> String {
 }
 
 /// « 40 minutes », « 5 heures » : de quoi décider, pas une promesse.
-pub fn duree_ronde(s: f64) -> String {
+pub fn duree_ronde(l: Langue, s: f64) -> String {
     match (s.max(0.0) / 60.0) as u64 {
-        0 | 1 => "une minute environ".into(),
-        m @ 2..=119 => format!("{m} minutes environ"),
-        m => format!("{} heures environ", m / 60),
+        0 | 1 => textes::UNE_MINUTE.dire(l).into(),
+        m @ 2..=119 => textes::DES_MINUTES.avec(l, [&m]),
+        m => textes::DES_HEURES.avec(l, [&(m / 60)]),
     }
 }
 
@@ -144,7 +147,7 @@ fn lignes(plume: &Plume, corps: f32, texte: &str, largeur: f32) -> Vec<String> {
 }
 
 /// Bande en haut de l'image. Rend sa hauteur.
-fn bandeau(p: &mut Page, plume: &Plume, b: &Bandeau, taille: (f32, f32), e: f32) -> f32 {
+fn bandeau(p: &mut Page, plume: &Plume, (l, b): (Langue, &Bandeau), taille: (f32, f32), e: f32) -> f32 {
     let marge = 28.0 * e;
     let temps = format!("{} / {}", chrono(b.ecoule), chrono(b.duree.max(b.ecoule)));
     let w = plume.largeur(Police::Chasse, 22.0 * e, &temps);
@@ -152,13 +155,9 @@ fn bandeau(p: &mut Page, plume: &Plume, b: &Bandeau, taille: (f32, f32), e: f32)
     let mut textes = Vec::new();
     let detail = b.detail.as_ref().map_or(String::new(), |d| format!(" ({d})"));
     for (corps, texte, couleur) in [
-        (
-            12.0,
-            format!("TEST · {} · étape {} sur {}", b.titre, b.rang.0, b.rang.1),
-            DOUX,
-        ),
+        (12.0, textes::TEST.avec(l, [&b.titre, &b.rang.0, &b.rang.1]), DOUX),
         (17.0, format!("{}{detail}", b.fait), CLAIR),
-        (15.0, format!("À voir : {}", b.voir), ALERTE),
+        (15.0, textes::A_VOIR.avec(l, [&b.voir]), ALERTE),
     ] {
         for l in lignes(plume, corps * e, &texte, largeur) {
             textes.push((corps, l, couleur));
@@ -183,7 +182,7 @@ fn bandeau(p: &mut Page, plume: &Plume, b: &Bandeau, taille: (f32, f32), e: f32)
         Police::Texte,
         12.0 * e,
         (droite, 52.0 * e),
-        "B  signaler un problème",
+        textes::SIGNALER.dire(l),
         DOUX,
     );
     let part = (b.ecoule / b.duree.max(b.ecoule).max(1e-3)) as f32;
@@ -192,70 +191,46 @@ fn bandeau(p: &mut Page, plume: &Plume, b: &Bandeau, taille: (f32, f32), e: f32)
     hauteur + 3.0 * e
 }
 
-/// Nombre à la française : milliers séparés, `d` décimales, virgule.
-pub fn nombre(v: f64, d: usize) -> String {
-    let t = format!("{:.d$}", v.abs());
-    let (entier, reste) = t.split_once('.').unwrap_or((&t, ""));
-    let mut s = String::new();
-    // Un zéro négatif après arrondi n'a pas de signe.
-    if v < 0.0 && t.bytes().any(|b| (b'1'..=b'9').contains(&b)) {
-        s.push('−');
-    }
-    for (i, c) in entier.chars().enumerate() {
-        if i > 0 && (entier.len() - i).is_multiple_of(3) {
-            s.push(' ');
-        }
-        s.push(c);
-    }
-    if !reste.is_empty() {
-        s.push(',');
-        s.push_str(reste);
-    }
-    s
-}
-
 /// En dessous [m], le cadran donne aussi la hauteur au-dessus du sol : sur un relief, l'altitude ne dit plus si l'on va le toucher.
 const PRES_DU_SOL: f64 = 20e3;
 
-pub fn longueur(m: f64) -> String {
+pub fn longueur(l: Langue, m: f64) -> String {
     let km = m / 1000.0;
     if m.abs() < 9.95 {
-        format!("{} m", nombre(m, 1))
+        format!("{} m", nombre(l, m, 1))
     } else if m.abs() < 9999.5 {
-        format!("{} m", nombre(m, 0))
+        format!("{} m", nombre(l, m, 0))
     } else if km.abs() < 99.95 {
-        format!("{} km", nombre(km, 1))
+        format!("{} km", nombre(l, km, 1))
     } else if km.abs() < 1e6 {
-        format!("{} km", nombre(km, 0))
+        format!("{} km", nombre(l, km, 0))
     } else {
-        format!("{} millions de km", nombre(km / 1e6, 2))
+        textes::MILLIONS_DE_KM.avec(l, [&nombre(l, km / 1e6, 2)])
     }
 }
 
-pub fn vitesse(v: f64) -> String {
+pub fn vitesse(l: Langue, v: f64) -> String {
     let (n, unite) = match v {
-        v if (v - 1.0).abs() < 1e-9 => return "temps réel".into(),
-        v if v < 60.0 => return format!("{} fois le temps réel", nombre(v, usize::from(v.fract() != 0.0))),
-        v if v < 3600.0 => (v / 60.0, "min"),
-        v if v < 86_400.0 => (v / 3600.0, "h"),
-        v => (v / 86_400.0, "jours"),
+        v if (v - 1.0).abs() < 1e-9 => return textes::TEMPS_REEL.dire(l).into(),
+        v if v < 60.0 => {
+            let n = nombre(l, v, usize::from(v.fract() != 0.0));
+            return textes::FOIS_LE_TEMPS_REEL.avec(l, [&n]);
+        }
+        v if v < 3600.0 => (v / 60.0, textes::MINUTES_COURT),
+        v if v < 86_400.0 => (v / 3600.0, textes::HEURES_COURT),
+        v => {
+            let n = v / 86_400.0;
+            (n, accorder(l, n, textes::UN_JOUR, textes::DES_JOURS))
+        }
     };
-    let unite = if unite == "jours" && n < 2.0 {
-        "jour"
-    } else {
-        unite
-    };
-    format!(
-        "{} {unite} par seconde",
-        nombre(n, usize::from((n - n.round()).abs() > 0.05))
-    )
+    let n = nombre(l, n, usize::from((n - n.round()).abs() > 0.05));
+    textes::PAR_SECONDE.avec(l, [&n, &unite.dire(l)])
 }
 
-pub fn date(t: &Tableau) -> (String, String) {
+pub fn date(l: Langue, t: &Tableau) -> (String, String) {
     let ([a, m, j, h, min, s], _) = t.date.champs();
-    let mois = MOIS.get((m - 1) as usize).copied().unwrap_or("");
-    let jour = if j == 1 { "1er".into() } else { j.to_string() };
-    (format!("{jour} {mois} {a}"), format!("{h:02}:{min:02}:{s:02}"))
+    let jour = kerr_langue::jour(l, i64::from(a), m as usize, j as u32);
+    (jour, format!("{h:02}:{min:02}:{s:02}"))
 }
 
 /// Place d'un corps sur l'image et rayon apparent [points]. `None` : derrière la caméra.
@@ -312,49 +287,50 @@ pub fn composer(
     e: f32,
 ) -> Page {
     let mut p = Page::default();
+    let l = x.langue;
     let marge = 28.0 * e;
     let haut = x
         .test
         .as_ref()
-        .map_or(0.0, |b| bandeau(&mut p, plume, b, taille, e));
-    if let Some(l) = &x.mesures {
-        for (i, ligne) in l.iter().enumerate() {
+        .map_or(0.0, |b| bandeau(&mut p, plume, (l, b), taille, e));
+    if let Some(lignes) = &x.mesures {
+        for (i, ligne) in lignes.iter().enumerate() {
             let w = plume.largeur(Police::Chasse, 11.0 * e, ligne);
             let y = haut + marge + (i as f32 + 0.8) * 16.0 * e;
             p.ecrire(Police::Chasse, 11.0 * e, (taille.0 - marge - w, y), ligne, DOUX);
         }
     }
     if let Some((lignes, choisie)) = &x.accueil {
-        accueil(&mut p, plume, &t.titre, taille, e, (lignes, *choisie));
+        accueil(&mut p, plume, t.titre.dire(l), taille, e, (lignes, *choisie));
         // Un test s'explique toujours par-dessus.
         if let Some(b) = &x.test {
-            bandeau(&mut p, plume, b, taille, e);
+            bandeau(&mut p, plume, (l, b), taille, e);
         }
     } else if !x.masquee {
         etiquettes(&mut p, c, noms, taille, e);
-        tableau(&mut p, plume, t, (marge, haut, taille.1), e);
+        tableau(&mut p, plume, (l, t), (marge, haut, taille.1), e);
     }
     if let Some(part) = x.chargement {
-        let (l, y) = (220.0 * e, taille.1 * 0.5);
-        let gauche = (taille.0 - l) * 0.5;
+        let (large, y) = (220.0 * e, taille.1 * 0.5);
+        let gauche = (taille.0 - large) * 0.5;
         p.ecrire(
             Police::Texte,
             14.0 * e,
             (gauche, y - 14.0 * e),
-            "Préparation de la scène",
+            textes::PREPARATION.dire(l),
             DOUX,
         );
-        p.remplir([gauche, y, l, 2.0 * e], [1.0, 1.0, 1.0, 0.15]);
-        p.remplir([gauche, y, l * part.clamp(0.0, 1.0), 2.0 * e], CLAIR);
+        p.remplir([gauche, y, large, 2.0 * e], [1.0, 1.0, 1.0, 0.15]);
+        p.remplir([gauche, y, large * part.clamp(0.0, 1.0), 2.0 * e], CLAIR);
     }
     if let Some((lignes, choisie)) = &x.reglages {
-        reglages(&mut p, plume, taille, e, lignes, *choisie);
+        reglages(&mut p, plume, taille, e, (l, lignes, *choisie));
     }
     if x.aide {
-        aide(&mut p, plume, taille, e);
+        aide(&mut p, plume, taille, e, &lignes_d_aide(l, &x.lettres));
     } else if x.rappel && !x.masquee && x.accueil.is_none() {
-        let texte = "Z Q S D  avancer     Flèches  regarder     H  aide";
-        let w = plume.largeur(Police::Texte, 13.0 * e, texte);
+        let texte = x.lettres.placer(l, textes::RAPPEL.dire(l));
+        let w = plume.largeur(Police::Texte, 13.0 * e, &texte);
         p.ecrire(
             Police::Texte,
             13.0 * e,
@@ -364,7 +340,7 @@ pub fn composer(
         );
     }
     if let Some(s) = x.film {
-        let texte = format!("Film {}", chrono(s));
+        let texte = textes::FILM_EN_COURS.avec(l, [&chrono(s)]);
         let (w, c) = (plume.largeur(Police::Chasse, 14.0 * e, &texte), 12.0 * e);
         let (x0, y0) = ((taille.0 - w - c) * 0.5, haut + 12.0 * e);
         p.remplir([x0 - 12.0 * e, y0, w + c + 30.0 * e, 28.0 * e], VOILE);
@@ -379,7 +355,7 @@ pub fn composer(
     }
     let bas = taille.1 - 64.0 * e;
     if let Some(s) = &x.saisie {
-        let texte = format!("Date UTC   {s}_");
+        let texte = textes::DATE_UTC.avec(l, [s]);
         let w = plume.largeur(Police::Chasse, 18.0 * e, &texte);
         let gauche = (taille.0 - w) * 0.5;
         p.remplir([gauche - 18.0 * e, bas - 26.0 * e, w + 36.0 * e, 58.0 * e], VOILE);
@@ -388,7 +364,7 @@ pub fn composer(
             Police::Texte,
             11.0 * e,
             (gauche, bas + 20.0 * e),
-            "Entrée pour valider, Échap pour annuler",
+            textes::VALIDER_ANNULER.dire(l),
             DISCRET,
         );
     } else if let Some(m) = &x.message {
@@ -400,10 +376,16 @@ pub fn composer(
     p
 }
 
-fn tableau(p: &mut Page, plume: &Plume, t: &Tableau, (marge, haut, hauteur): (f32, f32, f32), e: f32) {
-    let (jour, heure) = date(t);
+fn tableau(
+    p: &mut Page,
+    plume: &Plume,
+    (l, t): (Langue, &Tableau),
+    (marge, haut, hauteur): (f32, f32, f32),
+    e: f32,
+) {
+    let (jour, heure) = date(l, t);
     let mut y = haut + marge + 10.0 * e;
-    p.ecrire(Police::Texte, 12.0 * e, (marge, y), &t.titre, DISCRET);
+    p.ecrire(Police::Texte, 12.0 * e, (marge, y), t.titre.dire(l), DISCRET);
     y += 30.0 * e;
     p.ecrire(Police::Texte, 24.0 * e, (marge, y), &jour, CLAIR);
     y += 26.0 * e;
@@ -412,12 +394,9 @@ fn tableau(p: &mut Page, plume: &Plume, t: &Tableau, (marge, haut, hauteur): (f3
     p.ecrire(Police::Texte, 11.0 * e, (marge + w + 8.0 * e, y), "UTC", DISCRET);
     y += 22.0 * e;
     let (texte, couleur) = match (t.bute, t.pause) {
-        (true, _) => (
-            "Fin des dates calculées : choisis une autre date (D)".to_owned(),
-            ALERTE,
-        ),
-        (_, true) => ("En pause".to_owned(), ALERTE),
-        _ => (vitesse(t.vitesse), DOUX),
+        (true, _) => (textes::FIN_DES_DATES.dire(l).to_owned(), ALERTE),
+        (_, true) => (textes::EN_PAUSE.dire(l).to_owned(), ALERTE),
+        _ => (vitesse(l, t.vitesse), DOUX),
     };
     p.ecrire(Police::Texte, 13.0 * e, (marge, y), texte, couleur);
     if t.qualite == QualiteUtc::Extrapolee {
@@ -426,50 +405,42 @@ fn tableau(p: &mut Page, plume: &Plume, t: &Tableau, (marge, haut, hauteur): (f3
             Police::Texte,
             11.0 * e,
             (marge, y),
-            "Secondes intercalaires futures inconnues",
+            textes::SECONDES_INCONNUES.dire(l),
             DISCRET,
         );
     }
 
     let mut lignes = Vec::new();
     if t.cible == t.ancre {
-        lignes.push((14.0, format!("Altitude {}", longueur(t.altitude)), DOUX));
+        lignes.push((14.0, textes::ALTITUDE.avec(l, [&longueur(l, t.altitude)]), DOUX));
         if let Some(h) = t.hauteur.filter(|h| *h < PRES_DU_SOL) {
-            lignes.push((14.0, format!("À {} du sol", longueur(h)), DOUX));
+            lignes.push((14.0, textes::DU_SOL.avec(l, [&longueur(l, h)]), DOUX));
         }
     } else {
         lignes.push((
             14.0,
-            format!("depuis {}, à {}", article(&t.ancre), longueur(t.distance)),
+            textes::DEPUIS.avec(l, [&avec_article(l, t.ancre.dire(l)), &longueur(l, t.distance)]),
             DOUX,
         ));
     }
     let suivi = if t.solidaire {
-        "tourne avec le corps"
+        textes::TOURNE_AVEC_LE_CORPS
     } else {
-        "face aux étoiles"
+        textes::FACE_AUX_ETOILES
     };
-    let champ = nombre(t.champ, if t.champ < 10.0 { 2 } else { 0 });
-    let mut detail = format!("Champ {champ}°, {suivi}");
+    let champ = nombre(l, t.champ, if t.champ < 10.0 { 2 } else { 0 });
+    let mut detail = textes::CHAMP.avec(l, [&champ, &suivi.dire(l)]);
     if t.correction.abs() > 0.05 {
         let signe = if t.correction > 0.0 { "+" } else { "" };
-        detail += &format!(", exposition {signe}{}", nombre(t.correction, 1));
+        detail += &textes::EXPOSITION.avec(l, [&format_args!("{signe}{}", nombre(l, t.correction, 1))]);
     }
     lignes.push((12.0, detail, DISCRET));
     let mut y = hauteur - marge - 18.0 * e * (lignes.len() as f32);
-    p.ecrire(Police::Texte, 24.0 * e, (marge, y), &t.cible, CLAIR);
+    p.ecrire(Police::Texte, 24.0 * e, (marge, y), t.cible.dire(l), CLAIR);
     y += 4.0 * e;
     for (corps, texte, couleur) in lignes {
         y += 18.0 * e;
         p.ecrire(Police::Texte, corps * e, (marge, y), texte, couleur);
-    }
-}
-
-fn article(nom: &str) -> String {
-    match nom {
-        "Terre" | "Lune" => format!("la {nom}"),
-        "Soleil" => format!("le {nom}"),
-        _ => nom.to_owned(),
     }
 }
 
@@ -506,8 +477,7 @@ fn reglages(
     plume: &Plume,
     taille: (f32, f32),
     e: f32,
-    lignes: &[(&'static str, String)],
-    choisie: usize,
+    (langue, lignes, choisie): (Langue, &[(&'static str, String)], usize),
 ) {
     let ecart = serrer(lignes.len(), 26.0 * e, taille.1 - 190.0 * e);
     let corps = 14.0 / 26.0 * ecart;
@@ -534,7 +504,7 @@ fn reglages(
         Police::Texte,
         12.0 * e,
         (x + 20.0 * e, y + h - 14.0 * e),
-        "flèches : choisir et changer     R : fermer",
+        textes::REGLAGES_PIED.dire(langue),
         DISCRET,
     );
 }
@@ -600,23 +570,29 @@ fn accueil(
     }
 }
 
-fn aide(p: &mut Page, plume: &Plume, taille: (f32, f32), e: f32) {
-    let ecart = serrer(AIDE.len(), 22.0 * e, taille.1 - 60.0 * e);
+fn aide(p: &mut Page, plume: &Plume, taille: (f32, f32), e: f32, lignes: &[(String, &str)]) {
+    let ecart = serrer(lignes.len(), 22.0 * e, taille.1 - 60.0 * e);
     let corps = 13.0 / 22.0 * ecart;
-    let gauche = AIDE
+    let gauche = lignes
         .iter()
-        .map(|a| plume.largeur(Police::Texte, corps, a.0))
+        .map(|a| plume.largeur(Police::Texte, corps, &a.0))
         .fold(0.0, f32::max);
-    let droite = AIDE
+    let droite = lignes
         .iter()
         .map(|a| plume.largeur(Police::Texte, corps, a.1))
         .fold(0.0, f32::max);
-    let (l, h) = (gauche + droite + 76.0 * e, AIDE.len() as f32 * ecart + 44.0 * e);
+    let (l, h) = (gauche + droite + 76.0 * e, lignes.len() as f32 * ecart + 44.0 * e);
     let (x, y) = ((taille.0 - l) * 0.5, (taille.1 - h) * 0.5);
     p.remplir([x, y, l, h], [0.02, 0.03, 0.05, 0.88]);
-    for (i, (touche, effet)) in AIDE.iter().enumerate() {
+    for (i, (touche, effet)) in lignes.iter().enumerate() {
         let ligne = y + 38.0 * e + i as f32 * ecart;
-        p.ecrire(Police::Texte, corps, (x + 26.0 * e, ligne), *touche, CLAIR);
+        p.ecrire(
+            Police::Texte,
+            corps,
+            (x + 26.0 * e, ligne),
+            touche.as_str(),
+            CLAIR,
+        );
         p.ecrire(Police::Texte, corps, (x + gauche + 50.0 * e, ligne), *effet, DOUX);
     }
 }
@@ -624,31 +600,22 @@ fn aide(p: &mut Page, plume: &Plume, taille: (f32, f32), e: f32) {
 #[cfg(test)]
 mod essais {
     use super::*;
+    use Langue::{Anglais, Francais};
 
     #[test]
-    fn nombres_a_la_francaise() {
-        for (v, d, t) in [
-            (0.0, 0, "0"),
-            (999.4, 0, "999"),
-            (1000.0, 0, "1 000"),
-            (384_400.0, 0, "384 400"),
-            (-1234.56, 1, "−1 234,6"),
-            (-0.01, 1, "0,0"),
-            (12_345_678.0, 2, "12 345 678,00"),
+    fn longueurs_lisibles() {
+        for (m, fr, en) in [
+            (1.7, "1,7 m", "1.7 m"),
+            (-2140.3, "−2 140 m", "−2,140 m"),
+            (9.96, "10 m", "10 m"),
+            (9999.6, "10,0 km", "10.0 km"),
+            (99_960.0, "100 km", "100 km"),
+            (3.844e8, "384 400 km", "384,400 km"),
+            (1.496e11, "149,60 millions de km", "149.60 million km"),
         ] {
-            assert_eq!(nombre(v, d), t);
+            assert_eq!(longueur(Francais, m), fr);
+            assert_eq!(longueur(Anglais, m), en);
         }
-        for (m, t) in [
-            (1.7, "1,7 m"),
-            (-2140.3, "−2 140 m"),
-            (9.96, "10 m"),
-            (9999.6, "10,0 km"),
-            (99_960.0, "100 km"),
-        ] {
-            assert_eq!(longueur(m), t);
-        }
-        assert_eq!(longueur(3.844e8), "384 400 km");
-        assert_eq!(longueur(1.496e11), "149,60 millions de km");
     }
 
     #[test]
@@ -659,7 +626,7 @@ mod essais {
             (7199.0, "119 minutes environ"),
             (18_500.0, "5 heures environ"),
         ] {
-            assert_eq!(duree_ronde(s), t);
+            assert_eq!(duree_ronde(Francais, s), t);
         }
     }
 
@@ -702,6 +669,56 @@ mod essais {
         }
     }
 
+    /// Dans les deux langues, chaque signe existe dans la police et chaque texte tient dans son panneau.
+    #[test]
+    fn tout_s_ecrit_et_tient_dans_les_deux_langues() {
+        let police = |n: &str| {
+            let f = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contenu/polices/").to_owned() + n;
+            fontdue::Font::from_bytes(std::fs::read(f).unwrap(), fontdue::FontSettings::default()).unwrap()
+        };
+        let (texte, chasse) = (police("b612.ttf"), police("b612-mono.ttf"));
+        let largeur = |corps: f32, t: &str| -> f32 {
+            t.chars()
+                .map(|c| texte.metrics(c, corps).advance_width.round())
+                .sum()
+        };
+        for (nom, deux) in textes::TOUS {
+            for c in deux.iter().flat_map(|t| t.chars()) {
+                assert!(
+                    texte.lookup_glyph_index(c) != 0 && chasse.lookup_glyph_index(c) != 0,
+                    "{nom} : « {c} »"
+                );
+            }
+        }
+        for l in Langue::TOUTES {
+            // Réglages : le nom, la plus longue valeur de sa ligne, et un écart entre les deux.
+            let mut r = kerr_rendu::reglages::Reglages::default();
+            for i in 0..r.lignes(l).len() {
+                r.choisie = i;
+                for plus in [false, true] {
+                    for _ in 0..9 {
+                        r.changer(plus);
+                        let (nom, valeur) = &r.lignes(l)[i];
+                        let w = largeur(14.0, nom) + largeur(14.0, valeur);
+                        assert!(w < 400.0 - 40.0 - 16.0, "{nom} {valeur} : {w}");
+                    }
+                }
+            }
+            assert!(largeur(12.0, textes::REGLAGES_PIED.dire(l)) < 360.0);
+            // Aide : la moitié d'un écran de 1 920 points suffit.
+            let aide = lignes_d_aide(l, &Lettres::default());
+            let colonne = |f: &dyn Fn(&(String, &str)) -> f32| aide.iter().map(f).fold(0.0, f32::max);
+            let w = colonne(&|a| largeur(13.0, &a.0)) + colonne(&|a| largeur(13.0, a.1)) + 76.0;
+            assert!(w < 720.0, "aide : {w}");
+            assert!(aide.iter().all(|a| !a.0.contains('[')));
+            // Un message tient dans une fenêtre de 960 points.
+            for (nom, deux) in textes::TOUS {
+                let w = largeur(14.0, deux[l as usize]);
+                assert!(w < 900.0, "{nom} : {w}");
+            }
+        }
+    }
+
     #[test]
     fn instants_d_un_test() {
         for (s, t) in [
@@ -727,7 +744,9 @@ mod essais {
             (604_800.0, "7 jours par seconde"),
             (1_000_000.0, "11,6 jours par seconde"),
         ] {
-            assert_eq!(vitesse(v), t);
+            assert_eq!(vitesse(Francais, v), t);
         }
+        assert_eq!(vitesse(Anglais, 86_400.0), "1 day per second");
+        assert_eq!(vitesse(Anglais, 1.5 * 86_400.0), "1.5 days per second");
     }
 }

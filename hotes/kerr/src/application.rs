@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kerr_contenu::scene::Scene;
 use kerr_hote::disque::Dossier;
 use kerr_hote::horloge::Horloge;
 use kerr_jeu::accueil::{self, Accueil, Choix, Depart};
@@ -12,6 +13,7 @@ use kerr_jeu::moment::Memoire;
 use kerr_jeu::parcours::Etape;
 use kerr_jeu::partie::{Partie, RefusPartie};
 use kerr_jeu::vue::Vue;
+use kerr_langue::{Langue, Texte, Titre, textes};
 use kerr_mesures::identite::Nom;
 use kerr_mesures::math::hypot;
 use kerr_mesures::temps::{Duree, Instant, Monotone};
@@ -42,6 +44,7 @@ use crate::interface::{self, Bandeau, Contexte, chrono};
 use crate::lancement::Options;
 use crate::mains::Mains;
 use crate::mesures::{Image, Mesures};
+use crate::mots::{self, Panne};
 use crate::pertes::Pertes;
 use crate::souplesse::Souplesse;
 
@@ -57,7 +60,6 @@ const TROU: Duree = Duree::secondes(1);
 const ATTENTES_CARTE: u32 = 8;
 /// Secondes gardées en mémoire, écrites avec chaque vue notée. Moins de deux mégaoctets.
 const SOUVENIR: i64 = 30;
-const VUE_ROUVERTE: &str = "Vue rouverte, temps arrêté : Espace pour repartir";
 const PAUSE_CARTE: Duration = Duration::from_millis(750);
 
 struct Gpu {
@@ -158,7 +160,7 @@ struct Application {
     /// Vue à noter dès que l'image est arrivée.
     vue_a_noter: bool,
     /// Images en cours d'écriture, chacune sur son fil. Chacun rend ce qu'il faut dire.
-    photos: Vec<std::thread::JoinHandle<Result<String, String>>>,
+    photos: Vec<std::thread::JoinHandle<Result<String, Panne>>>,
     /// On a demandé à filmer.
     filme: bool,
     /// Le film en cours, et l'heure de sa première image : elle attend que l'encodeur soit ouvert.
@@ -195,6 +197,19 @@ pub fn executer(options: Options) -> Result<(), String> {
         .filter(|_| options.parcours.est_vide())
         .and_then(|d| stockage::relire(&d, reglages::FICHIER, |o| String::from_utf8(o.to_vec()).ok()))
         .map_or_else(Reglages::default, |(t, _)| Reglages::lire(&t));
+    // Un test parle français, sauf demande : ses images se comparent.
+    let gardee = Dossier::ouvrir(&options.sauvegardes)
+        .ok()
+        .filter(|_| options.parcours.est_vide())
+        .and_then(|d| stockage::relire(&d, mots::FICHIER, |o| Langue::lire(std::str::from_utf8(o).ok()?)))
+        .map(|(l, _)| l);
+    let langue = options.langue.or(gardee).unwrap_or_else(|| {
+        if options.parcours.est_vide() {
+            mots::du_systeme()
+        } else {
+            Langue::default()
+        }
+    });
     // Une vue notée vient avec les siens.
     let mut reglages = options.vue.as_ref().map_or(reglages, reglages_de);
     // Une définition qui change toute seule fausserait les mesures d'un test. Il peut la demander.
@@ -225,7 +240,10 @@ pub fn executer(options: Options) -> Result<(), String> {
         mains: Mains::default(),
         souris_prise: false,
         elan: Elan::default(),
-        contexte: Contexte::default(),
+        contexte: Contexte {
+            langue,
+            ..Contexte::default()
+        },
         accueil: None,
         commencee: !options.accueil,
         message_jusqu_a: zero,
@@ -282,20 +300,18 @@ fn commencer(contenu: &Path, scene: &str) -> Result<Partie, String> {
         .map_err(|e| format!("{scene} : {e:?}"))
 }
 
-fn dire_refus(r: &RefusPartie) -> String {
-    match r {
+fn dire_refus(l: Langue, r: &RefusPartie) -> String {
+    let quoi = match r {
         RefusPartie::HorsDates { debut, fin } => {
             let jour = |d: &kerr_mesures::temps::DateUtc| d.to_string().chars().take(10).collect::<String>();
-            format!("Dates calculées du {} au {}", jour(debut), jour(fin))
+            return textes::DATES_CALCULEES.avec(l, [&jour(debut), &jour(fin)]);
         }
-        RefusPartie::Session(Refus::Domaine { code, .. }) if *code == "date.avant_1972" => {
-            "Dates refusées avant 1972 : le temps universel n'avançait pas encore par secondes entières"
-                .into()
-        }
-        RefusPartie::Session(r) => format!("Refusé : {r:?}"),
-        RefusPartie::Vue(e) => format!("Vue impossible : {e:?}"),
-        RefusPartie::Valeur => "Valeur refusée".into(),
-    }
+        RefusPartie::Session(Refus::Domaine { code, .. }) if *code == "date.avant_1972" => textes::AVANT_1972,
+        RefusPartie::Session(_) => textes::REFUSE,
+        RefusPartie::Vue(_) => textes::VUE_IMPOSSIBLE,
+        RefusPartie::Valeur => textes::VALEUR_REFUSEE,
+    };
+    quoi.dire(l).into()
 }
 
 impl Application {
@@ -304,18 +320,35 @@ impl Application {
         self.message_jusqu_a = self.horloge.maintenant() + Duree::secondes(4);
     }
 
+    fn langue(&self) -> Langue {
+        self.contexte.langue
+    }
+
+    fn annoncer(&mut self, t: Texte) {
+        self.dire(t.dire(self.langue()));
+    }
+
     /// Quelque chose n'a pas marché : la personne le lit, et un test s'arrête en échec au lieu de continuer.
-    fn echouer(&mut self, texte: impl Into<String>) {
-        let texte = texte.into();
+    fn echouer(&mut self, p: &Panne) {
+        self.echouer_en_disant(p.dire(self.langue()), &p.detail);
+    }
+
+    fn echouer_en_disant(&mut self, texte: String, detail: &str) {
+        let complet = format!("{texte} ({detail})");
+        eprintln!("{complet}");
         if !self.options.parcours.est_vide() && self.erreur.is_none() {
-            self.erreur = Some(format!("à {} : {texte}", chrono(self.instant_du_test())));
+            self.erreur = Some(format!("à {} : {complet}", chrono(self.instant_du_test())));
         }
         self.dire(texte);
     }
 
+    fn manquer(&mut self, quoi: Texte, detail: impl std::fmt::Display) {
+        self.echouer(&Panne::new(quoi, detail));
+    }
+
     fn commander(&mut self, c: Commande) {
         if let Err(r) = self.partie.commander(c) {
-            self.echouer(dire_refus(&r));
+            self.echouer_en_disant(dire_refus(self.langue(), &r), &format!("{r:?}"));
         }
     }
 
@@ -435,7 +468,7 @@ impl Application {
     fn changer_scene(&mut self, nom: &str, forcer: bool) {
         match commencer(&self.options.contenu, nom) {
             Ok(p) => self.remplacer(p, forcer),
-            Err(e) => self.echouer(e),
+            Err(e) => self.manquer(textes::SCENE_NON_CHARGEE, e),
         }
     }
 
@@ -490,33 +523,34 @@ impl Application {
         match r {
             Ok(()) => {
                 self.sauvee = Some(octets);
-                self.dire("Partie sauvegardée");
+                self.annoncer(textes::PARTIE_SAUVEGARDEE);
             }
-            Err(e) => self.echouer(format!("Sauvegarde impossible : {e}")),
+            Err(e) => self.echouer(&Panne::fichier(textes::SAUVEGARDE_IMPOSSIBLE, &e)),
         }
     }
 
     fn rouvrir(&mut self) {
-        let Ok(d) = Dossier::ouvrir(&self.options.sauvegardes) else {
-            return self.echouer("Dossier des sauvegardes inaccessible");
+        let d = match Dossier::ouvrir(&self.options.sauvegardes) {
+            Ok(d) => d,
+            Err(e) => return self.echouer(&Panne::fichier(textes::DOSSIER_INACCESSIBLE, &e)),
         };
         let contenu = self.options.contenu.clone();
         let lue = stockage::relire(&d, FICHIER, |o| {
             Partie::rouvrir(o, IdSession(1), &|f| std::fs::read(contenu.join(f))).ok()
         });
         match lue {
-            None => self.echouer("Aucune sauvegarde lisible"),
+            None => self.manquer(textes::AUCUNE_SAUVEGARDE, FICHIER),
             Some((p, source)) => {
                 // Dans un test, ce qui revient est ce qui est parti, à l'octet près.
                 if self.sauvee.as_ref().is_some_and(|s| *s != p.sauvegarder())
                     && !self.options.parcours.est_vide()
                 {
-                    return self.echouer("La partie rouverte n'est pas celle qui a été sauvegardée");
+                    return self.manquer(textes::PARTIE_DIFFERENTE, FICHIER);
                 }
                 self.remplacer(p, false);
-                self.dire(match source {
-                    Source::Courante => "Partie rouverte",
-                    Source::Precedente => "Dernière sauvegarde illisible : la précédente est rouverte",
+                self.annoncer(match source {
+                    Source::Courante => textes::PARTIE_ROUVERTE,
+                    Source::Precedente => textes::PRECEDENTE_ROUVERTE,
                 });
             }
         }
@@ -525,7 +559,7 @@ impl Application {
     // --- Accueil
 
     /// Endroits d'où partir : les vues choisies, puis les scènes. Les scènes de validation servent aux essais.
-    fn departs(&self) -> Vec<(String, Depart)> {
+    fn departs(&self) -> Vec<(Titre, Depart)> {
         let contenu = &self.options.contenu;
         let mut vues: Vec<_> = std::fs::read_dir(contenu.join("departs"))
             .into_iter()
@@ -538,18 +572,15 @@ impl Application {
         let vues = vues.iter().filter_map(|f| {
             let v = Vue::lire(&std::fs::read_to_string(f).ok()?).ok()?;
             let titre = v.note("titre").filter(|_| scenes.contains(&v.scene))?;
-            Some((titre.to_owned(), Depart::Vue(f.display().to_string())))
+            let autre = v.note("titre-en").unwrap_or(titre);
+            Some((Titre::nouveau(titre, autre), Depart::Vue(f.display().to_string())))
         });
         let scenes = scenes
             .iter()
             .filter(|n| !n.starts_with("validation"))
             .filter_map(|n| {
-                let t = std::fs::read_to_string(contenu.join(format!("scenes/{n}.toml"))).ok()?;
-                let titre = t.lines().find_map(|l| l.strip_prefix("titre = "))?;
-                Some((
-                    titre.trim().trim_matches('"').to_owned(),
-                    Depart::Scene(n.clone()),
-                ))
+                let s = Scene::ouvrir(n, &|f| std::fs::read(contenu.join(f))).ok()?;
+                Some((s.titre, Depart::Scene(n.clone())))
             });
         vues.chain(scenes).collect()
     }
@@ -604,7 +635,20 @@ impl Application {
             Choix::Reglages => self.basculer_reglages(),
             Choix::Aide => self.contexte.aide = true,
             Choix::PleinEcran => self.plein_ecran(),
+            Choix::Langue => self.changer_langue(),
             Choix::Quitter => boucle.exit(),
+        }
+    }
+
+    fn changer_langue(&mut self) {
+        let l = self.langue().autre();
+        self.contexte.langue = l;
+        self.contexte.message = None;
+        self.appliquer_reglages();
+        let r = Dossier::ouvrir(&self.options.sauvegardes)
+            .and_then(|mut d| stockage::publier(&mut d, mots::FICHIER, "jeu", l.code().as_bytes(), |_| true));
+        if let Err(e) = r {
+            self.echouer(&Panne::fichier(textes::REGLAGES_NON_GARDES, &e));
         }
     }
 
@@ -628,7 +672,7 @@ impl Application {
         let (g, a) = (self.gpu.as_ref()?, self.accueil.as_ref()?);
         let (t, p) = (g.surface.taille(), self.pointeur.place);
         let e = g.fenetre.scale_factor() as f32;
-        let n = a.montrer().0.len();
+        let n = a.montrer(self.langue()).0.len();
         interface::ligne_de_l_accueil(n, (t.0 as f32, t.1 as f32), e, (p.x as f32, p.y as f32))
     }
 
@@ -640,7 +684,7 @@ impl Application {
             .and_then(|v| rouvrir_vue(&self.options.contenu, &v));
         match lue {
             Ok(p) => self.remplacer(p, false),
-            Err(e) => self.echouer(format!("{} : {e}", f.display())),
+            Err(e) => self.manquer(textes::VUE_IMPOSSIBLE, format_args!("{} : {e}", f.display())),
         }
     }
 
@@ -658,9 +702,9 @@ impl Application {
                 };
                 self.appliquer_reglages();
                 self.remplacer(p, false);
-                self.dire(VUE_ROUVERTE);
+                self.annoncer(textes::VUE_ROUVERTE);
             }
-            Err(e) => self.echouer(format!("{} : {e}", f.display())),
+            Err(e) => self.manquer(textes::VUE_IMPOSSIBLE, format_args!("{} : {e}", f.display())),
         }
     }
 
@@ -727,7 +771,8 @@ impl Application {
                 .set_cursor_grab(CursorGrabMode::Locked)
                 .or_else(|_| f.set_cursor_grab(CursorGrabMode::Confined));
             if let Err(e) = r {
-                return self.dire(format!("Souris non prise : {e}"));
+                eprintln!("souris non prise : {e}");
+                return self.annoncer(textes::SOURIS_NON_PRISE);
             }
         } else {
             let _ = g.fenetre.set_cursor_grab(CursorGrabMode::None);
@@ -736,11 +781,16 @@ impl Application {
         self.souris_prise = prise;
         self.pointeur.bouton = None;
         if prise {
-            self.dire("La souris tourne le regard. Tab ou Échap pour la rendre");
+            self.annoncer(textes::SOURIS_PRISE);
         }
     }
 
     fn touche(&mut self, boucle: &ActiveEventLoop, e: &KeyEvent) {
+        if let (PhysicalKey::Code(p), Key::Character(c)) = (e.physical_key, e.logical_key.as_ref())
+            && !self.modificateurs.alt_key()
+        {
+            self.contexte.lettres.apprendre(p, c);
+        }
         if self.tenir(e) || e.state != ElementState::Pressed {
             return;
         }
@@ -879,7 +929,7 @@ impl Application {
                     self.coupe = true;
                     self.commander(Commande::Date(d));
                 }
-                None => self.dire("Date attendue : 2026-08-12 17:46"),
+                None => self.annoncer(textes::DATE_ATTENDUE),
             },
             Key::Named(NamedKey::Space) if s.len() < 20 => s.push(' '),
             _ => {
@@ -955,14 +1005,13 @@ impl Application {
             return;
         }
         self.appliquer_reglages();
-        let part = 100.0 * self.souplesse.definition();
-        if self.souplesse.allegee() {
-            self.dire(format!(
-                "Image allégée à {part:.0} % pour tenir 30 images par seconde"
-            ));
+        let quoi = if self.souplesse.allegee() {
+            textes::IMAGE_ALLEGEE
         } else {
-            self.dire(format!("Image de nouveau à {part:.0} %"));
-        }
+            textes::IMAGE_REVENUE
+        };
+        let l = self.langue();
+        self.dire(quoi.avec(l, [&pour_cent(l, self.souplesse.definition())]));
     }
 
     fn appliquer_reglages(&mut self) {
@@ -973,7 +1022,7 @@ impl Application {
         }
         self.contexte.reglages = self
             .reglages_ouverts
-            .then(|| (self.reglages.lignes(), self.reglages.choisie));
+            .then(|| (self.reglages.lignes(self.langue()), self.reglages.choisie));
     }
 
     /// Ouvre ou ferme le panneau. En le fermant, les choix sont gardés pour la prochaine fois.
@@ -988,7 +1037,7 @@ impl Application {
             stockage::publier(&mut d, reglages::FICHIER, "jeu", texte.as_bytes(), |_| true)
         });
         if let Err(e) = r {
-            self.dire(format!("Réglages non gardés : {e}"));
+            self.echouer(&Panne::fichier(textes::REGLAGES_NON_GARDES, &e));
         }
     }
 
@@ -1172,7 +1221,7 @@ impl Application {
         let (rang, total) = p.avancee(self.etape);
         Some(Bandeau {
             titre: match self.options.taille {
-                Some((l, h)) => format!("{} · fenêtre réduite exprès, image de {l} × {h} points", p.titre),
+                Some((l, h)) => textes::FENETRE_REDUITE.avec(self.langue(), [&p.titre, &l, &h]),
                 None => p.titre.clone(),
             },
             rang: (rang.max(1), total),
@@ -1182,7 +1231,7 @@ impl Application {
             duree: p.duree,
             detail: self.endurance.as_ref().map(|e| {
                 let (n, sur) = e.avancee();
-                format!("changement {n} sur {sur}")
+                textes::CHANGEMENT.avec(self.langue(), [&n, &sur])
             }),
         })
     }
@@ -1190,7 +1239,7 @@ impl Application {
     /// La personne qui regarde a vu quelque chose d'anormal : l'instant, l'étape et l'écran sont gardés.
     fn signaler(&mut self) {
         let Some(b) = self.bandeau() else {
-            self.dire("Rien à signaler hors d'un test : P enregistre l'image");
+            self.annoncer(textes::RIEN_A_SIGNALER);
             return;
         };
         let t = chrono(b.ecoule);
@@ -1201,7 +1250,7 @@ impl Application {
             .join(format!("signalement-{}.png", t.replace([':', ','], "-")));
         let _ = std::fs::create_dir_all(&self.options.sauvegardes);
         self.photo = Some((f.display().to_string(), true));
-        self.dire(format!("Problème noté à {t}"));
+        self.dire(textes::PROBLEME_NOTE.avec(self.langue(), [&t]));
     }
 
     fn endurer(&mut self) {
@@ -1249,7 +1298,8 @@ impl Application {
         let cliche = match self.partie.cliche(dt) {
             Ok(c) => c,
             Err(e) => {
-                self.dire(format!("Vue impossible : {e:?}"));
+                eprintln!("vue impossible : {e:?}");
+                self.annoncer(textes::VUE_IMPOSSIBLE);
                 return Ok(());
             }
         };
@@ -1258,14 +1308,17 @@ impl Application {
         }
         self.contexte.rappel = debut < self.rappel_jusqu_a;
         self.contexte.test = self.bandeau();
+        let l = self.langue();
         self.contexte.accueil = self
             .accueil
             .as_ref()
             .filter(|_| self.accueil_devant())
-            .map(Accueil::montrer);
-        self.contexte.mesures = self.mesures.as_ref().map(Mesures::lignes);
+            .map(|a| a.montrer(l));
+        self.contexte.mesures = self.mesures.as_ref().map(|m| m.lignes(l));
+        let langue = l;
         if let (Some(l), Some(g)) = (&mut self.contexte.mesures, &self.gpu) {
-            l.push(format!("définition {:.0} %", 100.0 * g.moteur.effets.definition));
+            let part = pour_cent(langue, g.moteur.effets.definition);
+            l.push(textes::MESURE_DEFINITION.avec(langue, [&part]));
         }
         self.contexte.film = self
             .tournage
@@ -1310,7 +1363,7 @@ impl Application {
                 .scene()
                 .corps
                 .iter()
-                .map(|c| c.titre.clone())
+                .map(|c| c.titre.dire(langue).to_owned())
                 .collect();
             page = interface::composer(
                 &g.plume,
@@ -1367,16 +1420,16 @@ impl Application {
                 self.photos.extend(self.tournage.take().map(|t| t.0.finir()));
             } else if let Some(legende) = legende {
                 let dossier = self.options.sauvegardes.join("films");
-                match Tournage::commencer(&g.p, ecran, &dossier, legende) {
+                match Tournage::commencer(&g.p, ecran, &dossier, legende, langue) {
                     Ok(t) => {
                         annonce = t
                             .possible
-                            .map(|s| format!("On filme. Place pour {}", interface::duree_ronde(s)));
+                            .map(|s| textes::ON_FILME.avec(langue, [&interface::duree_ronde(langue, s)]));
                         self.tournage = Some((t, None));
                     }
                     Err(e) => {
                         self.filme = false;
-                        faute = Some(format!("Film impossible : {e}"));
+                        faute = Some(e);
                     }
                 }
             }
@@ -1394,11 +1447,9 @@ impl Application {
                     let court = Path::new(&f)
                         .file_name()
                         .map_or(f.clone(), |n| n.to_string_lossy().into_owned());
-                    enregistrer(&o, taille, &f)
-                        .map(|()| format!("Image : {court}"))
-                        .map_err(|e| format!("Image non enregistrée : {e}"))
+                    enregistrer(&o, taille, &f).map(|()| textes::IMAGE_ENREGISTREE.avec(langue, [&court]))
                 })),
-                Err(e) => faute = Some(format!("Image non enregistrée : {e}")),
+                Err(e) => faute = Some(Panne::new(textes::IMAGE_NON_ENREGISTREE, e)),
             }
         }
         // La vue de quelqu'un est une image arrêtée quelque part : en plein passage, on attend l'arrivée.
@@ -1428,10 +1479,10 @@ impl Application {
                     let dossier = self.options.sauvegardes.join("vues");
                     let moment = self.memoire.garder(v);
                     self.photos.push(std::thread::spawn(move || {
-                        crate::vues::garder(&dossier, &moment, taille, &i)
+                        crate::vues::garder(&dossier, &moment, taille, &i, langue)
                     }));
                 }
-                Err(e) => faute = Some(format!("Vue non notée : {e}")),
+                Err(e) => faute = Some(Panne::new(textes::VUE_NON_NOTEE, e)),
             }
         }
         let dessinee = self.horloge.maintenant();
@@ -1495,7 +1546,7 @@ impl Application {
             None => self.souplesse.oublier(),
         }
         if let Some(e) = faute {
-            self.echouer(e);
+            self.echouer(&e);
         }
         if let Some(a) = annonce {
             self.dire(a);
@@ -1514,8 +1565,8 @@ impl Application {
         for f in finies {
             match f.join() {
                 Ok(Ok(fait)) => self.dire(fait),
-                Ok(Err(e)) => self.echouer(e),
-                Err(_) => self.echouer("Image non enregistrée : l'écriture s'est arrêtée"),
+                Ok(Err(e)) => self.echouer(&e),
+                Err(_) => self.manquer(textes::IMAGE_NON_ENREGISTREE, "l'écriture s'est arrêtée"),
             }
         }
     }
@@ -1543,7 +1594,7 @@ impl Application {
             }
             Avancement::Echec(e) => {
                 self.contexte.chargement = None;
-                self.echouer(format!("Scène non chargée. {e}"));
+                self.manquer(textes::SCENE_NON_CHARGEE, e);
             }
         }
     }
@@ -1652,7 +1703,12 @@ fn photographier(
 }
 
 /// Compresse et écrit une image déjà lue : plusieurs centaines de millisecondes, donc jamais sur le fil qui dessine.
-pub fn enregistrer(o: &[u8], taille: (u32, u32), fichier: &str) -> Result<(), String> {
+/// « 66 % » ou « 66% ».
+fn pour_cent(l: Langue, part: f32) -> String {
+    textes::POUR_CENT.avec(l, [&format_args!("{:.0}", 100.0 * part)])
+}
+
+pub fn enregistrer(o: &[u8], taille: (u32, u32), fichier: &str) -> Result<(), Panne> {
     let mut png = Vec::new();
     let mut e = png::Encoder::new(&mut png, taille.0, taille.1);
     e.set_color(png::ColorType::Rgba);
@@ -1663,9 +1719,9 @@ pub fn enregistrer(o: &[u8], taille: (u32, u32), fichier: &str) -> Result<(), St
             w.write_image_data(o)?;
             w.finish()
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Panne::new(textes::IMAGE_NON_ENREGISTREE, e))?;
     // D'un bloc : un disque plein se voit ici, pas à la fermeture silencieuse d'un tampon.
-    std::fs::write(fichier, png).map_err(|e| e.to_string())
+    std::fs::write(fichier, png).map_err(|e| Panne::fichier(textes::IMAGE_NON_ENREGISTREE, &e))
 }
 
 impl ApplicationHandler for Application {

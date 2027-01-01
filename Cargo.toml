@@ -16,6 +16,7 @@ kerr-contenu = { path = "crates/contenu" }
 kerr-film = { path = "crates/film" }
 kerr-hote = { path = "crates/hote" }
 kerr-jeu = { path = "crates/jeu" }
+kerr-langue = { path = "crates/langue" }
 kerr-mesures = { path = "crates/mesures" }
 kerr-monde = { path = "crates/monde" }
 kerr-rendu = { path = "crates/rendu" }
@@ -37,6 +38,8 @@ kerr-vue = { path = "crates/vue" }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
 # Dire à macOS que le jeu travaille en temps réel. Déjà apporté par wgpu.
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "bitflags", "NSArray", "NSDictionary", "NSError", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }
+# Langues préférées, demandées au système.
+sys-locale = { version = "=0.3.2", default-features = false }
 # Encodeur vidéo du Mac. Seul `kerr-film` s'en sert (docs/DECISIONS.md, D-049).
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
 objc2-av-foundation = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-media", "objc2-core-video", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings"] }

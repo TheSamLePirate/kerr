@@ -6,6 +6,7 @@ use std::io;
 use kerr_jeu::commande::{Commande, VITESSES, lire_date};
 use kerr_jeu::partie::{ErreurOuverture, Partie, RefusPartie};
 use kerr_jeu::vue::Vue;
+use kerr_langue::Langue;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::math::{atan2, hypot};
 use kerr_mesures::temps::{DateUtc, Duree, QualiteUtc};
@@ -58,7 +59,10 @@ fn parcours_de_j03() {
     );
     let c = attendre(&mut p, 300);
     let t = p.tableau(&c);
-    assert_eq!((t.ancre.as_str(), t.cible.as_str()), ("Lune", "Terre"));
+    assert_eq!(
+        (t.ancre.dire(Langue::Francais), t.cible.dire(Langue::Anglais)),
+        ("Lune", "Earth")
+    );
     assert!(t.solidaire && t.vitesse == 60.0 && t.correction == 1.5);
     assert!((3.5e8..4.1e8).contains(&t.distance), "{t:?}");
     // Dix secondes réelles à soixante fois la vitesse : dix minutes.

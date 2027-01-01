@@ -6,10 +6,19 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use kerr_hote::horloge::Horloge;
+use kerr_langue::{Langue, Texte, textes};
 use kerr_mesures::temps::{Duree, Instant, Monotone};
 use kerr_rendu::moteur::{Durees, ETAPES};
 use kerr_rendu::peripherique::Peripherique;
 use kerr_services::trace::Traces;
+
+/// Les étapes du moteur, telles que l'écran les nomme. Les relevés gardent leurs noms d'origine.
+const ETAPES_DITES: [Texte; ETAPES.len()] = [
+    textes::ETAPE_CORPS,
+    textes::ETAPE_CIEL,
+    textes::ETAPE_HALO,
+    textes::ETAPE_SORTIE,
+];
 
 /// Images gardées au plus : dix minutes à 120 par seconde.
 const MAX: usize = 72_000;
@@ -113,26 +122,25 @@ impl Mesures {
     }
 
     /// Lignes affichées à l'écran, sur les deux dernières secondes environ.
-    pub fn lignes(&self) -> Vec<String> {
+    pub fn lignes(&self, l: Langue) -> Vec<String> {
         let r = Resume::de(&self.images[self.images.len().saturating_sub(120)..]);
-        let mut l = vec![
-            format!("{:.0} images/s", r.cadence()),
-            format!("période {:.1} ms, pire {:.1}", ms(r.mediane), ms(r.pire)),
-            format!("processeur {:.1} ms", ms(r.processeur)),
+        let n = |v: f64, d: usize| kerr_langue::nombre(l, v, d);
+        let mut t = vec![
+            textes::IMAGES_PAR_SECONDE.avec(l, [&n(r.cadence(), 0)]),
+            textes::PERIODE.avec(l, [&n(ms(r.mediane), 1), &n(ms(r.pire), 1)]),
+            textes::PROCESSEUR.avec(l, [&n(ms(r.processeur), 1)]),
         ];
         if let Some(g) = r.gpu {
-            l.push(format!(
-                "GPU {:.1} ms",
-                g.iter().map(Duration::as_secs_f64).sum::<f64>() * 1000.0
-            ));
-            for (n, d) in ETAPES.iter().zip(g) {
-                l.push(format!("{n} {:.2}", d.as_secs_f64() * 1000.0));
+            let somme = g.iter().map(Duration::as_secs_f64).sum::<f64>();
+            t.push(textes::GPU.avec(l, [&n(somme * 1000.0, 1)]));
+            for (e, d) in ETAPES_DITES.iter().zip(g) {
+                t.push(format!("{} {}", e.dire(l), n(d.as_secs_f64() * 1000.0, 2)));
             }
         }
         if let Some(x) = self.traces.latences() {
-            l.push(format!("geste à image {:.0} ms", ms(x.mediane)));
+            t.push(textes::GESTE_A_IMAGE.avec(l, [&n(ms(x.mediane), 0)]));
         }
-        l
+        t
     }
 
     pub fn rapport(&self) -> String {

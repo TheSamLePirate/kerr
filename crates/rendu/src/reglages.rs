@@ -2,13 +2,18 @@
 //!
 //! Ils n'appartiennent pas à la partie : la même sauvegarde s'ouvre sur une machine rapide ou lente.
 
+use kerr_langue::{Langue, Texte, textes};
+
 use crate::moteur::Effets;
 
 pub const FICHIER: &str = "image.txt";
 
+/// Noms des niveaux et des mailles dans les fichiers, puis à l'écran.
 const NIVEAUX: [&str; 4] = ["économe", "équilibré", "beau", "maximum"];
+const NIVEAUX_DITS: [Texte; 4] = [textes::ECONOME, textes::EQUILIBRE, textes::BEAU, textes::MAXIMUM];
 /// Un point sur un, sur quatre, sur neuf, sur seize.
 const MAILLES: [&str; 4] = ["pleine", "moitié", "tiers", "quart"];
+const MAILLES_DITES: [Texte; 4] = [textes::PLEINE, textes::MOITIE, textes::TIERS, textes::QUART];
 const PAS_NUAGES: [u32; 5] = [0, 12, 20, 32, 48];
 
 fn niveau(i: usize) -> Effets {
@@ -35,7 +40,7 @@ fn niveau(i: usize) -> Effets {
 /// Une ligne du panneau. `cle` : son nom dans le fichier et dans les parcours.
 struct Ligne {
     cle: &'static str,
-    nom: &'static str,
+    nom: Texte,
     genre: Genre,
 }
 enum Genre {
@@ -50,107 +55,107 @@ enum Genre {
 const LIGNES: [Ligne; 21] = [
     Ligne {
         cle: "niveau",
-        nom: "Niveau",
+        nom: textes::NIVEAU,
         genre: Genre::Niveau,
     },
     Ligne {
         cle: "definition",
-        nom: "Définition de l'image",
+        nom: textes::DEFINITION,
         genre: Genre::Dose(|e| &mut e.definition, 0.5, 1.0),
     },
     Ligne {
         cle: "tenir-30",
-        nom: "L'alléger sous 30 images par seconde",
+        nom: textes::TENIR_30,
         genre: Genre::Oui(|e| &mut e.tenir_30),
     },
     Ligne {
         cle: "etoiles",
-        nom: "Étoiles toujours visibles",
+        nom: textes::ETOILES,
         genre: Genre::Oui(|e| &mut e.etoiles),
     },
     Ligne {
         cle: "nuages",
-        nom: "Nuages",
+        nom: textes::NUAGES,
         genre: Genre::Oui(|e| &mut e.nuages),
     },
     Ligne {
         cle: "volume",
-        nom: "Volume des nuages",
+        nom: textes::VOLUME,
         genre: Genre::Pas,
     },
     Ligne {
         cle: "finesse-nuages",
-        nom: "Finesse des nuages",
+        nom: textes::FINESSE_NUAGES,
         genre: Genre::Maille,
     },
     Ligne {
         cle: "ombres-nuages",
-        nom: "Ombres des nuages",
+        nom: textes::OMBRES_NUAGES,
         genre: Genre::Oui(|e| &mut e.ombres_nuages),
     },
     Ligne {
         cle: "ombres-air",
-        nom: "Ombres des nuages dans l'air",
+        nom: textes::OMBRES_AIR,
         genre: Genre::Oui(|e| &mut e.ombres_air),
     },
     Ligne {
         cle: "relief",
-        nom: "Relief de la Terre",
+        nom: textes::RELIEF,
         genre: Genre::Oui(|e| &mut e.relief),
     },
     Ligne {
         cle: "ombres-relief",
-        nom: "Ombres du relief",
+        nom: textes::OMBRES_RELIEF,
         genre: Genre::Oui(|e| &mut e.ombres_relief),
     },
     Ligne {
         cle: "detail-lune",
-        nom: "Petits cratères ajoutés",
+        nom: textes::DETAIL_LUNE,
         genre: Genre::Oui(|e| &mut e.detail_lune),
     },
     Ligne {
         cle: "detail-sol",
-        nom: "Matière du sol ajoutée",
+        nom: textes::DETAIL_SOL,
         genre: Genre::Oui(|e| &mut e.detail_sol),
     },
     Ligne {
         cle: "air",
-        nom: "Atmosphère",
+        nom: textes::AIR,
         genre: Genre::Oui(|e| &mut e.air),
     },
     Ligne {
         cle: "reflets",
-        nom: "Reflets sur l'eau",
+        nom: textes::REFLETS,
         genre: Genre::Oui(|e| &mut e.reflets),
     },
     Ligne {
         cle: "villes",
-        nom: "Lumières des villes",
+        nom: textes::VILLES,
         genre: Genre::Oui(|e| &mut e.villes),
     },
     Ligne {
         cle: "halo",
-        nom: "Halo des sources vives",
+        nom: textes::HALO,
         genre: Genre::Oui(|e| &mut e.halo),
     },
     Ligne {
         cle: "contraste",
-        nom: "Contraste",
+        nom: textes::CONTRASTE,
         genre: Genre::Dose(|e| &mut e.contraste, 0.8, 1.6),
     },
     Ligne {
         cle: "couleur",
-        nom: "Couleur",
+        nom: textes::COULEUR,
         genre: Genre::Dose(|e| &mut e.couleur, 0.0, 1.6),
     },
     Ligne {
         cle: "ombres-ouvertes",
-        nom: "Ombres ouvertes, comme l'œil",
+        nom: textes::OMBRES_OUVERTES,
         genre: Genre::Dose(|e| &mut e.ombres_ouvertes, 0.0, 1.0),
     },
     Ligne {
         cle: "neutre",
-        nom: "Image neutre, sans développement",
+        nom: textes::NEUTRE,
         genre: Genre::Niveau,
     },
 ];
@@ -182,24 +187,32 @@ impl Default for Reglages {
 
 impl Reglages {
     /// Lignes à montrer : nom, valeur.
-    pub fn lignes(&self) -> Vec<(&'static str, String)> {
+    pub fn lignes(&self, l: Langue) -> Vec<(&'static str, String)> {
         let mut e = self.effets;
+        let oui = |b: bool| if b { textes::OUI } else { textes::NON }.dire(l).to_owned();
         LIGNES
             .iter()
             .enumerate()
-            .map(|(i, l)| {
-                let valeur = match l.genre {
+            .map(|(i, ligne)| {
+                let valeur = match ligne.genre {
                     _ if i == NEUTRE => oui(neutre(&e)),
-                    Genre::Niveau => self.niveau().map_or("personnel", |n| NIVEAUX[n]).into(),
+                    Genre::Niveau => self
+                        .niveau()
+                        .map_or(textes::PERSONNEL, |n| NIVEAUX_DITS[n])
+                        .dire(l)
+                        .into(),
                     Genre::Oui(f) => oui(*f(&mut e)),
-                    Genre::Pas if e.pas_nuages == 0 => "plats".into(),
-                    Genre::Pas => format!("{} pas", e.pas_nuages),
-                    Genre::Maille => {
-                        MAILLES[e.maille_nuages.clamp(1, MAILLES.len() as u32) as usize - 1].into()
+                    Genre::Pas if e.pas_nuages == 0 => textes::PLATS.dire(l).into(),
+                    Genre::Pas => textes::PAS.avec(l, [&e.pas_nuages]),
+                    Genre::Maille => MAILLES_DITES
+                        [e.maille_nuages.clamp(1, MAILLES.len() as u32) as usize - 1]
+                        .dire(l)
+                        .into(),
+                    Genre::Dose(f, ..) => {
+                        textes::POUR_CENT.avec(l, [&format_args!("{:.0}", *f(&mut e) * 100.0)])
                     }
-                    Genre::Dose(f, ..) => format!("{:.0} %", *f(&mut e) * 100.0),
                 };
-                (l.nom, valeur)
+                (ligne.nom.dire(l), valeur)
             })
             .collect()
     }
@@ -361,36 +374,39 @@ mod essais {
                 choisie: i,
                 ..Reglages::default()
             };
-            let avant = r.lignes()[i].1.clone();
+            let avant = r.lignes(Langue::Francais)[i].1.clone();
             // Une valeur déjà au plus bas part dans l'autre sens.
             r.changer(false);
-            let au_bout = r.lignes()[i].1 == avant;
+            let au_bout = r.lignes(Langue::Francais)[i].1 == avant;
             if au_bout {
                 r.changer(true);
             }
-            assert_ne!(r.lignes()[i].1, avant, "{}", l.nom);
+            assert_ne!(r.lignes(Langue::Francais)[i].1, avant, "{}", l.cle);
             r.changer(!au_bout);
-            assert_eq!(r.lignes()[i].1, avant, "{}", l.nom);
+            assert_eq!(r.lignes(Langue::Francais)[i].1, avant, "{}", l.cle);
             // Au bout de sa course, une valeur reste dans ses bornes et se relit.
             for _ in 0..40 {
                 r.changer(true);
             }
             let relu = Reglages::lire(&r.ecrire());
-            assert_eq!(relu.effets, r.effets, "{}", l.nom);
+            assert_eq!(relu.effets, r.effets, "{}", l.cle);
         }
     }
 
     #[test]
     fn niveaux_et_gouts() {
         let mut r = Reglages::default();
-        assert_eq!(r.lignes()[0].1, "équilibré");
+        assert_eq!(r.lignes(Langue::Francais)[0].1, "équilibré");
+        assert_eq!(r.lignes(Langue::Anglais)[0].1, "balanced");
+        // Le fichier, lui, ne change pas de langue.
+        assert!(r.ecrire().contains("finesse-nuages quart"));
         // Un réglage enregistré avant ce choix, ou à cent pour cent, reste celui du joueur.
         assert_eq!(r.effets.definition, 0.66);
         assert_eq!(Reglages::lire("definition 1\n").effets.definition, 1.0);
         assert!(r.poser("contraste", "1") && r.poser("etoiles", "non") && r.poser("niveau", "maximum"));
         assert!(r.effets.maille_nuages == 1 && !r.effets.etoiles && r.effets.contraste == 1.0);
         assert!(r.poser("nuages", "non"));
-        assert_eq!(r.lignes()[0].1, "personnel");
+        assert_eq!(r.lignes(Langue::Francais)[0].1, "personnel");
         for (c, v) in [
             ("nuages", "peut-être"),
             ("volume", "900"),
