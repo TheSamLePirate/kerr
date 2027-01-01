@@ -38,3 +38,4 @@ KR-32	Vue de l'orbite, une coupure droite traverse la Camargue : la couleur de T
 KR-33	Vers 270 km d'altitude, la teinte du sol change d'un coup quand la photo du lieu remplace la Terre entière : 79 % au Mont-Blanc, 41 % à Toulon (ouvert)	kerr:docs/JOURNAL.md	
 KR-35	Suivi du message de fin des dates, la touche D tournait le regard au lieu de demander une date : c'est T depuis D-043 (corrigé)	kerr:docs/JOURNAL.md	
 KR-36	Panneau de réglages ouvert au début d'une partie, le rappel des touches s'écrit par-dessus sa dernière ligne (corrigé)	kerr:docs/JOURNAL.md	
+KR-38	Descendre à une hauteur dite s'arrête à cent kilomètres : la caméra oublie le sol qu'elle survole dès que sa hauteur change (corrigé)	kerr:docs/JOURNAL.md	

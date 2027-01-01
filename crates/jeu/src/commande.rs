@@ -22,6 +22,8 @@ pub enum Commande {
     Viser(Nom),
     /// Aller au-dessus de ce lieu du corps où l'on est, à la même distance. Longitude et latitude géodésiques [°].
     Lieu(f64, f64),
+    /// Aller à cette hauteur au-dessus du sol [m], sans changer de lieu. Sans sol connu, au-dessus de l'ellipsoïde.
+    Hauteur(f64),
     /// Corps suivant de la scène.
     Suivant,
     /// Suivre la rotation du corps, ou rester fixe par rapport aux étoiles.
@@ -127,6 +129,7 @@ impl Commande {
             "lieu" => couple()
                 .filter(|(lon, lat)| lon.abs() <= 180.0 && lat.abs() <= 90.0)
                 .map(|(lon, lat)| Self::Lieu(lon, lat)),
+            "hauteur" => Some(Self::Hauteur(reel()?)),
             "suivant" => seul(Self::Suivant),
             "solidaire" => Some(Self::Solidaire(oui()?)),
             "exposer" => Some(Self::Exposer(reel()?)),

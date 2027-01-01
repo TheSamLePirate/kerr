@@ -207,6 +207,44 @@ fn une_partie_se_rouvre_au_sol() {
     assert!((0.5..50.0).contains(&hauteur), "à {hauteur} m du sol");
 }
 
+/// Descendre à une hauteur y mène, même de très loin et même si le sol n'est pas encore connu. Le témoin fautif s'arrêtait à cent
+/// kilomètres, le plancher d'un sol inconnu.
+#[test]
+fn une_hauteur_demandee_est_atteinte() {
+    for connu in [true, false] {
+        let mut p = commencer("terre-lune");
+        faire(&mut p, &["lieu 6.865 45.833"]);
+        for _ in 0..600 {
+            if connu {
+                survoler(&mut p);
+            } else {
+                attendre(&mut p, 1);
+            }
+        }
+        for h in [15_000.0, 3_000.0, 800.0, 20_000.0] {
+            p.commander(Commande::Hauteur(h)).unwrap();
+            let mut ici = 0.0;
+            for _ in 0..900 {
+                ici = survoler(&mut p) - 1_000.0;
+            }
+            assert!(
+                (ici - h).abs() < 0.011 * h,
+                "{h} m demandés, {ici} m atteints, sol connu : {connu}"
+            );
+        }
+    }
+    // Un geste prend le pas : la caméra ne repart pas d'elle-même vers la hauteur demandée avant.
+    let mut p = commencer("terre-lune");
+    faire(&mut p, &["hauteur 5000"]);
+    attendre(&mut p, 10);
+    faire(&mut p, &["hauteur 300000", "aller kerr:lune"]);
+    attendre(&mut p, 600);
+    assert_eq!(p.point().ancre.to_string(), "kerr:lune");
+    let avant = p.point().distance;
+    p.survoler(1e6);
+    assert_eq!(p.point().distance, avant);
+}
+
 /// Regarder un autre corps depuis le sol ne déplace pas la caméra, ni pendant le passage ni après.
 #[test]
 fn viser_depuis_le_sol_y_reste() {

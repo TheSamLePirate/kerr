@@ -26,6 +26,7 @@ use kerr_rendu::texte::{Page, Plume};
 use kerr_services::stockage::{self, Source};
 use kerr_session::{Champ, IdSession, Refus};
 use kerr_son::Signal;
+use kerr_tars::{Incompris, Ordre, Question};
 use kerr_vue::cliche::Cliche;
 use kerr_vue::elan::Elan;
 use kerr_vue::pilote::Geste;
@@ -42,11 +43,12 @@ use crate::cadence::Cadence;
 use crate::chargement::{Avancement, Chargeur};
 use crate::endurance::Endurance;
 use crate::film::Tournage;
-use crate::interface::{self, Bandeau, Contexte, chrono};
+use crate::interface::{self, Bandeau, Contexte, Saisie, chrono};
 use crate::lancement::Options;
 use crate::mains::Mains;
 use crate::mesures::{Image, Mesures};
 use crate::mots::{self, Panne};
+use crate::ordres::Ordres;
 use crate::pertes::Pertes;
 use crate::preferences::{self, Preferences};
 use crate::son::Son;
@@ -151,6 +153,7 @@ struct Application {
     preferences: Preferences,
     son: Son,
     allure: Allure,
+    ordres: Ordres,
     /// La fenêtre a le clavier : sinon le jeu se tait.
     devant: bool,
     accueil: Option<Accueil>,
@@ -259,6 +262,7 @@ pub fn executer(options: Options) -> Result<(), String> {
         preferences,
         son,
         allure: Allure::default(),
+        ordres: Ordres::default(),
         devant: true,
         accueil: None,
         commencee: !options.accueil,
@@ -831,6 +835,14 @@ impl Application {
         {
             self.contexte.lettres.apprendre(p, c);
         }
+        // Une majuscule seule ne dirige rien.
+        let seule = matches!(
+            e.logical_key,
+            Key::Named(NamedKey::Shift | NamedKey::Control | NamedKey::Alt | NamedKey::Super)
+        );
+        if e.state == ElementState::Pressed && !seule {
+            self.reprendre_la_main();
+        }
         if self.tenir(e) || e.state != ElementState::Pressed {
             return;
         }
@@ -902,6 +914,10 @@ impl Application {
         match e.logical_key.as_ref() {
             Key::Named(NamedKey::Space) => self.commander(Commande::BasculerPause),
             Key::Named(NamedKey::F11) => self.plein_ecran(),
+            Key::Named(NamedKey::Enter) => {
+                self.lacher();
+                self.contexte.saisie = Some(Saisie::Tars(String::new()));
+            }
             Key::Named(NamedKey::Tab) => self.prendre_souris(!self.souris_prise),
             Key::Named(NamedKey::Escape) => {
                 if self.souris_prise {
@@ -929,7 +945,7 @@ impl Application {
                             .collect::<String>()
                             .replace('T', " ")
                     });
-                    self.contexte.saisie = Some(texte.unwrap_or_default());
+                    self.contexte.saisie = Some(Saisie::Date(texte.unwrap_or_default()));
                 }
                 "r" => {
                     self.lacher();
@@ -960,13 +976,25 @@ impl Application {
     }
 
     fn saisir(&mut self, e: &KeyEvent) {
-        let Some(s) = &mut self.contexte.saisie else {
-            return;
+        let (s, date) = match &mut self.contexte.saisie {
+            Some(Saisie::Date(s)) => (s, true),
+            Some(Saisie::Tars(s)) => (s, false),
+            None => return,
         };
+        let place = if date { 20 } else { 160 };
         match e.logical_key.as_ref() {
             Key::Named(NamedKey::Escape) => self.contexte.saisie = None,
             Key::Named(NamedKey::Backspace) => {
                 s.pop();
+            }
+            // La phrase d'avant, à corriger plutôt qu'à réécrire.
+            Key::Named(NamedKey::ArrowUp) if !date => s.clone_from(&self.ordres.derniere),
+            Key::Named(NamedKey::Enter) if !date => {
+                let s = std::mem::take(s);
+                self.contexte.saisie = None;
+                if !s.trim().is_empty() {
+                    self.demander_a_tars(&s);
+                }
             }
             Key::Named(NamedKey::Enter) => match lire_date(s) {
                 Some(d) => {
@@ -976,15 +1004,182 @@ impl Application {
                 }
                 None => self.annoncer(textes::DATE_ATTENDUE),
             },
-            Key::Named(NamedKey::Space) if s.len() < 20 => s.push(' '),
             _ => {
                 let Some(t) = &e.text else { return };
-                for c in t.chars().filter(|c| c.is_ascii_digit() || "-:".contains(*c)) {
-                    if s.len() < 20 {
+                let convient =
+                    |c: &char| !c.is_control() && (!date || c.is_ascii_digit() || "-: ".contains(*c));
+                for c in t.chars().filter(convient) {
+                    if s.chars().count() < place {
                         s.push(c);
                     }
                 }
             }
+        }
+    }
+
+    // --- TARS
+
+    fn demander_a_tars(&mut self, phrase: &str) {
+        phrase.clone_into(&mut self.ordres.derniere);
+        let l = self.langue();
+        let altitude = self.contexte.cadran_altitude;
+        let compris = kerr_tars::comprendre(phrase, &self.departs(), altitude);
+        println!("TARS : « {phrase} » : {compris:?}");
+        match compris {
+            Ok(ordres) => {
+                let dit = kerr_tars::annoncer(&ordres, l);
+                let partie = &self.partie;
+                self.ordres.recevoir(ordres, || partie.sauvegarder());
+                if !dit.is_empty() {
+                    self.dire(textes::T_REPONSE.avec(l, [&dit]));
+                }
+            }
+            Err(e) => {
+                self.son.signaler(Signal::Prevenir);
+                match e {
+                    Incompris::Mot(m) => self.dire(textes::T_INCOMPRIS.avec(l, [&m])),
+                    Incompris::Rien => self.annoncer(textes::T_RIEN),
+                    Incompris::TropLong => self.annoncer(textes::T_TROP_LONG),
+                }
+            }
+        }
+    }
+
+    /// Un ordre de plus, une fois arrivé là où menait le précédent.
+    fn suivre_tars(&mut self) {
+        let pret = !self.partie.en_passage() && self.contexte.chargement.is_none();
+        let Some(o) = self.ordres.suivant(pret) else {
+            return;
+        };
+        let maintenant = kerr_mesures::temps::DateUtc::depuis_tai(self.partie.date()).map(|d| d.0.champs().0);
+        let date = |j: i32, m: i32, h: [i32; 3]| {
+            let [a, ..] = maintenant.ok()?;
+            let u = |v: i32| u8::try_from(v).ok();
+            kerr_mesures::temps::DateUtc::new(a, u(m)?, u(j)?, u(h[0])?, u(h[1])?, u(h[2])?).ok()
+        };
+        let commande = match o {
+            Ordre::Jeu(c, _) => Some(c),
+            Ordre::Heure(s) => maintenant
+                .ok()
+                .and_then(|[_, m, j, ..]| date(j, m, [s / 3600, s / 60 % 60, 0].map(|v| v as i32)))
+                .map(Commande::Date),
+            // Un 29 février demandé une année ordinaire se refuse, comme toute date qui n'existe pas.
+            Ordre::Jour(j, m) => match maintenant.ok().map(|[_, _, _, h, min, s]| [h, min, s]) {
+                Some(h) => match date(i32::from(j), i32::from(m), h) {
+                    Some(d) => Some(Commande::Date(d)),
+                    None => return self.refuser_a_tars(textes::T_DATE_ABSENTE.dire(self.langue())),
+                },
+                None => None,
+            },
+            o => return self.faire_hors_de_la_partie(o),
+        };
+        let Some(c) = commande else {
+            return self.refuser_a_tars(textes::VALEUR_REFUSEE.dire(self.langue()));
+        };
+        self.coupe |= matches!(c, Commande::Date(_) | Commande::Decaler(_));
+        if let Err(r) = self.partie.commander(c) {
+            let dit = dire_refus(self.langue(), &r);
+            self.refuser_a_tars(&dit);
+        }
+    }
+
+    /// Le jeu refuse un des ordres : toute la phrase se défait.
+    fn refuser_a_tars(&mut self, raison: &str) {
+        if let Some(o) = self.ordres.annuler() {
+            self.remettre(&o);
+        }
+        self.son.signaler(Signal::Prevenir);
+        self.dire(textes::T_REFUSE.avec(self.langue(), [&raison]));
+    }
+
+    fn remettre(&mut self, octets: &[u8]) {
+        let contenu = self.options.contenu.clone();
+        match Partie::rouvrir(octets, IdSession(1), &|f| std::fs::read(contenu.join(f))) {
+            Ok(p) => self.remplacer(p, false),
+            Err(e) => self.manquer(textes::AUCUNE_SAUVEGARDE, format_args!("{e:?}")),
+        }
+    }
+
+    fn faire_hors_de_la_partie(&mut self, o: Ordre) {
+        match o {
+            Ordre::Jeu(..) | Ordre::Heure(_) | Ordre::Jour(..) => {}
+            Ordre::Partir(_, Depart::Scene(n)) => self.changer_scene(&n, false),
+            Ordre::Partir(_, Depart::Vue(f)) => self.partir_d_une_vue(Path::new(&f)),
+            Ordre::Filmer(oui) => self.filmer(oui),
+            Ordre::Photo => self.photo = Some((self.nom_de_photo(), false)),
+            Ordre::Cadran(oui) => {
+                self.preferences.cadran = oui;
+                self.garder_les_preferences();
+            }
+            Ordre::Son(v) => {
+                self.son.volume = v;
+                self.preferences.son = v;
+                self.garder_les_preferences();
+            }
+            Ordre::Langue(l) => {
+                if l != self.langue() {
+                    self.changer_langue();
+                }
+            }
+            Ordre::Effet(cle, oui) => {
+                self.reglages.poser(cle, if oui { "oui" } else { "non" });
+                self.appliquer_reglages();
+                self.garder_les_reglages();
+            }
+            Ordre::PleinEcran => self.plein_ecran(),
+            Ordre::Sauver => self.sauvegarder(),
+            Ordre::Rouvrir => self.rouvrir(),
+            Ordre::Noter => self.vue_a_noter = true,
+            Ordre::Annuler => match self.ordres.annuler() {
+                Some(o) => self.remettre(&o),
+                None => self.annoncer(textes::T_RIEN_A_ANNULER),
+            },
+            Ordre::Repondre(q) => self.repondre(q),
+        }
+    }
+
+    fn repondre(&mut self, q: Question) {
+        let l = self.langue();
+        let vol = self.cliche.as_ref().and_then(|c| self.partie.vol(c));
+        let dit = match (q, vol) {
+            (Question::Aide, _) => textes::T_EXEMPLES.dire(l).to_owned(),
+            (Question::Heure, _) => match kerr_mesures::temps::DateUtc::depuis_tai(self.partie.date()) {
+                Ok((d, _)) => {
+                    let ([a, m, j, h, min, _], _) = d.champs();
+                    let jour = kerr_langue::jour(l, i64::from(a), m as usize, j as u32);
+                    textes::R_HEURE.avec(l, [&jour, &format_args!("{h:02}:{min:02}")])
+                }
+                Err(_) => textes::VALEUR_REFUSEE.dire(l).to_owned(),
+            },
+            (_, None) => textes::VUE_IMPOSSIBLE.dire(l).to_owned(),
+            (Question::Vitesse, Some(_)) => interface::mouvement(l, self.allure.lue),
+            (Question::Hauteur, Some(v)) => match v.hauteur {
+                Some(h) => textes::DU_SOL.avec(l, [&interface::longueur(l, h)]),
+                None => textes::ALTITUDE.avec(l, [&interface::longueur(l, v.altitude)]),
+            },
+            (Question::Place, Some(v)) => {
+                let corps = &self.partie.scene().corps[v.corps];
+                let terre = corps.nom.to_string() == "kerr:terre";
+                let connu = kerr_tars::proche(v.longitude, v.latitude).filter(|_| terre);
+                let nom = connu.as_ref().unwrap_or(&corps.titre).dire(l);
+                let nom = kerr_langue::avec_article(l, nom);
+                let haut = interface::longueur(l, v.hauteur.unwrap_or(v.altitude));
+                if v.altitude < 200e3 {
+                    textes::R_PLACE.avec(l, [&nom, &interface::lieu(l, v.latitude, v.longitude), &haut])
+                } else {
+                    textes::R_LOIN.avec(l, [&nom, &haut])
+                }
+            }
+        };
+        self.dire(dit);
+        self.message_jusqu_a =
+            self.horloge.maintenant() + Duree::secondes(if q == Question::Aide { 15 } else { 7 });
+    }
+
+    /// La personne touche aux commandes : TARS lui laisse la place, tout de suite.
+    fn reprendre_la_main(&mut self) {
+        if self.ordres.interrompre() {
+            self.annoncer(textes::T_INTERROMPU);
         }
     }
 
@@ -1077,6 +1272,10 @@ impl Application {
         if self.reglages_ouverts {
             return;
         }
+        self.garder_les_reglages();
+    }
+
+    fn garder_les_reglages(&mut self) {
         let texte = self.reglages.ecrire();
         let r = Dossier::ouvrir(&self.options.sauvegardes).and_then(|mut d| {
             stockage::publier(&mut d, reglages::FICHIER, "jeu", texte.as_bytes(), |_| true)
@@ -1205,6 +1404,13 @@ impl Application {
                 Etape::Noter => self.vue_a_noter = true,
                 Etape::Vue(f) => self.ouvrir_vue(Path::new(&f)),
                 Etape::Filmer(oui) => self.filmer(oui),
+                Etape::Tars(t) => match t.strip_suffix('_') {
+                    Some(t) => self.contexte.saisie = Some(Saisie::Tars(t.to_owned())),
+                    None => {
+                        self.contexte.saisie = None;
+                        self.demander_a_tars(&t);
+                    }
+                },
                 Etape::Accueil(None) => self.ouvrir_accueil(),
                 Etape::Accueil(Some(g)) => self.geste_d_accueil(boucle, g),
                 Etape::Sauver => self.sauvegarder(),
@@ -1326,6 +1532,7 @@ impl Application {
 
     fn tour(&mut self, boucle: &ActiveEventLoop) {
         self.suivre_parcours(boucle);
+        self.suivre_tars();
         if let Err(e) = self.image() {
             self.soigner(boucle, e);
         }
@@ -1355,6 +1562,7 @@ impl Application {
         self.allure.suivre(vol.as_ref(), dt.en_secondes(), saut);
         let vitesse = self.allure.vitesse.norme();
         let entendu = self.son.suivre(vol.as_ref(), vitesse, self.devant);
+        self.contexte.cadran_altitude = vol.map_or(f64::INFINITY, |v| v.altitude);
         self.contexte.cadran = vol
             .filter(|_| self.preferences.cadran)
             .map(|v| (v, self.allure.lue));
@@ -1826,9 +2034,13 @@ impl ApplicationHandler for Application {
                 }
                 self.bouger(position);
             }
-            WindowEvent::MouseInput { state, button, .. } => self.appuyer(boucle, button, state),
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.reprendre_la_main();
+                self.appuyer(boucle, button, state);
+            }
             WindowEvent::MouseWheel { .. } | WindowEvent::PinchGesture { .. } if self.accueil.is_some() => {}
             WindowEvent::MouseWheel { delta, .. } => {
+                self.reprendre_la_main();
                 self.recevoir_geste();
                 let crans = match delta {
                     MouseScrollDelta::LineDelta(_, y) => f64::from(y),
@@ -1840,6 +2052,7 @@ impl ApplicationHandler for Application {
                 }));
             }
             WindowEvent::PinchGesture { delta, .. } => {
+                self.reprendre_la_main();
                 self.recevoir_geste();
                 self.commander(Commande::Geste(Geste {
                     approche: delta * 8.0,

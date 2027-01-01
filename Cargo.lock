@@ -705,6 +705,7 @@ dependencies = [
  "kerr-services",
  "kerr-session",
  "kerr-son",
+ "kerr-tars",
  "kerr-vue",
  "objc2-foundation 0.3.2",
  "png",
@@ -885,6 +886,16 @@ dependencies = [
  "exr",
  "kerr-mesures",
  "kerr-vue",
+]
+
+[[package]]
+name = "kerr-tars"
+version = "0.0.1"
+dependencies = [
+ "kerr-jeu",
+ "kerr-langue",
+ "kerr-mesures",
+ "proptest",
 ]
 
 [[package]]

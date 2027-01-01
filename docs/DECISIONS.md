@@ -139,6 +139,13 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 - **Un test se tait**, sauf demande `son=…` : il tourne aussi la nuit.
 - **Fenêtre derrière une autre : silence.** Volume à 60 % au premier lancement.
 
+**D-055 · TARS comprend par règles, sur la machine.** Choix technique du 1er janvier 2027, pour l'unité « TARS local » de J04. Une grammaire française et anglaise, 62 lieux, trois corps, les départs du jeu. Aucun réseau, aucune clé, aucun modèle à charger : réponse immédiate, et la même phrase donne toujours les mêmes ordres. Un modèle de langue local prendrait plusieurs centaines de Mo et peut inventer un ordre ; à revoir avec le TARS complet de J13, derrière la même porte `comprendre → ordres`.
+
+- **Tout ou rien.** Chaque mot doit avoir servi. Sinon TARS cite le mot qui l'arrête et ne fait rien.
+- **Mêmes commandes et mêmes refus que le joueur.** Un ordre attend l'arrivée du précédent. Un refus en chemin défait toute la phrase.
+- **La main d'abord.** Une touche, un clic ou la molette arrête la suite. « Annule » ramène la partie d'avant la dernière phrase ; une photo ou un film restent.
+- **Les heures sont en temps universel**, comme le reste de l'écran, et annoncées ainsi.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |
