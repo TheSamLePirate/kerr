@@ -8,8 +8,10 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Trouvé au contrôle.** Dans l'archive du 31 décembre, jamais publiée, l'ouest du Léman est une tache brune et floue, l'étang de Berre a des bords carrés, le Balaton et l'Amazone ont pâli. Celle à 611 m, en jeu, les montre bien.
 - **Cause.** `terre.py` lisait la couleur de l'eau sur la carte à 2,4 km. Un lac de moins de 12 km de large n'y a pas d'eau franche, et gardait un mélange d'eau et de rive.
 - **Corrigé.** Là où la carte large ne trouve rien de sûr, la couleur vient de l'eau franche la plus proche à 611 m, selon le masque des eaux. Les côtes et les lagunes, déjà bonnes, gardent l'ancienne règle.
-- **Preuve.** Cinq endroits de 110 km, avant et après : Léman, côte de Provence, Balaton, delta du Nil, Manaus. Dernière étape de la fabrique jouée en entier sur des tuiles des deux niveaux, avec un Sentinel-2 inventé.
-- **Limites.** L'archive entière reste à refaire sur GitHub, deux heures, en préversion `tuiles-terre-2` : la première n'est pas remplacée. Puis à contrôler sur tout le globe.
+- **Trouvé ensuite.** Sur le Tanganyika, des reflets du Soleil passaient pour de la terre et semaient des taches brunes au milieu du lac. Loin du rivage selon le masque des eaux, un sol plus bleu que rouge est maintenant de l'eau.
+- **Preuve.** Onze endroits de 110 km regardés avant et après, dont Léman, étang de Berre, Balaton, lac Nasser, mer Morte, Kivu, Finlande, Venise, delta du Nil et Manaus. La liste est en tête de la recette. Puis la fabrique jouée en entier sur de vraies images, en six endroits : les reflets du Tanganyika disparaissent, Manaus est là, les îles artificielles de Dubaï et les atolls des Maldives restent.
+- **Pourquoi Manaus manquait.** Trouvé par Kerr Rust : l'archive du 31 décembre vient d'une recette plus ancienne, qui accordait les couleurs sur 2,4 km. Jamais refaite depuis le passage à 80 km.
+- **Limites.** L'archive entière reste à refaire sur GitHub, deux heures, en préversion `tuiles-terre-2` : la première n'est pas remplacée. Puis à contrôler sur tout le globe. Les bords des deux lieux se fondent vers l'ancienne teinte : raccord de Camargue à revoir avec la nouvelle (KR-32).
 
 ## 2027-01-01 · J04 · L'image s'allège sous trente images par seconde
 

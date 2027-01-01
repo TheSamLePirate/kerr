@@ -13,7 +13,10 @@ niveau à 611 m suffit.
 Terre et eau se traitent à part, sinon la mer assombrit la côte et l'inverse. Sentinel-2 dit où passe le rivage, par le proche
 infrarouge que l'eau absorbe. L'eau garde la couleur de Blue Marble : vagues, reflets et bords d'image de Sentinel-2 n'y
 entrent pas. Cette couleur se lit à 611 m, sur l'eau franche la plus proche : lue à 2,4 km, un lac de moins de 12 km de large n'en avait pas,
-et le Léman devenait une tache brune (KR-34, 1er janvier 2027).
+et le Léman devenait une tache brune (KR-34, 1er janvier 2027). À regarder après chaque changement : Léman, étang de Berre, Balaton, lac Nasser,
+mer Morte, Kivu, Tanganyika, Finlande, Venise, delta du Nil, Manaus.
+
+Un reflet du Soleil sur un lac ressemble à de la terre : loin du rivage, ce qui reste plus bleu que rouge est de l'eau.
 """
 import concurrent.futures as cf, functools, io, os, pathlib, re, struct, sys, time, urllib.request
 import numpy as np
@@ -225,7 +228,7 @@ ALENTOUR = 40
 
 @functools.lru_cache(4)
 def eau_a_611_m(f, y, x):
-    """Couleur de l'eau franche la plus proche, autour d'une tuile de niveau 5, puis la confiance qu'on lui fait, de 0 à 1."""
+    """Couleur de l'eau franche la plus proche, autour d'une tuile de niveau 5, la confiance qu'on lui fait, de 0 à 1, et l'eau franche."""
     L = COTE + 2 * ALENTOUR
     c, eau = np.zeros((3 * COTE, 3 * COTE, 3), np.float32), np.zeros((3 * COTE, 3 * COTE), np.float32)
     for j in range(3):
@@ -249,7 +252,7 @@ def eau_a_611_m(f, y, x):
         o += moyenne(c * w[..., None], r) / np.maximum(p, 1e-6)[..., None] * sur[..., None]
         reste = reste - sur
     assert o.shape == (L, L, 3)
-    return np.concatenate([o / np.maximum(1 - reste, 1e-3)[..., None], 1 - reste[..., None]], -1)
+    return np.concatenate([o / np.maximum(1 - reste, 1e-3)[..., None], 1 - reste[..., None], franche[..., None]], -1)
 
 
 def eau_proche(f, n, y, x):
@@ -258,7 +261,7 @@ def eau_proche(f, n, y, x):
     i = np.arange(-MARGE, COTE + MARGE) + .5
     X, Y = np.meshgrid(((x % k) * COTE + i) / k + ALENTOUR - .5, ((y % k) * COTE + i) / k + ALENTOUR - .5)
     v = bilineaire(eau_a_611_m(f, y // k, x // k), X, Y, False)
-    return v[..., :3], v[..., 3:]
+    return v[..., :3], v[..., 3:4], v[..., 4]
 
 
 def fabriquer(t):
@@ -266,6 +269,7 @@ def fabriquer(t):
     if n == 4:
         return ARCHIVE.octets(4, f, y, x)
     couleur, sol, mer = 0, 0, 0
+    proche, sure, franche = eau_proche(f, n, y, x)
     prises = 2 if n == 6 else 3
     for k in range(prises * prises):
         lon, lat = grille(FACES[f], n, y, x, (k % prises + .5) / prises - .5, (k // prises + .5) / prises - .5)
@@ -278,6 +282,7 @@ def fabriquer(t):
         # Un voisin sans sol vaut zéro : sans cette part, il tirerait la moyenne vers le noir.
         part = bilineaire(SeulSol(), X, Y, True)
         a = bilineaire(S2, X, Y, True) / np.maximum(part, 1e-3)
+        genre = np.where((genre == SOL) & (franche > .9) & (a[..., 2] >= a[..., 0]), MER, genre)
         l = bilineaire(ACCORD, (X + .5) / FLOU - .5, (Y + .5) / FLOU - .5, True)
         ici = ((genre == SOL) & (part[..., 0] > .2))[..., None].astype(np.float32)
         couleur = couleur + a * l * ici
@@ -289,7 +294,6 @@ def fabriquer(t):
     _, b_mer, reste, large = base(f, n, y, x)
     if ancien is None:
         ancien = b_mer
-    proche, sure = eau_proche(f, n, y, x)
     # Près de la mer et des grands lacs, la couleur lue à 2,4 km est déjà la bonne.
     b_mer = b_mer + (proche - b_mer) * sure * np.clip(reste * 4, 0, 1)
     # Au large, l'eau de Blue Marble telle quelle : le bord des images de Sentinel-2 ne s'y voit pas.
