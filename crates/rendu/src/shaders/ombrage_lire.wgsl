@@ -13,7 +13,7 @@ struct Ombrage {
     // Pour le calcul : altitude au-dessus de tous les nuages [m], première rangée, étendue. w : un si le relief fait
     // de l'ombre dans l'air, plus deux si les nuages en font.
     calcul: vec4f,
-    // x : demi-côté de la troisième étendue [rad].
+    // x : demi-côté de la troisième étendue [rad]. y : part de l'ombre du relief, selon l'altitude de la caméra.
     large: vec4f,
 };
 
@@ -123,9 +123,9 @@ fn lire_ombrage(p: vec3f, u: vec3f, travers: f32, rond: bool) -> Ombree {
             }
             o += dedans * passe_ici(v, h);
             reste -= dedans;
-            if ombrage_de(ombrage, 1u) {
+            if ombrage_de(ombrage, 1u) && ombrage.large.y > 0.0 {
                 let crete = lire_carte(i, lieu, 0.75, 0.0).x * PLAFOND;
-                libre -= dedans * (1.0 - sous_la_crete(crete, h, max(travers, case_ici)));
+                libre -= ombrage.large.y * dedans * (1.0 - sous_la_crete(crete, h, max(travers, case_ici)));
             }
         }
     }

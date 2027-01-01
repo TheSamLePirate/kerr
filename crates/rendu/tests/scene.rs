@@ -2026,6 +2026,40 @@ fn une_montagne_fait_de_l_ombre_dans_l_air() {
     assert!(matin < 0.92 && midi > 0.97, "{matin}, {midi}");
 }
 
+/// La même ombre vient peu à peu quand on descend. Elle paraissait d'une image à l'autre en passant sous 60 km, et toutes les ombres des Alpes
+/// s'assombrissaient d'un coup.
+#[test]
+fn l_ombre_des_montagnes_dans_l_air_vient_peu_a_peu() {
+    let mut b = banc();
+    let depart = b.moteur.effets;
+    let mut part = |altitude: f64| {
+        let mut p = point("terre", "terre", (-71.0, -33.0), 6.3718e6 + altitude, 40.0);
+        p.solidaire = true;
+        p.ecart.1 = Radians::depuis_degres(30.0);
+        p.cap = Radians::depuis_degres(90.0);
+        let c = b.cliche(&p, date(2026, 3, 20, 10, 58));
+        let mut image = |ombres: bool| {
+            b.moteur.effets.nuages = false;
+            b.moteur.effets.ombres_air = ombres;
+            let l = b.rendre(&c).0;
+            b.moteur.effets = depart;
+            l.iter().map(|l| f64::from(l[2])).sum::<f64>()
+        };
+        image(true) / image(false)
+    };
+    let mut altitude = 250.0e3;
+    let mut parts = Vec::new();
+    while altitude > 40.0e3 {
+        parts.push(part(altitude));
+        altitude *= 0.97;
+    }
+    let pire = parts.windows(2).map(|v| (v[1] - v[0]).abs()).fold(0.0, f64::max);
+    let (haut, bas) = (parts[0], parts[parts.len() - 1]);
+    println!("lumière gardée par l'air : {haut:.4} à 250 km, {bas:.4} à 40 km, plus fort pas {pire:.4}");
+    assert!(haut > 0.9999 && bas < 0.99, "{parts:?}");
+    assert!(pire < 0.2 * (haut - bas), "{parts:?}");
+}
+
 /// L'exposition locale ouvre les ombres d'un paysage sans changer l'ordre des clartés, et ne touche ni à l'espace ni à la Lune.
 #[test]
 fn les_ombres_s_ouvrent_sous_le_ciel_seulement() {
