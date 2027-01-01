@@ -1,0 +1,18 @@
+kerr-vue 1
+scene toulon
+instant 589412396399341586
+pause oui
+vitesse 1
+ancre kerr:terre
+cible kerr:terre
+solidaire oui
+longitude 0.10349802464326374
+latitude 0.7524114405347555
+distance 6393195.6
+champ 0.8726646259971648
+ecart-droite 0
+ecart-haut 0.017453292519943295
+cap 0.0
+correction 0
+sol 6368195.627401656
+note titre Toulon, au-dessus des nuages

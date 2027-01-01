@@ -1,0 +1,18 @@
+kerr-vue 1
+scene toulon
+instant 589415104489341586
+pause oui
+vitesse 1
+ancre kerr:terre
+cible kerr:terre
+solidaire oui
+longitude 0.10349802464326374
+latitude 0.7504915783575618
+distance 6377195.6
+champ 0.8726646259971648
+ecart-droite 0
+ecart-haut 1.4486232791552935
+cap 5.1487212933832724
+correction 0
+sol 6368195.627401656
+note titre Toulon, le soir au-dessus des nuages

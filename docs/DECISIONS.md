@@ -115,6 +115,8 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-046 · Publier le relief de Toulon avec sa couleur.** Accord de Sam, 1er janvier 2027, donné à la coordination et relu dans ses mots : « oui, publie », en réponse à la question sur ce relief. 282 337 568 octets, `7e89f2b3…4d966`, la version sans fausses collines en mer ; `toulon-relief-1` ne doit pas servir. IGN, LiDAR HD et RGE ALTI, Licence Ouverte 2.0, et fond Copernicus WorldDEM-90. Les deux fichiers partent ensemble, une fois la couleur refaite et vérifiée. Complète D-040 et D-045.
 
+**D-047 · Échap ouvre l'accueil.** Choix technique du 1er janvier 2027, à confirmer par Sam à l'essai. Échap ferme d'abord ce qui est ouvert : souris prise, réglages, aide. Ensuite il ouvre l'accueil, et le referme. Il ne quitte donc plus le plein écran : F11 et une ligne de l'accueil le font. Lancé sans rien demander, le jeu s'ouvre sur cet accueil. Un départ choisi garde les réglages d'image du joueur. Le monde continue derrière.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

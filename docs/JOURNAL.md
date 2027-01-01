@@ -2,6 +2,23 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Un accueil
+
+- **Contribution.** J04, titre et départs, première version (X01 et X02 du plan). Lancé seul, le jeu s'ouvre sur un accueil posé devant le monde vivant. Commencer ici ou reprendre, choisir un départ parmi onze, sauvegarder, rouvrir, régler l'image, lire les touches, plein écran, quitter. Clavier ou souris. Échap y ramène de partout (D-047).
+- **Départs.** Les fichiers à double-cliquer des dossiers d'essai deviennent des lignes de l'accueil. Quatre vues notées dans `contenu/departs`, puis les scènes. Elles n'imposent plus leurs réglages d'image.
+- **Construction.** Le modèle est dans `crates/jeu/src/accueil.rs`, sans fenêtre ni fichier : il rend un choix, l'application l'exécute. Les parcours de test le conduisent par `accueil`, `accueil descendre`, `accueil valider`.
+- **Preuve.** Toutes les places possibles explorées, pour les huit états de départ : chaque choix s'atteint, rien ne se propose qui ne puisse se faire, Échap ramène au monde en deux fois au plus, et la première ligne ne change jamais rien. Chaque ligne se touche là où elle se dessine, en trois tailles de fenêtre. Chaque départ s'ouvre. Joué dans la fenêtre, avec le bandeau.
+- **KR-31, trouvé en route, corrigé.** Dans une petite fenêtre, l'aide et les réglages sortaient de l'écran.
+- **Limites.** Conduit au clavier dans la fenêtre par un parcours ; clic et survol prouvés par le calcul, pas encore essayés à la main. En français seulement. Une partie non sauvegardée se quitte sans question, comme avant.
+
+## 2027-01-01 · J04 · Moins de rayons dans les nuages unis : éprouvé, écarté
+
+- **L'idée.** Là où un nuage est uni, ne calculer qu'un carré de rayons sur deux, en alternance, et garder l'image d'avant pour l'autre. Même vue et même machine que l'entrée « Où part le temps ».
+- **Gain au mieux**, un carré sur deux partout, trous compris : carrés de 4 × 4 rayons, 16,3 ms au lieu de 18,5 ; de 8 × 8, 13,8 au lieu de 18,2. Les rayons voisins travaillent par paquets : un petit carré sauté n'en libère pas un entier.
+- **Ce qui s'y prête.** Au niveau « équilibré », un rayon couvre un point sur seize. Dans le ciel de cette vue, 65 % des petits carrés varient de huit niveaux au plus sur 255, et 37 % des grands.
+- **Conclusion.** Gain attendu, par calcul : 1,3 ms avec les petits, 1,6 à 2,5 ms avec les grands selon ce qu'on appelle uni. Pas assez pour tenir 16,7 ms, et un nuage mettrait deux fois plus d'images à se préciser. Rien n'est changé dans le jeu.
+- **Reste.** La définition qui s'ajuste seule, si Sam la veut : 13,1 ms à 50 % au lieu de 18,3 à 66 %.
+
 ## 2027-01-01 · J04 · Toulon en ligne, relief et couleur
 
 - **Publié**, accords D-045 et D-046 : `tuiles-toulon`. Couleur, 1 005 368 350 octets, `f7f4ad97…6aaaf`. Relief, 282 337 568 octets, `7e89f2b3…4d966`.

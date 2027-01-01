@@ -47,3 +47,7 @@ scenes/validation-lune.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la 
 scenes/toulon.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	ee248395a7a19d66cefd49a45b993edd
 scenes/mont-blanc.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	85f52865132c3bf589279eec3315a9e8
 scenes/tycho.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	235a7553b257d2c2f2b57a549baf888f
+departs/1-toulon-rayons-du-soir.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	5beaf8f901da50ff39e8c404c46c898f
+departs/2-toulon-soir-sur-les-nuages.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	3d23760bc78cb5a731178fb6ad4fd2fb
+departs/3-toulon-sur-les-nuages.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	de44d235bd8fd0619121a0c0477ef049
+departs/4-chamonix-le-soir.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	2564330f7e59f61ce2027f2880acc8bf

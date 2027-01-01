@@ -28,7 +28,7 @@ const MOIS: [&str; 12] = [
 ];
 
 /// Touches, dans l'ordre de l'aide.
-pub const AIDE: [(&str, &str); 27] = [
+pub const AIDE: [(&str, &str); 28] = [
     (
         "Z Q S D",
         "avancer vers où l'on regarde, aller à gauche, reculer, à droite",
@@ -71,6 +71,7 @@ pub const AIDE: [(&str, &str); 27] = [
     ("P", "enregistrer l'image"),
     ("V", "noter cette vue et les 30 s d'avant : à coller dans le chat"),
     ("I  M  F11", "masquer les textes, mesures, plein écran"),
+    ("Échap", "accueil : départs, sauvegarde, réglages, quitter"),
     ("H", "fermer cette aide"),
 ];
 
@@ -84,6 +85,8 @@ pub struct Contexte {
     /// Date en cours de saisie.
     pub saisie: Option<String>,
     pub aide: bool,
+    /// Lignes de l'accueil, et rang de la choisie. Il passe sous l'aide et les réglages.
+    pub accueil: Option<(Vec<String>, usize)>,
     /// Panneau des réglages ouvert : lignes, et rang de la choisie.
     pub reglages: Option<(Vec<(&'static str, String)>, usize)>,
     pub masquee: bool,
@@ -309,7 +312,13 @@ pub fn composer(
             p.ecrire(Police::Chasse, 11.0 * e, (taille.0 - marge - w, y), ligne, DOUX);
         }
     }
-    if !x.masquee {
+    if let Some((lignes, choisie)) = &x.accueil {
+        accueil(&mut p, plume, &t.titre, taille, e, (lignes, *choisie));
+        // Un test s'explique toujours par-dessus.
+        if let Some(b) = &x.test {
+            bandeau(&mut p, plume, b, taille, e);
+        }
+    } else if !x.masquee {
         etiquettes(&mut p, c, noms, taille, e);
         tableau(&mut p, plume, t, (marge, haut, taille.1), e);
     }
@@ -331,7 +340,7 @@ pub fn composer(
     }
     if x.aide {
         aide(&mut p, plume, taille, e);
-    } else if x.rappel && !x.masquee {
+    } else if x.rappel && !x.masquee && x.accueil.is_none() {
         let texte = "Z Q S D  avancer     Flèches  regarder     H  aide";
         let w = plume.largeur(Police::Texte, 13.0 * e, texte);
         p.ecrire(
@@ -461,6 +470,11 @@ fn etiquettes(p: &mut Page, c: &Cliche, noms: &[String], taille: (f32, f32), e: 
 }
 
 /// À droite, sans fond qui cache la scène : on règle en regardant l'effet.
+/// Écart entre deux lignes d'une liste : le sien, ou moins pour qu'elle tienne dans cette hauteur.
+fn serrer(n: usize, ecart: f32, hauteur: f32) -> f32 {
+    ecart.min(hauteur / n.max(1) as f32)
+}
+
 fn reglages(
     p: &mut Page,
     plume: &Plume,
@@ -469,14 +483,15 @@ fn reglages(
     lignes: &[(&'static str, String)],
     choisie: usize,
 ) {
-    let corps = 14.0 * e;
-    let (l, h) = (400.0 * e, (lignes.len() as f32 * 26.0 + 66.0) * e);
+    let ecart = serrer(lignes.len(), 26.0 * e, taille.1 - 190.0 * e);
+    let corps = 14.0 / 26.0 * ecart;
+    let (l, h) = (400.0 * e, lignes.len() as f32 * ecart + 66.0 * e);
     let (x, y) = (taille.0 - l - 24.0 * e, ((taille.1 - h) * 0.5).max(110.0 * e));
     p.remplir([x, y, l, h], [0.02, 0.03, 0.05, 0.80]);
     for (i, (nom, valeur)) in lignes.iter().enumerate() {
-        let ligne = y + (32.0 + i as f32 * 26.0) * e;
+        let ligne = y + 32.0 * e + i as f32 * ecart;
         if i == choisie {
-            p.remplir([x, ligne - 18.0 * e, l, 26.0 * e], [1.0, 1.0, 1.0, 0.12]);
+            p.remplir([x, ligne - 0.7 * ecart, l, ecart], [1.0, 1.0, 1.0, 0.12]);
         }
         let teinte = if i == choisie { CLAIR } else { DOUX };
         p.ecrire(Police::Texte, corps, (x + 20.0 * e, ligne), *nom, teinte);
@@ -498,8 +513,70 @@ fn reglages(
     );
 }
 
+/// Place des lignes de l'accueil : marge de gauche, milieu de la première, écart, largeur.
+fn places_de_l_accueil(n: usize, taille: (f32, f32), e: f32) -> (f32, f32, f32, f32) {
+    let haut = (taille.1 * 0.36).max(190.0 * e);
+    let ecart = ((taille.1 - haut - 50.0 * e) / n.max(1) as f32).min(40.0 * e);
+    (56.0 * e, haut, ecart, (460.0 * e).min(taille.0))
+}
+
+/// Ligne de l'accueil sous le pointeur.
+pub fn ligne_de_l_accueil(n: usize, taille: (f32, f32), e: f32, (x, y): (f32, f32)) -> Option<usize> {
+    let (_, haut, ecart, largeur) = places_de_l_accueil(n, taille, e);
+    let rang = (y - haut) / ecart + 0.5;
+    (x >= 0.0 && x < largeur && rang >= 0.0 && rang < n as f32).then_some(rang as usize)
+}
+
+fn accueil(
+    p: &mut Page,
+    plume: &Plume,
+    scene: &str,
+    taille: (f32, f32),
+    e: f32,
+    (lignes, choisie): (&[String], usize),
+) {
+    let (x, haut, ecart, largeur) = places_de_l_accueil(lignes.len(), taille, e);
+    // Le voile s'efface vers la droite : aucun bord ne coupe le monde.
+    const BANDES: u16 = 24;
+    let (plein, bande) = (0.6 * largeur, 0.8 * largeur / f32::from(BANDES));
+    p.remplir([0.0, 0.0, plein, taille.1], [0.02, 0.03, 0.05, 0.72]);
+    for i in 0..BANDES {
+        let part = 1.0 - (f32::from(i) + 0.5) / f32::from(BANDES);
+        let gauche = plein + f32::from(i) * bande;
+        let voile = 0.72 * part * part * (3.0 - 2.0 * part);
+        p.remplir([gauche, 0.0, bande, taille.1], [0.02, 0.03, 0.05, voile]);
+    }
+    p.ecrire(
+        Police::Texte,
+        46.0 * e,
+        (x - 2.0 * e, haut - 72.0 * e),
+        "Kerr",
+        CLAIR,
+    );
+    p.ecrire(Police::Texte, 14.0 * e, (x, haut - 48.0 * e), scene, DISCRET);
+    for (i, l) in lignes.iter().enumerate() {
+        let milieu = haut + i as f32 * ecart;
+        // Une longue ligne se resserre au lieu de sortir du panneau.
+        let corps = (ecart * 0.5)
+            .min(ecart * 0.5 * (largeur - 1.5 * x) / plume.largeur(Police::Texte, ecart * 0.5, l).max(1.0));
+        if i == choisie {
+            p.remplir([0.0, milieu - 0.5 * ecart, largeur, ecart], [1.0, 1.0, 1.0, 0.12]);
+            p.remplir([0.0, milieu - 0.5 * ecart, 4.0 * e, ecart], ALERTE);
+        }
+        let teinte = if i == choisie { CLAIR } else { DOUX };
+        p.ecrire(
+            Police::Texte,
+            corps,
+            (x, milieu + 0.35 * corps),
+            l.as_str(),
+            teinte,
+        );
+    }
+}
+
 fn aide(p: &mut Page, plume: &Plume, taille: (f32, f32), e: f32) {
-    let corps = 13.0 * e;
+    let ecart = serrer(AIDE.len(), 22.0 * e, taille.1 - 60.0 * e);
+    let corps = 13.0 / 22.0 * ecart;
     let gauche = AIDE
         .iter()
         .map(|a| plume.largeur(Police::Texte, corps, a.0))
@@ -508,14 +585,11 @@ fn aide(p: &mut Page, plume: &Plume, taille: (f32, f32), e: f32) {
         .iter()
         .map(|a| plume.largeur(Police::Texte, corps, a.1))
         .fold(0.0, f32::max);
-    let (l, h) = (
-        gauche + droite + 76.0 * e,
-        (AIDE.len() as f32) * 22.0 * e + 44.0 * e,
-    );
+    let (l, h) = (gauche + droite + 76.0 * e, AIDE.len() as f32 * ecart + 44.0 * e);
     let (x, y) = ((taille.0 - l) * 0.5, (taille.1 - h) * 0.5);
     p.remplir([x, y, l, h], [0.02, 0.03, 0.05, 0.88]);
     for (i, (touche, effet)) in AIDE.iter().enumerate() {
-        let ligne = y + 38.0 * e + i as f32 * 22.0 * e;
+        let ligne = y + 38.0 * e + i as f32 * ecart;
         p.ecrire(Police::Texte, corps, (x + 26.0 * e, ligne), *touche, CLAIR);
         p.ecrire(Police::Texte, corps, (x + gauche + 50.0 * e, ligne), *effet, DOUX);
     }
@@ -549,6 +623,45 @@ mod essais {
         }
         assert_eq!(longueur(3.844e8), "384 400 km");
         assert_eq!(longueur(1.496e11), "149,60 millions de km");
+    }
+
+    /// Dans une fenêtre de 640 × 480, les listes se resserrent. L'aide et les réglages en sortaient par le bas.
+    #[test]
+    fn une_longue_liste_tient_dans_une_petite_fenetre() {
+        for (n, ecart, garde) in [(AIDE.len(), 22.0, 60.0), (20, 26.0, 190.0)] {
+            let pas = serrer(n, ecart, 480.0 - garde);
+            assert!(
+                pas * n as f32 + garde <= 480.1 && pas > 11.0,
+                "{n} lignes : {pas}"
+            );
+            assert_eq!(serrer(n, ecart, 2000.0), ecart);
+        }
+    }
+
+    /// Chaque ligne se touche là où elle se dessine, dans une petite fenêtre comme dans une grande, et toutes tiennent à l'écran.
+    #[test]
+    fn l_accueil_se_touche_ou_il_se_dessine() {
+        for (taille, e) in [
+            ((640.0, 480.0), 1.0),
+            ((1920.0, 1080.0), 2.0),
+            ((3600.0, 2038.0), 2.0),
+        ] {
+            for n in [5, 8, 13] {
+                let (x, haut, ecart, largeur) = places_de_l_accueil(n, taille, e);
+                assert!(
+                    haut + (n as f32 - 0.5) * ecart < taille.1 && ecart > 16.0 * e,
+                    "{n} dans {taille:?}"
+                );
+                for i in 0..n {
+                    let y = haut + i as f32 * ecart;
+                    assert_eq!(ligne_de_l_accueil(n, taille, e, (x, y)), Some(i));
+                }
+                let dernier = haut + (n as f32 - 0.5) * ecart + 1.0;
+                for hors in [(largeur + 1.0, haut), (x, haut - 0.5 * ecart - 1.0), (x, dernier)] {
+                    assert_eq!(ligne_de_l_accueil(n, taille, e, hors), None);
+                }
+            }
+        }
     }
 
     #[test]
