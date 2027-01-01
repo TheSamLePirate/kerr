@@ -1,4 +1,5 @@
 //! Ce que la caméra dépose en mémoire est ce que l'écran montrait, et elle n'attend jamais.
+#![cfg(any(target_os = "macos", windows))]
 
 use std::sync::mpsc::channel;
 use std::time::Duration;
