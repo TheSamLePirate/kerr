@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · TARS comprend une phrase et agit, sans réseau
+
+- **Contribution.** J04, TARS local (S04, première unité). Touche Entrée, une phrase, Entrée : « va au-dessus de Nice à 15 h, puis descends à 3 000 m », « Toulon, evening rays, then hide the clouds ». Il voyage, règle la date et l'heure, le temps, la hauteur, les effets, le son, la langue ; il filme, photographie, sauvegarde, note une vue ; il dit où l'on est, à quelle hauteur et à quelle vitesse. « Aide » donne des exemples, « annule » ramène avant la phrase, la flèche du haut rend la précédente.
+- **Construction** (D-055). `crates/tars` lit la phrase et rend des ordres, sans rien toucher. `hotes/kerr/src/ordres.rs` les donne un par un, chacun après l'arrivée du précédent, par les commandes du joueur. Une nouvelle commande, `hauteur`, vaut aussi pour les parcours.
+- **Preuve.** Soixante-dix phrases des deux langues et leurs ordres exacts. Quinze phrases à moitié comprises, refusées avec le bon mot cité. Chaque lieu et chaque départ, dans les deux langues. Des phrases au hasard, sans arrêt du programme.
+- **Trouvé dans la fenêtre, corrigé.** KR-38 : la descente s'arrêtait à 110 km. En changeant de hauteur, la caméra oubliait le sol qu'elle survolait et prenait le plancher de cent kilomètres d'un sol inconnu. Elle le garde maintenant, et reprend sa visée une fois arrivée si le relief n'était pas encore connu. Le mot cité était aussi le premier de la phrase au lieu de celui qui gêne.
+- **Dans la fenêtre**, muet, en français puis en anglais : 3 012 m au-dessus de Nice à 15 h ; retour à 14 623 km ; « sous-marin » cité ; 29 février 2026 refusé, pause défaite ; départ de Toulon ouvert, nuages cachés ensuite.
+- **Limites.** Pas de voix, pas de conversation, pas de pilotage d'appareil : J13. Les lieux hors de la liste se donnent par leurs coordonnées. L'anglais attend une relecture.
+
 ## 2027-01-01 · J04 · Un cadran de vol, et les choix du joueur dans un seul fichier
 
 - **Contribution.** J04, instruments de base (X04) pour la caméra libre, sous 200 km : une boussole qui défile en haut, le cap exact, la vitesse par rapport au sol, la montée ou la descente, la latitude et la longitude des cartes. Touche U pour le montrer ou le cacher ; le choix est gardé.

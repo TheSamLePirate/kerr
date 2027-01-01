@@ -27,7 +27,7 @@ enum Touche {
 use Touche::{Mot, Signe};
 
 /// Touches, dans l'ordre de l'aide.
-const AIDE: [(Touche, Texte); 30] = [
+const AIDE: [(Touche, Texte); 31] = [
     (Mot(textes::T_DEPLACER), textes::A_DEPLACER),
     (Mot(textes::T_MONTER), textes::A_MONTER),
     (Mot(textes::T_FLECHES), textes::A_FLECHES),
@@ -61,6 +61,7 @@ const AIDE: [(Touche, Texte); 30] = [
     (Signe("P"), textes::A_IMAGE),
     (Signe("Y"), textes::A_FILMER),
     (Signe("V"), textes::A_NOTER),
+    (Mot(textes::T_ENTREE), textes::A_TARS),
     (Signe("U"), textes::A_CADRAN),
     (Signe("I  M  F11"), textes::A_MASQUER),
     (Mot(textes::T_ECHAP), textes::A_ACCUEIL),
@@ -89,8 +90,7 @@ pub struct Contexte {
     pub chargement: Option<f32>,
     pub message: Option<String>,
     pub test: Option<Bandeau>,
-    /// Date en cours de saisie.
-    pub saisie: Option<String>,
+    pub saisie: Option<Saisie>,
     pub aide: bool,
     /// Lignes de l'accueil, et rang de la choisie. Il passe sous l'aide et les réglages.
     pub accueil: Option<(Vec<String>, usize)>,
@@ -100,6 +100,8 @@ pub struct Contexte {
     pub mesures: Option<Vec<String>>,
     /// Où l'on est, et la vitesse vers l'est, le nord et le haut [m/s].
     pub cadran: Option<(Vol, Vec3)>,
+    /// Altitude au-dessus du corps le plus proche [m], cadran montré ou non.
+    pub cadran_altitude: f64,
     /// Durée du film en cours [s].
     pub film: Option<f64>,
     /// Rappel de la touche d'aide, au début.
@@ -111,6 +113,13 @@ impl Contexte {
     fn rappel_se_voit(&self) -> bool {
         self.rappel && !self.masquee && !self.aide && self.accueil.is_none() && self.reglages.is_none()
     }
+}
+
+/// Ce qui s'écrit en ce moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Saisie {
+    Date(String),
+    Tars(String),
 }
 
 /// Test en cours, expliqué à qui regarde l'écran.
@@ -374,7 +383,25 @@ pub fn composer(
     let bas = taille.1 - 64.0 * e;
     // À côté du panneau des réglages, pas dessus.
     let libre = taille.0 - if x.reglages.is_some() { 424.0 * e } else { 0.0 };
-    if let Some(s) = &x.saisie {
+    if let Some(Saisie::Tars(s)) = &x.saisie {
+        let texte = textes::T_INVITE.avec(l, [s]);
+        // Une longue phrase se resserre au lieu de sortir de l'écran.
+        let corps =
+            18.0 * e * ((taille.0 - 80.0 * e) / plume.largeur(Police::Texte, 18.0 * e, &texte)).min(1.0);
+        let w = plume
+            .largeur(Police::Texte, corps, &texte)
+            .max((460.0 * e).min(taille.0 - 60.0 * e));
+        let gauche = (taille.0 - w) * 0.5;
+        p.remplir([gauche - 18.0 * e, bas - 26.0 * e, w + 36.0 * e, 58.0 * e], VOILE);
+        p.ecrire(Police::Texte, corps, (gauche, bas), texte, CLAIR);
+        p.ecrire(
+            Police::Texte,
+            11.0 * e,
+            (gauche, bas + 20.0 * e),
+            textes::T_AIDE_SAISIE.dire(l),
+            DISCRET,
+        );
+    } else if let Some(Saisie::Date(s)) = &x.saisie {
         let texte = textes::DATE_UTC.avec(l, [s]);
         let w = plume.largeur(Police::Chasse, 18.0 * e, &texte);
         let gauche = (taille.0 - w) * 0.5;
@@ -388,10 +415,24 @@ pub fn composer(
             DISCRET,
         );
     } else if let Some(m) = &x.message {
-        let w = plume.largeur(Police::Texte, 14.0 * e, m);
+        let morceaux = lignes(plume, 14.0 * e, m, (libre - 60.0 * e).min(760.0 * e));
+        let w = morceaux
+            .iter()
+            .map(|t| plume.largeur(Police::Texte, 14.0 * e, t))
+            .fold(0.0, f32::max);
         let gauche = ((libre - w) * 0.5).max(14.0 * e);
-        p.remplir([gauche - 14.0 * e, bas - 20.0 * e, w + 28.0 * e, 32.0 * e], VOILE);
-        p.ecrire(Police::Texte, 14.0 * e, (gauche, bas), m, ALERTE);
+        let haut = bas - 20.0 * e * (morceaux.len() as f32 - 1.0);
+        let h = bas - haut + 32.0 * e;
+        p.remplir([gauche - 14.0 * e, haut - 20.0 * e, w + 28.0 * e, h], VOILE);
+        for (i, t) in morceaux.into_iter().enumerate() {
+            p.ecrire(
+                Police::Texte,
+                14.0 * e,
+                (gauche, haut + i as f32 * 20.0 * e),
+                t,
+                ALERTE,
+            );
+        }
     }
     p
 }
@@ -472,7 +513,7 @@ fn tableau(
 const CADRAN_MAX: f64 = 200e3;
 
 /// « Vitesse 320 km/h, monte à 12 m/s ».
-fn mouvement(l: Langue, v: Vec3) -> String {
+pub fn mouvement(l: Langue, v: Vec3) -> String {
     let sol = kerr_mesures::math::hypot(v.x, v.y);
     let dire = |v: f64| {
         let kmh = 3.6 * v;
@@ -498,7 +539,7 @@ fn mouvement(l: Langue, v: Vec3) -> String {
 }
 
 /// « 43,1023° N   6,0201° E » : dix mètres près.
-fn lieu(l: Langue, latitude: f64, longitude: f64) -> String {
+pub fn lieu(l: Langue, latitude: f64, longitude: f64) -> String {
     let cote = |v: f64, plus: Texte, moins: Texte| {
         let signe = if v < 0.0 { moins } else { plus };
         format!("{}° {}", nombre(l, v.abs(), 4), signe.dire(l))
@@ -851,8 +892,8 @@ mod essais {
             let w = colonne(&|a| largeur(13.0, &a.0)) + colonne(&|a| largeur(13.0, a.1)) + 76.0;
             assert!(w < 720.0, "aide : {w}");
             assert!(aide.iter().all(|a| !a.0.contains('[')));
-            // Un message tient dans une fenêtre de 960 points.
-            for (nom, deux) in textes::TOUS {
+            // Un message tient dans une fenêtre de 960 points. Les exemples de TARS prennent plusieurs lignes.
+            for (nom, deux) in textes::TOUS.iter().filter(|t| t.0 != "T_EXEMPLES") {
                 let w = largeur(14.0, deux[l as usize]);
                 assert!(w < 900.0, "{nom} : {w}");
             }

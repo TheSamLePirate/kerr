@@ -23,6 +23,7 @@ kerr-rendu = { path = "crates/rendu" }
 kerr-services = { path = "crates/services" }
 kerr-session = { path = "crates/session" }
 kerr-son = { path = "crates/son" }
+kerr-tars = { path = "crates/tars" }
 kerr-suite = { path = "crates/suite" }
 kerr-simulation = { path = "crates/simulation" }
 # Fonctions mathématiques en Rust pur : mêmes bits sur Mac et Windows (docs/DECISIONS.md, D-003).

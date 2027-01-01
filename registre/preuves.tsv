@@ -48,3 +48,4 @@ KR-30	crates/rendu/tests/scene.rs::une_ombre_lointaine_n_a_pas_de_marches	Ombre 
 KR-31	hotes/kerr/src/interface.rs::une_longue_liste_tient_dans_une_petite_fenetre	Fenêtre de 640 × 480 : les 28 lignes de l'aide et les 20 réglages. Défaut : listes de 660 et 586 points de haut. Corrigé : elles se resserrent pour tenir
 KR-35	hotes/kerr/src/interface.rs::un_message_cite_la_bonne_touche	Le message de fin des dates et l'aide citent la même touche, dans les deux langues. Défaut : D. Corrigé : T
 KR-36	hotes/kerr/src/interface.rs::le_rappel_laisse_la_place_aux_panneaux	Rappel affiché seul, puis avec chaque panneau ouvert. Défaut : il restait sous les réglages. Corrigé : il se retire
+KR-38	crates/jeu/tests/partie.rs::une_hauteur_demandee_est_atteinte	15 000, 3 000, 800 puis 20 000 m demandés au-dessus du mont Blanc, sol connu d'avance ou non. Défaut : arrêt vers 110 000 m d'altitude. Corrigé : à 1 % près

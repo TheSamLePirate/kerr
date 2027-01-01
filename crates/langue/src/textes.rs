@@ -160,6 +160,49 @@ textes! {
     DES_MANQUEES[1]: ", {0} images manquées", ", {0} frames missed";
     FILM_DISQUE: ", arrêté : moins de 1 Go libre", ", stopped: less than 1 GB free";
 
+    // TARS
+    T_INVITE[1]: "TARS, {0}_", "TARS, {0}_";
+    T_AIDE_SAISIE: "Écris un ordre, puis Entrée. « aide » donne des exemples", "Type an order, then Enter. Type help for examples";
+    T_EXEMPLES: "Essaie : va au-dessus de Paris à 18 h, puis filme. Descends à 800 m. Le 12 août. Cache les nuages. Annule", "Try: fly over London at 6 pm, then record. Climb to 3 km. August 12. Hide the clouds. Undo";
+    T_INCOMPRIS[1]: "Je n'ai pas compris « {0} ». Rien n'a changé. Essaie : aide", "I did not understand \"{0}\". Nothing has changed. Try: help";
+    T_RIEN: "Dis-moi où aller, quand, ou quoi montrer. Essaie : aide", "Tell me where to go, when, or what to show. Try: help";
+    T_TROP_LONG: "C'est trop à la fois. Huit ordres au plus, rien n'a changé", "That is too much at once. Eight orders at most, nothing has changed";
+    T_INTERROMPU: "Je m'arrête : tu as repris la main", "I stop here: you have taken over";
+    T_REFUSE[1]: "Impossible : {0}. Rien n'a changé", "Impossible: {0}. Nothing has changed";
+    T_REPONSE[1]: "TARS : {0}", "TARS: {0}";
+    T_DATE_ABSENTE: "cette date n'existe pas cette année-là", "there is no such date that year";
+    T_RIEN_A_ANNULER: "Rien à annuler", "Nothing to undo";
+    T_HEURE[1]: "{0} UTC", "{0} UTC at the clock";
+    T_JOUR[1]: "le {0}", "on {0}";
+    T_DATE[2]: "le {0} à {1} UTC", "{0} at {1} UTC";
+    T_REGARDER[1]: "regard vers {0}", "looking at {0}";
+    T_HAUTEUR[1]: "à {0} du sol", "{0} above the ground";
+    T_REPRENDRE: "le temps reprend", "time moves again";
+    T_PLUS_VITE: "le temps accélère", "time speeds up";
+    T_MOINS_VITE: "le temps ralentit", "time slows down";
+    T_AVANCER[1]: "plus tard de {0}", "{0} later";
+    T_RECULER[1]: "plus tôt de {0}", "{0} earlier";
+    T_DEPART: "retour au départ de la scène", "back to the start of the scene";
+    T_FAIT: "fait", "done";
+    T_FILMER: "je filme", "recording";
+    T_FILM_FIN: "fin du film", "recording stopped";
+    T_PHOTO: "photo", "picture";
+    T_CADRAN: "cadran affiché", "dial shown";
+    T_SANS_CADRAN: "cadran caché", "dial hidden";
+    T_NOTER: "vue notée", "view saved";
+    T_ANNULER: "retour à l'état d'avant", "back to where we were";
+    T_SEMAINE: "semaine", "week";
+    T_SEMAINES: "semaines", "weeks";
+    T_UNE_HEURE: "heure", "hour";
+    T_DES_HEURES: "heures", "hours";
+    T_MINUTE: "minute", "minute";
+    T_MINUTES: "minutes", "minutes";
+    T_SECONDE: "seconde", "second";
+    T_SECONDES: "secondes", "seconds";
+    R_PLACE[3]: "Au-dessus de {0}, {1}, à {2} du sol", "Over {0}, {1}, {2} above the ground";
+    R_LOIN[2]: "Près de {0}, à {1} d'altitude", "Near {0}, {1} up";
+    R_HEURE[2]: "Le {0}, {1} UTC", "{0}, {1} UTC";
+
     // Mesures
     IMAGES_PAR_SECONDE[1]: "{0} images/s", "{0} frames/s";
     PERIODE[2]: "période {0} ms, pire {1}", "period {0} ms, worst {1}";
@@ -182,6 +225,7 @@ textes! {
     T_MOLETTE: "Molette", "Wheel";
     T_CLIC: "Clic sur un corps", "Click on a body";
     T_CHAMP: "[X]  [Z]", "[X]  [Z]";
+    T_ENTREE: "Entrée", "Enter";
     T_ESPACE: "Espace", "Space";
     T_ECHAP: "Échap", "Esc";
 
@@ -213,6 +257,7 @@ textes! {
     A_FILMER: "filmer le jeu, sans les textes ; Y encore pour finir", "record the game, without the texts; Y again to stop";
     A_NOTER: "noter cette vue et les 30 s d'avant : à coller dans le chat", "save this view and the 30 s before it: ready to paste in the chat";
     A_CADRAN: "montrer, cacher le cap, la vitesse et la position", "show, hide heading, speed and position";
+    A_TARS: "parler à TARS : où aller, quand, quoi montrer", "talk to TARS: where to go, when, what to show";
     A_MASQUER: "masquer les textes, mesures, plein écran", "hide the texts, measurements, full screen";
     A_ACCUEIL: "accueil : départs, sauvegarde, réglages, quitter", "home: starts, saved game, settings, quit";
     A_FERMER: "fermer cette aide", "close this help";
@@ -224,7 +269,10 @@ mod essais {
     use std::collections::BTreeMap;
 
     /// Ceux qui se disent vraiment pareil.
-    const PAREILS: [&str; 12] = [
+    const PAREILS: [&str; 15] = [
+        "T_INVITE",
+        "T_MINUTE",
+        "T_MINUTES",
         "NORD",
         "EST",
         "SUD",
