@@ -113,6 +113,8 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-045 · Couleurs du Mont-Blanc et de Toulon : l'IGN en France, l'ESA ailleurs.** Accord de Sam, 31 décembre 2026, donné à la coordination et relu dans ses mots : « 1 : oui, 2 : oui », puis « oui » pour le poids. Il accepte le téléchargement des images Sentinel-2 du 26 septembre 2023, 3,93 Go pour les deux lieux, et la publication des nouvelles couleurs de ces deux lieux une fois refaites et vérifiées. Sans swisstopo ni photo large de l'IGN hors de France, dont l'origine n'est pas connue. L'archive du Mont-Blanc en ligne reste en place jusqu'à son remplacement, crédits corrigés. Complète D-040 ; tout autre lieu attend encore un accord propre.
 
+**D-046 · Publier le relief de Toulon avec sa couleur.** Accord de Sam, 1er janvier 2027, donné à la coordination et relu dans ses mots : « oui, publie », en réponse à la question sur ce relief. 282 337 568 octets, `7e89f2b3…4d966`, la version sans fausses collines en mer ; `toulon-relief-1` ne doit pas servir. IGN, LiDAR HD et RGE ALTI, Licence Ouverte 2.0, et fond Copernicus WorldDEM-90. Les deux fichiers partent ensemble, une fois la couleur refaite et vérifiée. Complète D-040 et D-045.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |
