@@ -3,6 +3,7 @@
 //! Un parcours se regarde : il dit ce qu'il essaie, ce qu'on doit voir et combien de temps il prend. Sans cela, il est
 //! refusé (demande de Sam, 31 décembre 2026).
 
+use crate::accueil;
 use crate::commande::Commande;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +25,8 @@ pub enum Etape {
     /// Oublie les mesures faites jusque-là.
     Mesurer,
     Note(String),
+    /// Ouvre l'accueil, puis s'y déplace comme au clavier.
+    Accueil(Option<accueil::Geste>),
     /// Réglage de l'image, par sa clé.
     Effet(String, String),
     /// Détruit le périphérique graphique : le jeu doit s'en relever.
@@ -125,6 +128,14 @@ pub fn lire(texte: &str, reglage: &dyn Fn(&str, &str) -> bool) -> Result<Parcour
             ("note", n) => Etape::Note(n.into()),
             ("noter", "") => Etape::Noter,
             ("vue", f) if !f.is_empty() => Etape::Vue(f.into()),
+            ("accueil", g) => Etape::Accueil(match g {
+                "" => None,
+                "monter" => Some(accueil::Geste::Monter),
+                "descendre" => Some(accueil::Geste::Descendre),
+                "valider" => Some(accueil::Geste::Valider),
+                "retour" => Some(accueil::Geste::Retour),
+                _ => return Err(faute()),
+            }),
             ("sauver", "") => Etape::Sauver,
             ("ouvrir", "") => Etape::Ouvrir,
             ("mesurer", "") => Etape::Mesurer,
@@ -191,6 +202,7 @@ mod essais {
             "0 etape sans rien à voir",
             "0 etape | rien",
             "duree demain",
+            "0 accueil danser",
         ] {
             assert!(lire(&format!("{TETE}{faux}")).is_err(), "{faux}");
         }

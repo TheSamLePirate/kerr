@@ -45,3 +45,4 @@ KR-26	crates/rendu/tests/scene.rs::les_nuages_naissent_sans_trame	Première imag
 KR-28	crates/rendu/tests/scene.rs::au_loin_aussi_les_nuages_laissent_des_rayons	Toulon à 9 km, le soir : part de lumière que garde l'air lointain, à l'horizon et sur la mer. Défaut : 0,60 et 0,78. Corrigé : 0,73 et 0,90
 KR-29	crates/rendu/tests/scene.rs::l_horizon_ne_coupe_pas_un_nuage	Même vue : plus grand saut du bleu ajouté par l'air au nuage, d'une ligne à la suivante. Défaut : 0,114. Corrigé : 0,024
 KR-30	crates/rendu/tests/scene.rs::une_ombre_lointaine_n_a_pas_de_marches	Ombre à 60 km, grossie : plus fort changement d'une ligne à la suivante, 99e centile. Défaut : 0,29. Corrigé : 0,10
+KR-31	hotes/kerr/src/interface.rs::une_longue_liste_tient_dans_une_petite_fenetre	Fenêtre de 640 × 480 : les 28 lignes de l'aide et les 20 réglages. Défaut : listes de 660 et 586 points de haut. Corrigé : elles se resserrent pour tenir

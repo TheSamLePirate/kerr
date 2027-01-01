@@ -1,0 +1,18 @@
+kerr-vue 1
+scene toulon
+instant 589412402107645586
+pause oui
+vitesse 1
+ancre kerr:terre
+cible kerr:terre
+solidaire oui
+longitude 0.10559241974565693
+latitude 0.7492698478811657
+distance 6368895.6
+champ 1.0471975511965976
+ecart-droite 0
+ecart-haut 1.7453292519943295
+cap 4.886921905584122
+correction 0
+sol 6368195.627401656
+note titre Toulon, les rayons du soir

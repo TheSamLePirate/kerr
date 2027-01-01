@@ -37,6 +37,17 @@ pub fn faire(racine: &Path, scenes: &str, programme: &Path, dossier: &Path) -> R
                 .filter(|a| contenu.join(a).is_file()),
         );
     }
+    // Les départs de l'accueil, pour les scènes emportées.
+    for e in std::fs::read_dir(contenu.join("departs")).map_err(|e| vec![e.to_string()])? {
+        let chemin = e.map_err(|e| vec![e.to_string()])?.path();
+        let emporte = |l: &str| {
+            l.strip_prefix("scene ")
+                .is_some_and(|s| scenes.split(',').any(|n| n == s))
+        };
+        if let (true, Some(nom)) = (lire(&chemin)?.lines().any(emporte), chemin.file_name()) {
+            fichiers.push(format!("departs/{}", nom.to_string_lossy()));
+        }
+    }
     for l in [&mut fichiers, &mut archives] {
         l.sort();
         l.dedup();

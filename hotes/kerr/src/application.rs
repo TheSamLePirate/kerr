@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use kerr_hote::disque::Dossier;
 use kerr_hote::horloge::Horloge;
+use kerr_jeu::accueil::{self, Accueil, Choix, Depart};
 use kerr_jeu::commande::{Commande, lire_date};
 use kerr_jeu::moment::Memoire;
 use kerr_jeu::parcours::Etape;
@@ -138,6 +139,9 @@ struct Application {
     /// Dernier élan transmis à la partie.
     elan: Elan,
     contexte: Contexte,
+    accueil: Option<Accueil>,
+    /// Le joueur a quitté l'accueil au moins une fois : il a une partie à lui.
+    commencee: bool,
     message_jusqu_a: Instant<Monotone>,
     rappel_jusqu_a: Instant<Monotone>,
     /// Départ du parcours, à la première image de la scène.
@@ -212,6 +216,8 @@ pub fn executer(options: Options) -> Result<(), String> {
         souris_prise: false,
         elan: Elan::default(),
         contexte: Contexte::default(),
+        accueil: None,
+        commencee: !options.accueil,
         message_jusqu_a: zero,
         rappel_jusqu_a: zero + Duree::secondes(20),
         depart: None,
@@ -232,6 +238,9 @@ pub fn executer(options: Options) -> Result<(), String> {
         memoire: Memoire::new(Duree::secondes(SOUVENIR), SOUVENIR as usize * 240),
         options,
     };
+    if a.options.accueil {
+        a.ouvrir_accueil();
+    }
     boucle.run_app(&mut a).map_err(|e| e.to_string())?;
     a.fermer();
     a.erreur.map_or(Ok(()), Err)
@@ -501,6 +510,128 @@ impl Application {
         }
     }
 
+    // --- Accueil
+
+    /// Endroits d'où partir : les vues choisies, puis les scènes. Les scènes de validation servent aux essais.
+    fn departs(&self) -> Vec<(String, Depart)> {
+        let contenu = &self.options.contenu;
+        let mut vues: Vec<_> = std::fs::read_dir(contenu.join("departs"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        vues.sort();
+        let scenes = self.scenes();
+        let vues = vues.iter().filter_map(|f| {
+            let v = Vue::lire(&std::fs::read_to_string(f).ok()?).ok()?;
+            let titre = v.note("titre").filter(|_| scenes.contains(&v.scene))?;
+            Some((titre.to_owned(), Depart::Vue(f.display().to_string())))
+        });
+        let scenes = scenes
+            .iter()
+            .filter(|n| !n.starts_with("validation"))
+            .filter_map(|n| {
+                let t = std::fs::read_to_string(contenu.join(format!("scenes/{n}.toml"))).ok()?;
+                let titre = t.lines().find_map(|l| l.strip_prefix("titre = "))?;
+                Some((
+                    titre.trim().trim_matches('"').to_owned(),
+                    Depart::Scene(n.clone()),
+                ))
+            });
+        vues.chain(scenes).collect()
+    }
+
+    fn ouvrir_accueil(&mut self) {
+        self.lacher();
+        self.prendre_souris(false);
+        self.pointeur.bouton = None;
+        self.accueil = Some(Accueil::new(accueil::Etat {
+            commencee: self.commencee,
+            sauvegarde: self.options.sauvegardes.join(FICHIER).is_file(),
+            departs: self.departs(),
+        }));
+    }
+
+    fn fermer_accueil(&mut self) {
+        self.accueil = None;
+        if !self.commencee {
+            self.commencee = true;
+            self.rappel_jusqu_a = self.horloge.maintenant() + Duree::secondes(20);
+        }
+    }
+
+    /// L'aide et les réglages s'ouvrent par-dessus, et le rendent en se fermant.
+    fn accueil_devant(&self) -> bool {
+        self.accueil.is_some() && !self.reglages_ouverts && !self.contexte.aide
+    }
+
+    fn geste_d_accueil(&mut self, boucle: &ActiveEventLoop, g: accueil::Geste) {
+        let Some(c) = self.accueil.as_mut().and_then(|a| a.geste(g)) else {
+            return;
+        };
+        match c {
+            Choix::Continuer => self.fermer_accueil(),
+            Choix::Rouvrir => {
+                self.fermer_accueil();
+                self.rouvrir();
+            }
+            Choix::Partir(d) => {
+                self.fermer_accueil();
+                match d {
+                    Depart::Scene(n) => self.changer_scene(&n, false),
+                    Depart::Vue(f) => self.partir_d_une_vue(Path::new(&f)),
+                }
+            }
+            Choix::Sauvegarder => {
+                self.sauvegarder();
+                if let (Some(a), Some(_)) = (&mut self.accueil, &self.sauvee) {
+                    a.sauvee();
+                }
+            }
+            Choix::Reglages => self.basculer_reglages(),
+            Choix::Aide => self.contexte.aide = true,
+            Choix::PleinEcran => self.plein_ecran(),
+            Choix::Quitter => boucle.exit(),
+        }
+    }
+
+    fn touche_d_accueil(&mut self, boucle: &ActiveEventLoop, e: &KeyEvent) {
+        let g = match e.logical_key.as_ref() {
+            Key::Named(NamedKey::ArrowUp) => accueil::Geste::Monter,
+            Key::Named(NamedKey::ArrowDown) => accueil::Geste::Descendre,
+            _ if e.repeat => return,
+            Key::Named(NamedKey::Enter) => accueil::Geste::Valider,
+            Key::Named(NamedKey::Escape) => accueil::Geste::Retour,
+            Key::Named(NamedKey::F11) => return self.plein_ecran(),
+            Key::Character("q") if self.modificateurs.super_key() => return boucle.exit(),
+            // Un test se signale de partout.
+            Key::Character("b") => return self.signaler(),
+            _ => return,
+        };
+        self.geste_d_accueil(boucle, g);
+    }
+
+    fn ligne_visee(&self) -> Option<usize> {
+        let (g, a) = (self.gpu.as_ref()?, self.accueil.as_ref()?);
+        let (t, p) = (g.surface.taille(), self.pointeur.place);
+        let e = g.fenetre.scale_factor() as f32;
+        let n = a.montrer().0.len();
+        interface::ligne_de_l_accueil(n, (t.0 as f32, t.1 as f32), e, (p.x as f32, p.y as f32))
+    }
+
+    /// L'endroit et l'heure d'une vue, avec les réglages du joueur.
+    fn partir_d_une_vue(&mut self, f: &Path) {
+        let lue = std::fs::read_to_string(f)
+            .map_err(|e| e.to_string())
+            .and_then(|t| Vue::lire(&t))
+            .and_then(|v| rouvrir_vue(&self.options.contenu, &v));
+        match lue {
+            Ok(p) => self.remplacer(p, false),
+            Err(e) => self.echouer(format!("{} : {e}", f.display())),
+        }
+    }
+
     fn ouvrir_vue(&mut self, f: &Path) {
         let lue = std::fs::read_to_string(f)
             .map_err(|e| e.to_string())
@@ -536,7 +667,10 @@ impl Application {
             KeyCode::ArrowUp | KeyCode::ArrowDown | KeyCode::ArrowLeft | KeyCode::ArrowRight
         );
         // Une touche qui se relâche se relâche toujours. Enfoncée, elle peut servir à autre chose.
-        let ailleurs = self.contexte.saisie.is_some() || self.commande() || (fleche && self.reglages_ouverts);
+        let ailleurs = self.contexte.saisie.is_some()
+            || self.commande()
+            || self.accueil.is_some()
+            || (fleche && self.reglages_ouverts);
         if enfoncee && ailleurs {
             return false;
         }
@@ -593,6 +727,9 @@ impl Application {
     fn touche(&mut self, boucle: &ActiveEventLoop, e: &KeyEvent) {
         if self.tenir(e) || e.state != ElementState::Pressed {
             return;
+        }
+        if self.accueil_devant() {
+            return self.touche_d_accueil(boucle, e);
         }
         if self.contexte.saisie.is_some() {
             return self.saisir(e);
@@ -664,12 +801,8 @@ impl Application {
                     self.prendre_souris(false);
                 } else if self.contexte.aide {
                     self.contexte.aide = false;
-                } else if self
-                    .gpu
-                    .as_ref()
-                    .is_some_and(|g| g.fenetre.fullscreen().is_some())
-                {
-                    self.plein_ecran();
+                } else {
+                    self.ouvrir_accueil();
                 }
             }
             Key::Character(c) => match c.to_lowercase().as_str() {
@@ -812,6 +945,13 @@ impl Application {
 
     fn bouger(&mut self, place: PhysicalPosition<f64>) {
         let avant = std::mem::replace(&mut self.pointeur.place, place);
+        if self.accueil.is_some() {
+            let ligne = self.ligne_visee().filter(|_| self.accueil_devant());
+            if let (Some(a), Some(i)) = (&mut self.accueil, ligne) {
+                a.viser(i);
+            }
+            return;
+        }
         let (Some(b), Some(g)) = (self.pointeur.bouton, &self.gpu) else {
             return;
         };
@@ -837,7 +977,17 @@ impl Application {
         self.commander(Commande::Geste(g));
     }
 
-    fn appuyer(&mut self, bouton: MouseButton, etat: ElementState) {
+    fn appuyer(&mut self, boucle: &ActiveEventLoop, bouton: MouseButton, etat: ElementState) {
+        if self.accueil.is_some() {
+            let ligne = self.ligne_visee().filter(|_| self.accueil_devant());
+            if (bouton, etat) == (MouseButton::Left, ElementState::Pressed)
+                && let (Some(a), Some(i)) = (&mut self.accueil, ligne)
+            {
+                a.viser(i);
+                self.geste_d_accueil(boucle, accueil::Geste::Valider);
+            }
+            return;
+        }
         if etat == ElementState::Pressed {
             self.pointeur.bouton = Some(bouton);
             self.pointeur.chemin = 0.0;
@@ -897,6 +1047,8 @@ impl Application {
                 Etape::Ecran(f) => self.photo = Some((f, true)),
                 Etape::Noter => self.vue_a_noter = true,
                 Etape::Vue(f) => self.ouvrir_vue(Path::new(&f)),
+                Etape::Accueil(None) => self.ouvrir_accueil(),
+                Etape::Accueil(Some(g)) => self.geste_d_accueil(boucle, g),
                 Etape::Sauver => self.sauvegarder(),
                 Etape::Ouvrir => self.rouvrir(),
                 Etape::Scene(s) => self.changer_scene(&s, true),
@@ -1044,6 +1196,11 @@ impl Application {
         }
         self.contexte.rappel = debut < self.rappel_jusqu_a;
         self.contexte.test = self.bandeau();
+        self.contexte.accueil = self
+            .accueil
+            .as_ref()
+            .filter(|_| self.accueil_devant())
+            .map(Accueil::montrer);
         self.contexte.mesures = self.mesures.as_ref().map(Mesures::lignes);
         let Some(g) = &mut self.gpu else { return Ok(()) };
         self.image += 1;
@@ -1072,7 +1229,11 @@ impl Application {
         let taille = g.surface.taille();
         let e = g.fenetre.scale_factor() as f32;
         let mut page = Page::default();
-        if self.contexte.chargement.is_none() || !self.contexte.masquee || self.contexte.test.is_some() {
+        if self.contexte.chargement.is_none()
+            || !self.contexte.masquee
+            || self.contexte.test.is_some()
+            || self.contexte.accueil.is_some()
+        {
             let t = self.partie.tableau(&cliche);
             let noms: Vec<String> = self
                 .partie
@@ -1434,7 +1595,8 @@ impl ApplicationHandler for Application {
                 }
                 self.bouger(position);
             }
-            WindowEvent::MouseInput { state, button, .. } => self.appuyer(button, state),
+            WindowEvent::MouseInput { state, button, .. } => self.appuyer(boucle, button, state),
+            WindowEvent::MouseWheel { .. } | WindowEvent::PinchGesture { .. } if self.accueil.is_some() => {}
             WindowEvent::MouseWheel { delta, .. } => {
                 self.recevoir_geste();
                 let crans = match delta {

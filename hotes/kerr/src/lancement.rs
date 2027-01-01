@@ -23,6 +23,8 @@ pub struct Options {
     /// Vue notée à rouvrir, à la place du départ de la scène.
     pub vue: Option<Vue>,
     pub releve: Option<PathBuf>,
+    /// Rien n'a été demandé : le jeu s'ouvre sur son accueil.
+    pub accueil: bool,
 }
 
 /// À côté du programme pour un paquet, sinon dans le dépôt pendant le développement.
@@ -56,6 +58,7 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
         parcours: Parcours::default(),
         vue: None,
         releve: None,
+        accueil: true,
     };
     for a in args {
         let Some((k, v)) = a.split_once('=') else {
@@ -69,9 +72,11 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
                     Some((l.parse().ok()?, h.parse().ok()?))
                 });
                 o.vue = Some(v);
+                o.accueil = false;
                 continue;
             }
             o.scene = a.clone();
+            o.accueil = false;
             continue;
         };
         match k {
@@ -94,6 +99,7 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
             "parcours" => {
                 let t = std::fs::read_to_string(Path::new(v)).map_err(|e| format!("{v} : {e}"))?;
                 o.parcours = parcours::lire(&t, &|cle, valeur| Reglages::default().poser(cle, valeur))?;
+                o.accueil = false;
             }
             "devant" => o.devant = v == "oui",
             "avance" => {

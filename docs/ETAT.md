@@ -83,6 +83,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Vue notée par V et rouverte à l'identique ; caméra conduite au clavier et à la souris, de l'orbite au sol et à la Lune | Fait. Prouvé sans écran, essayé par Sam le 31 décembre : « c'est bien » |
 | Lumière : rayons crépusculaires, brume mesurée, ombre des nuages (jusqu'à 200 km) et des montagnes dans l'air, exposition locale | Fait. Essayé par Sam le 31 décembre : les rayons lui plaisent. Non mesuré sur kerr-mini ; fluidité en plein écran à remesurer à froid (KR-25) |
 | Trente dernières secondes gardées avec chaque vue notée, et refilmées image par image (C06, V-05 et V-06) | Écrit, prouvé au bit près sans écran, essayé dans la fenêtre. Attend l'essai de Sam |
+| Accueil : départs, sauvegarde, réglages, aide, plein écran, quitter ; clavier et souris (X01, X02) | Première version écrite, prouvée sans écran et jouée dans la fenêtre. Attend l'essai de Sam |
 | Vidéo encodée en direct pendant le jeu (C06, V-01 et V-13) | Non commencé. Aucune bibliothèque sûre trouvée pour l'encodeur matériel des deux systèmes. Voie à éprouver : `AVAssetWriter` sur Mac, `MediaTranscoder` ou Media Foundation sous Windows, dans un seul paquet isolé où `unsafe` serait permis et relu. À trancher avant d'écrire |
 
 ## À vérifier sur kerr-mini quand Sam le rendra

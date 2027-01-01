@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Un accueil
+
+- **Contribution.** J04, titre et départs, première version (X01 et X02 du plan). Lancé seul, le jeu s'ouvre sur un accueil posé devant le monde vivant. Commencer ici ou reprendre, choisir un départ parmi onze, sauvegarder, rouvrir, régler l'image, lire les touches, plein écran, quitter. Clavier ou souris. Échap y ramène de partout (D-047).
+- **Départs.** Les fichiers à double-cliquer des dossiers d'essai deviennent des lignes de l'accueil. Quatre vues notées dans `contenu/departs`, puis les scènes. Elles n'imposent plus leurs réglages d'image.
+- **Construction.** Le modèle est dans `crates/jeu/src/accueil.rs`, sans fenêtre ni fichier : il rend un choix, l'application l'exécute. Les parcours de test le conduisent par `accueil`, `accueil descendre`, `accueil valider`.
+- **Preuve.** Toutes les places possibles explorées, pour les huit états de départ : chaque choix s'atteint, rien ne se propose qui ne puisse se faire, Échap ramène au monde en deux fois au plus, et la première ligne ne change jamais rien. Chaque ligne se touche là où elle se dessine, en trois tailles de fenêtre. Chaque départ s'ouvre. Joué dans la fenêtre, avec le bandeau.
+- **KR-31, trouvé en route, corrigé.** Dans une petite fenêtre, l'aide et les réglages sortaient de l'écran.
+- **Limites.** Conduit au clavier dans la fenêtre par un parcours ; clic et survol prouvés par le calcul, pas encore essayés à la main. En français seulement. Une partie non sauvegardée se quitte sans question, comme avant.
+
 ## 2027-01-01 · J04 · Moins de rayons dans les nuages unis : éprouvé, écarté
 
 - **L'idée.** Là où un nuage est uni, ne calculer qu'un carré de rayons sur deux, en alternance, et garder l'image d'avant pour l'autre. Même vue et même machine que l'entrée « Où part le temps ».

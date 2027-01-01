@@ -516,3 +516,20 @@ fn tenir_avant_mene_a_la_lune_et_s_y_arrete() {
         "{d:?}"
     );
 }
+
+/// Chaque départ proposé à l'accueil s'ouvre, porte un titre, et ne touche pas aux réglages du joueur.
+#[test]
+fn chaque_depart_s_ouvre() {
+    let dossier = format!("{}/../../contenu/departs", env!("CARGO_MANIFEST_DIR"));
+    let mut n = 0;
+    for e in std::fs::read_dir(dossier).unwrap() {
+        let f = e.unwrap().path();
+        let v = Vue::lire(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        assert!(v.note("titre").is_some_and(|t| !t.is_empty()), "{f:?}");
+        assert!(v.reglages.is_empty(), "{f:?}");
+        let mut p = Partie::depuis_vue(&v, IdSession(1), &lire).unwrap();
+        attendre(&mut p, 2);
+        n += 1;
+    }
+    assert!(n >= 4, "{n} départs");
+}
