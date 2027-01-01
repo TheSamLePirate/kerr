@@ -24,6 +24,8 @@ pub struct Options {
     /// Vue notée à rouvrir, à la place du départ de la scène.
     pub vue: Option<Vue>,
     pub releve: Option<PathBuf>,
+    /// Volume demandé, en centièmes. Sans lui, un test n'ouvre pas la carte son.
+    pub son: Option<u8>,
     /// Langue demandée. Sinon, celle que le joueur a choisie, ou celle du système.
     pub langue: Option<Langue>,
     /// Rien n'a été demandé : le jeu s'ouvre sur son accueil.
@@ -61,6 +63,7 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
         parcours: Parcours::default(),
         vue: None,
         releve: None,
+        son: None,
         langue: None,
         accueil: true,
     };
@@ -113,6 +116,7 @@ fn lire_options(args: &[String]) -> Result<Options, String> {
                     _ => return Err("avance=1 ou avance=2 attendu".into()),
                 }
             }
+            "son" => o.son = Some(crate::son::Son::lire(v).ok_or("son=0 à son=100 attendu")?),
             "langue" => o.langue = Some(Langue::lire(v).ok_or("langue=fr ou langue=en attendu")?),
             "releve" => o.releve = Some(v.into()),
             _ => return Err(format!("clé inconnue : {k}")),

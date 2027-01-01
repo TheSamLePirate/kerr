@@ -22,6 +22,7 @@ kerr-monde = { path = "crates/monde" }
 kerr-rendu = { path = "crates/rendu" }
 kerr-services = { path = "crates/services" }
 kerr-session = { path = "crates/session" }
+kerr-son = { path = "crates/son" }
 kerr-suite = { path = "crates/suite" }
 kerr-simulation = { path = "crates/simulation" }
 # Fonctions mathématiques en Rust pur : mêmes bits sur Mac et Windows (docs/DECISIONS.md, D-003).
@@ -40,6 +41,8 @@ winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] 
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "bitflags", "NSArray", "NSDictionary", "NSError", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }
 # Langues préférées, demandées au système.
 sys-locale = { version = "=0.3.2", default-features = false }
+# Sortie audio : CoreAudio et WASAPI.
+cpal = { version = "=0.18.2", default-features = false }
 # Encodeur vidéo du Mac. Seul `kerr-film` s'en sert (docs/DECISIONS.md, D-049).
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
 objc2-av-foundation = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-media", "objc2-core-video", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings"] }

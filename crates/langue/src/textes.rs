@@ -18,6 +18,8 @@ textes! {
     SAUVEGARDER: "Sauvegarder", "Save";
     ROUVRIR_LA_SAUVEGARDE: "Rouvrir la sauvegarde", "Load the saved game";
     REGLER_L_IMAGE: "Régler l'image", "Picture settings";
+    SON[1]: "Son : {0} %", "Sound: {0}%";
+    SON_COUPE: "Son : coupé", "Sound: off";
     TOUCHES: "Touches", "Keys";
     PLEIN_ECRAN: "Plein écran", "Full screen";
     /// Écrit dans les deux langues : il se retrouve même quand on ne lit pas celle de l'écran.

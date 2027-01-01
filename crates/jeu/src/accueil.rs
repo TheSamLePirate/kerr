@@ -23,6 +23,8 @@ pub enum Choix {
     Reglages,
     Aide,
     PleinEcran,
+    /// Passer au volume suivant.
+    Son,
     /// Passer à l'autre langue.
     Langue,
     Quitter,
@@ -39,6 +41,8 @@ pub enum Geste {
 /// Ce qui est écrit sur une ligne.
 enum Nom<'a> {
     Dit(Texte),
+    /// Le son, et son volume en centièmes.
+    Son(u8),
     Donne(&'a Titre),
 }
 
@@ -56,6 +60,8 @@ pub struct Etat {
     pub commencee: bool,
     /// Une sauvegarde existe.
     pub sauvegarde: bool,
+    /// Volume du son, en centièmes.
+    pub son: u8,
     /// Titre et endroit, dans l'ordre à montrer.
     pub departs: Vec<(Titre, Depart)>,
 }
@@ -107,16 +113,15 @@ impl Accueil {
                 Ligne::Faire(Choix::Rouvrir),
             ));
         }
-        l.extend(
-            [
-                (textes::REGLER_L_IMAGE, Choix::Reglages),
-                (textes::TOUCHES, Choix::Aide),
-                (textes::PLEIN_ECRAN, Choix::PleinEcran),
-                (textes::LANGUE, Choix::Langue),
-                (textes::QUITTER, Choix::Quitter),
-            ]
-            .map(|(t, c)| (Nom::Dit(t), Ligne::Faire(c))),
-        );
+        let dit = |t, c| (Nom::Dit(t), Ligne::Faire(c));
+        l.extend([
+            dit(textes::REGLER_L_IMAGE, Choix::Reglages),
+            (Nom::Son(e.son), Ligne::Faire(Choix::Son)),
+            dit(textes::TOUCHES, Choix::Aide),
+            dit(textes::PLEIN_ECRAN, Choix::PleinEcran),
+            dit(textes::LANGUE, Choix::Langue),
+            dit(textes::QUITTER, Choix::Quitter),
+        ]);
         l
     }
 
@@ -124,21 +129,29 @@ impl Accueil {
     pub fn montrer(&self, l: Langue) -> (Vec<String>, usize) {
         let dire = |(n, _): (Nom<'_>, Ligne)| match n {
             Nom::Dit(t) => t.dire(l).to_owned(),
+            Nom::Son(0) => textes::SON_COUPE.dire(l).to_owned(),
+            Nom::Son(v) => textes::SON.avec(l, [&v]),
             Nom::Donne(t) => t.dire(l).to_owned(),
         };
         (self.lignes().into_iter().map(dire).collect(), self.rang)
     }
 
-    /// Le pointeur est sur cette ligne.
-    pub fn viser(&mut self, rang: usize) {
-        if rang < self.lignes().len() {
+    /// Le pointeur est sur cette ligne. Vrai : elle n'était pas la choisie.
+    pub fn viser(&mut self, rang: usize) -> bool {
+        let autre = rang != self.rang && rang < self.lignes().len();
+        if autre {
             self.rang = rang;
         }
+        autre
     }
 
     /// Une sauvegarde vient d'être écrite. La ligne en plus se place sous celle qu'on vient de choisir : rien ne glisse sous la main.
     pub fn sauvee(&mut self) {
         self.etat.sauvegarde = true;
+    }
+
+    pub fn regler_le_son(&mut self, volume: u8) {
+        self.etat.son = volume;
     }
 
     pub fn geste(&mut self, g: Geste) -> Option<Choix> {
@@ -184,6 +197,7 @@ mod essais {
             .map(|i| Etat {
                 commencee: i & 1 != 0,
                 sauvegarde: i & 2 != 0,
+                son: 60,
                 departs: if i & 4 != 0 { departs.clone() } else { Vec::new() },
             })
             .collect()
@@ -224,6 +238,7 @@ mod essais {
                 Choix::Reglages,
                 Choix::Aide,
                 Choix::PleinEcran,
+                Choix::Son,
                 Choix::Langue,
                 Choix::Quitter,
             ] {
