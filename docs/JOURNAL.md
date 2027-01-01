@@ -12,6 +12,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Coût**, vue immobile, M1 Max, 1 920 × 1 080, un seul passage : 8,7 au lieu de 8,9 ms à 20 km, 8,5 au lieu de 9,0 à 9 km.
 - **Trouvé par la campagne, corrigé avant l'envoi.** Quand l'air se calcule point par point, le sol revenait à l'ancien calcul : deux programmes qui doivent donner la même image différaient de 15 niveaux. La carte sert maintenant au sol dans les deux cas, écart 0,06 niveau au plus.
 - **Vol sous les nuages, non concluant.** `kerr-essai-4` et cette version, en plein écran, en A B B A, mais le Mac était bridé par la chaleur, sa fréquence allant de 950 à 1 280 MHz : 34,7 et 33,8 images par seconde contre 28,0 et 32,5. À refaire à froid avant d'en dire quoi que ce soit.
+- **Refait à froid, 1 h 40.** Mac frais, fréquence constante à 1 293 MHz, même ordre : 50, 43 et 40 images par seconde immobile, sous les nuages et à la sortie, les mêmes dans les deux versions au dixième près. Les ombres lointaines ne coûtent rien de mesurable, vue en mouvement comprise. L'écart du premier essai venait de la chaleur.
 - **Limites.** En gros plan, une ombre lointaine est plus douce qu'avant : ses cases font 780 m. Au-delà de 200 km, le grand cache reste seul.
 
 ## 2027-01-01 · J04 · Lumière lointaine : l'air s'arrête au nuage, et son ombre va jusqu'à deux cents kilomètres
