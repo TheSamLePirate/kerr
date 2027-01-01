@@ -5,9 +5,6 @@ use std::io;
 
 use kerr_langue::{Langue, Texte, textes};
 
-/// Fichier de la langue choisie, à côté des sauvegardes.
-pub const FICHIER: &str = "langue.txt";
-
 /// Première langue du système que le jeu parle.
 pub fn du_systeme() -> Langue {
     Langue::preferee(sys_locale::get_locales())

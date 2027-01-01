@@ -5,8 +5,10 @@ use std::io;
 
 use kerr_jeu::commande::{Commande, VITESSES, lire_date};
 use kerr_jeu::partie::{ErreurOuverture, Partie, RefusPartie};
+use kerr_jeu::vol::Allure;
 use kerr_jeu::vue::Vue;
 use kerr_langue::Langue;
+use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::math::{atan2, hypot};
 use kerr_mesures::temps::{DateUtc, Duree, QualiteUtc};
@@ -540,30 +542,87 @@ fn chaque_depart_s_ouvre() {
     assert!(n >= 4, "{n} départs");
 }
 
-/// L'oreille : du vide à l'air, puis une vitesse qui ne dépend pas de la rotation de la Terre.
+fn vue_de_depart(f: &str) -> Vue {
+    let f = format!("{}/../../contenu/departs/{f}", env!("CARGO_MANIFEST_DIR"));
+    Vue::lire(&std::fs::read_to_string(f).unwrap()).unwrap()
+}
+
+/// Du vide à l'air, puis une vitesse par rapport au sol : la rotation de la Terre ne compte pas.
 #[test]
-fn l_oreille_passe_du_vide_a_l_air() {
-    let v = |f: &str| {
-        let f = format!("{}/../../contenu/departs/{f}", env!("CARGO_MANIFEST_DIR"));
-        Vue::lire(&std::fs::read_to_string(f).unwrap()).unwrap()
-    };
-    let entendre = |p: &mut Partie| {
+fn le_vol_dit_l_air_et_la_vitesse() {
+    let voler = |p: &mut Partie| {
         let c = p.cliche(Duree::ZERO).unwrap();
-        p.oreille(&c)
+        p.vol(&c).unwrap()
     };
-    // Loin au-dessus : rien.
+    // Loin au-dessus, puis sur un corps sans air : rien.
     let mut p = Partie::commencer("terre-lune", IdSession(1), &lire).unwrap();
-    assert_eq!(entendre(&mut p).air, 0.0);
-    // Près du sol de Toulon : presque tout l'air, quelques mètres de haut.
-    let mut bas = Partie::depuis_vue(&v("1-toulon-rayons-du-soir.txt"), IdSession(1), &lire).unwrap();
-    let o = entendre(&mut bas);
-    assert!((0.9..=1.0).contains(&o.air), "{o:?}");
-    // Le temps passe, la caméra tourne avec la Terre : l'air ne souffle pas à 340 m/s pour autant.
+    assert_eq!(voler(&mut p).air, 0.0);
+    let mut lune = Partie::commencer("lune-seule", IdSession(1), &lire).unwrap();
+    assert_eq!(voler(&mut lune).air, 0.0);
+    // Près du sol de Toulon : presque tout l'air, et la place des cartes.
+    let mut bas =
+        Partie::depuis_vue(&vue_de_depart("1-toulon-rayons-du-soir.txt"), IdSession(1), &lire).unwrap();
+    let v = voler(&mut bas);
+    assert!((0.9..=1.0).contains(&v.air), "{v:?}");
+    assert!(
+        (v.latitude - 43.12).abs() < 0.1 && (v.longitude - 6.05).abs() < 0.1,
+        "{v:?}"
+    );
+    let mut a = Allure::default();
+    a.suivre(Some(&v), 1.0, false);
+    assert_eq!(a.vitesse.norme(), 0.0, "la première image ne dit pas de vitesse");
     bas.commander(Commande::Pause(false)).unwrap();
     attendre(&mut bas, 2);
-    let apres = entendre(&mut bas);
-    assert!((apres.place - o.place).norme() < 0.5, "{o:?} {apres:?}");
-    // Une scène sans air.
-    let mut lune = Partie::commencer("lune-seule", IdSession(1), &lire).unwrap();
-    assert_eq!(entendre(&mut lune).air, 0.0);
+    a.suivre(Some(&voler(&mut bas)), 2.0, false);
+    assert!(a.vitesse.norme() < 0.2, "{a:?}");
+}
+
+/// Un lieu, un regard et un geste connus d'avance, lus sur le cadran.
+#[test]
+fn le_cadran_dit_vrai() {
+    use kerr_mesures::longueur::Metres;
+    let mut v = vue_de_depart("1-toulon-rayons-du-soir.txt");
+    v.pause = true;
+    let lire_a = |cap: f64, leve: f64, nord: f64, distance: f64| {
+        let mut w = v.clone();
+        w.point.cap = Radians(cap.to_radians());
+        // Zéro regarde le centre du corps ; un quart de tour, l'horizon.
+        w.point.ecart = (Radians(0.0), Radians((90.0 + leve).to_radians()));
+        w.point.latitude = Radians(w.point.latitude.0 + nord);
+        w.point.distance = Metres(w.point.distance.0 + distance);
+        let mut p = Partie::depuis_vue(&w, IdSession(1), &lire).unwrap();
+        let c = p.cliche(Duree::ZERO).unwrap();
+        p.vol(&c).unwrap()
+    };
+    let depart = lire_a(0.0, 0.0, 0.0, 0.0);
+    // Le cap de la caméra se compte depuis le nord, vers l'est : le cadran lit le même, même presque à la verticale.
+    for (cap, leve) in [
+        (0.0, 20.0),
+        (90.0, 0.0),
+        (200.0, -45.0),
+        (300.0, -89.0),
+        (45.0, 89.0),
+    ] {
+        let l = lire_a(cap, leve, 0.0, 0.0);
+        let ecart = (l.cap - cap + 180.0).rem_euclid(360.0) - 180.0;
+        assert!(ecart.abs() < 0.3, "{cap}, {leve} : {}", l.cap);
+        // La verticale des cartes n'est pas tout à fait celle du centre : jusqu'à 0,2°.
+        assert!((l.assiette - leve).abs() < 0.3, "{leve} : {}", l.assiette);
+    }
+    // Cent mètres au nord en une seconde, puis dix mètres plus haut.
+    let mut a = Allure::default();
+    a.suivre(Some(&depart), 1.0, false);
+    a.suivre(Some(&lire_a(0.0, 0.0, 100.0 / 6_368_000.0, 0.0)), 1.0, false);
+    assert!(
+        (a.vitesse.y - 100.0).abs() < 1.0 && a.vitesse.x.abs() < 0.1,
+        "{a:?}"
+    );
+    assert!(a.lue.y > 90.0 && a.lue.y < a.vitesse.y, "{a:?}");
+    let mut a = Allure::default();
+    a.suivre(Some(&depart), 1.0, false);
+    a.suivre(Some(&lire_a(0.0, 0.0, 0.0, 10.0)), 1.0, false);
+    assert!((a.vitesse.z - 10.0).abs() < 0.1, "{a:?}");
+    // Un saut n'est pas un mouvement.
+    a.suivre(Some(&depart), 1.0, true);
+    assert_eq!(a.lue.norme(), 0.0);
 }

@@ -87,6 +87,7 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Définition qui cède sous 30 images par seconde, et revient (D-048) | Fait, joué dans la fenêtre. Attend l'essai de Sam |
 | Langues : français et anglais, choix à l'accueil, langue du système au premier lancement (X02) | Fait, joué dans la fenêtre. Attend l'essai de Sam |
 | Son : vent selon la vitesse et l'air, silence dans le vide, sons d'interface, volume à l'accueil (X04, base) | Écrit, prouvé sur les échantillons. Attend l'oreille de Sam |
+| Cadran de vol sous 200 km : boussole, cap, vitesse, montée, position ; touche U. Préférences du joueur dans un fichier (X04, base) | Fait, joué dans la fenêtre. Attend l'essai de Sam |
 | Vidéo encodée en direct pendant le jeu (C06, V-01 et V-13) | Écrite sur Mac, touche Y, HEVC par l'encodeur du système. 0,1 ms par image en 1 920 × 1 080 sur M1 Max, aucune image manquée par sa faute. Son compris. Reste : Windows |
 
 ## À vérifier sur kerr-mini quand Sam le rendra
@@ -125,5 +126,5 @@ Sam a réservé le Mac mini à deux autres sessions le 31 décembre 2026 au soir
 
 ## Suite proposée
 
-1. J04 : suite du direct vidéo ([contrat C06](../../analyse-refonte-kerr/plan-rust/08-creation.md)), puis profils, fenêtres, instruments, TARS local, automatisation.
+1. J04 : suite du direct vidéo ([contrat C06](../../analyse-refonte-kerr/plan-rust/08-creation.md)), puis fenêtres, TARS local, automatisation.
 2. J00 en parallèle : confronter les menus vivants du jeu au registre.

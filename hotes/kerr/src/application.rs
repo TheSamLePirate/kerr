@@ -12,6 +12,7 @@ use kerr_jeu::commande::{Commande, lire_date};
 use kerr_jeu::moment::Memoire;
 use kerr_jeu::parcours::Etape;
 use kerr_jeu::partie::{Partie, RefusPartie};
+use kerr_jeu::vol::Allure;
 use kerr_jeu::vue::Vue;
 use kerr_langue::{Langue, Texte, Titre, textes};
 use kerr_mesures::identite::Nom;
@@ -47,7 +48,8 @@ use crate::mains::Mains;
 use crate::mesures::{Image, Mesures};
 use crate::mots::{self, Panne};
 use crate::pertes::Pertes;
-use crate::son::{self, Son};
+use crate::preferences::{self, Preferences};
+use crate::son::Son;
 use crate::souplesse::Souplesse;
 
 const FICHIER: &str = "partie.kerr";
@@ -146,7 +148,9 @@ struct Application {
     /// Dernier élan transmis à la partie.
     elan: Elan,
     contexte: Contexte,
+    preferences: Preferences,
     son: Son,
+    allure: Allure,
     /// La fenêtre a le clavier : sinon le jeu se tait.
     devant: bool,
     accueil: Option<Accueil>,
@@ -202,26 +206,22 @@ pub fn executer(options: Options) -> Result<(), String> {
         .filter(|_| options.parcours.est_vide())
         .and_then(|d| stockage::relire(&d, reglages::FICHIER, |o| String::from_utf8(o.to_vec()).ok()))
         .map_or_else(Reglages::default, |(t, _)| Reglages::lire(&t));
-    // Un test parle français, sauf demande : ses images se comparent.
-    let gardee = Dossier::ouvrir(&options.sauvegardes)
+    // Un test parle français, sauf demande, et montre le cadran : ses images se comparent.
+    let preferences = Dossier::ouvrir(&options.sauvegardes)
         .ok()
         .filter(|_| options.parcours.est_vide())
-        .and_then(|d| stockage::relire(&d, mots::FICHIER, |o| Langue::lire(std::str::from_utf8(o).ok()?)))
-        .map(|(l, _)| l);
-    let langue = options.langue.or(gardee).unwrap_or_else(|| {
+        .and_then(|d| stockage::relire(&d, preferences::FICHIER, |o| String::from_utf8(o.to_vec()).ok()))
+        .map_or_else(Preferences::default, |(t, _)| Preferences::lire(&t));
+    let langue = options.langue.or(preferences.langue).unwrap_or_else(|| {
         if options.parcours.est_vide() {
             mots::du_systeme()
         } else {
             Langue::default()
         }
     });
-    // Un test se tait : il tourne aussi la nuit.
-    let garde = Dossier::ouvrir(&options.sauvegardes)
-        .ok()
-        .and_then(|d| stockage::relire(&d, son::FICHIER, |o| Son::lire(std::str::from_utf8(o).ok()?)))
-        .map_or(son::VOLUMES[0], |(v, _)| v);
+    // Il se tait aussi : il tourne la nuit.
     let muet = !options.parcours.est_vide() && options.son.is_none();
-    let son = Son::new(options.son.unwrap_or(garde), muet);
+    let son = Son::new(options.son.unwrap_or(preferences.son), muet);
     // Une vue notée vient avec les siens.
     let mut reglages = options.vue.as_ref().map_or(reglages, reglages_de);
     // Une définition qui change toute seule fausserait les mesures d'un test. Il peut la demander.
@@ -256,7 +256,9 @@ pub fn executer(options: Options) -> Result<(), String> {
             langue,
             ..Contexte::default()
         },
+        preferences,
         son,
+        allure: Allure::default(),
         devant: true,
         accueil: None,
         commencee: !options.accueil,
@@ -666,7 +668,8 @@ impl Application {
         self.contexte.langue = l;
         self.contexte.message = None;
         self.appliquer_reglages();
-        self.garder(mots::FICHIER, l.code());
+        self.preferences.langue = Some(l);
+        self.garder_les_preferences();
     }
 
     fn changer_de_volume(&mut self) {
@@ -675,13 +678,15 @@ impl Application {
         if let Some(a) = &mut self.accueil {
             a.regler_le_son(v);
         }
-        self.garder(son::FICHIER, &v.to_string());
+        self.preferences.son = v;
+        self.garder_les_preferences();
     }
 
-    /// Garde un petit réglage pour la prochaine fois.
-    fn garder(&mut self, fichier: &str, texte: &str) {
-        let r = Dossier::ouvrir(&self.options.sauvegardes)
-            .and_then(|mut d| stockage::publier(&mut d, fichier, "jeu", texte.as_bytes(), |_| true));
+    fn garder_les_preferences(&mut self) {
+        let texte = self.preferences.ecrire();
+        let r = Dossier::ouvrir(&self.options.sauvegardes).and_then(|mut d| {
+            stockage::publier(&mut d, preferences::FICHIER, "jeu", texte.as_bytes(), |_| true)
+        });
         if let Err(e) = r {
             self.echouer(&Panne::fichier(textes::REGLAGES_NON_GARDES, &e));
         }
@@ -936,6 +941,10 @@ impl Application {
                 "n" => self.commander(Commande::Depart),
                 "b" => self.signaler(),
                 "y" => self.filmer(!self.filme),
+                "u" => {
+                    self.preferences.cadran ^= true;
+                    self.garder_les_preferences();
+                }
                 "v" => self.vue_a_noter = true,
                 "p" => self.photo = Some((self.nom_de_photo(), false)),
                 "i" => self.contexte.masquee = !self.contexte.masquee,
@@ -1342,9 +1351,13 @@ impl Application {
             }
         };
         let saut = self.coupe || self.contexte.chargement.is_some();
-        let entendu = self
-            .son
-            .suivre(&self.partie.oreille(&cliche), dt.en_secondes(), self.devant, saut);
+        let vol = self.partie.vol(&cliche);
+        self.allure.suivre(vol.as_ref(), dt.en_secondes(), saut);
+        let vitesse = self.allure.vitesse.norme();
+        let entendu = self.son.suivre(vol.as_ref(), vitesse, self.devant);
+        self.contexte.cadran = vol
+            .filter(|_| self.preferences.cadran)
+            .map(|v| (v, self.allure.lue));
         if self.contexte.message.is_some() && debut > self.message_jusqu_a {
             self.contexte.message = None;
         }

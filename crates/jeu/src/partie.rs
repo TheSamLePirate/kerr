@@ -3,13 +3,13 @@
 use std::sync::Arc;
 
 use kerr_contenu::ErreurContenu;
-use kerr_contenu::scene::{Apparence, Lire, Scene};
+use kerr_contenu::scene::{Lire, Scene};
 use kerr_langue::Titre;
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::{HauteurEllipsoidale, Metres};
-use kerr_mesures::math::{atan2, exp, hypot};
-use kerr_mesures::repere::{Position, Vec3};
+use kerr_mesures::math::{atan2, hypot};
+use kerr_mesures::repere::Position;
 use kerr_mesures::temps::{DateUtc, Duree, Instant, QualiteUtc, Tai};
 use kerr_mesures::unite::Unite;
 use kerr_monde::figure::Geodesique;
@@ -64,17 +64,6 @@ impl From<ErreurContenu> for ErreurOuverture {
     fn from(e: ErreurContenu) -> Self {
         Self::Contenu(e)
     }
-}
-
-/// Ce que l'oreille, à la place de la caméra, a autour d'elle.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Oreille {
-    /// Densité de l'air, 1 au niveau de la mer. Zéro dans le vide.
-    pub air: f64,
-    /// Place dans les axes du corps qui porte l'air [m] : sa vitesse est celle de l'oreille dans un air qui tourne avec lui.
-    pub place: Vec3,
-    /// Hauteur au-dessus du sol connu, sinon de l'ellipsoïde [m].
-    pub hauteur: f64,
 }
 
 /// Ce que l'interface affiche. Elle ne lit rien d'autre.
@@ -417,40 +406,6 @@ impl Partie {
             .figure
             .depuis_corps_fixe(camera)
             .map_or(vu.vers.norme() - vu.rayons.0, |g| g.hauteur.0.0)
-    }
-
-    /// L'air du corps le plus proche qui en porte.
-    pub fn oreille(&self, c: &Cliche) -> Oreille {
-        let porte = |i: &usize| match &self.scene.corps[*i].apparence {
-            Apparence::Tellurique { atmosphere, .. } => Some((*i, atmosphere)),
-            _ => None,
-        };
-        let proche = (0..c.corps.len())
-            .filter_map(|i| porte(&i))
-            .min_by(|a, b| c.corps[a.0].vers.norme().total_cmp(&c.corps[b.0].vers.norme()));
-        let Some((i, a)) = proche else {
-            return Oreille {
-                air: 0.0,
-                place: Vec3::default(),
-                hauteur: 0.0,
-            };
-        };
-        let vu = &c.corps[i];
-        let altitude = self.altitude(i, vu);
-        let sol = self
-            .pilote
-            .sol()
-            .filter(|_| self.rang_ancre() == i)
-            .map(|s| vu.vers.norme() - s);
-        Oreille {
-            air: if altitude > a.sommet {
-                0.0
-            } else {
-                exp(-altitude.max(0.0) / a.hauteur_molecules)
-            },
-            place: vu.axes.appliquer(-vu.vers),
-            hauteur: sol.unwrap_or(altitude).max(0.0),
-        }
     }
 
     pub fn tableau(&self, c: &Cliche) -> Tableau {
