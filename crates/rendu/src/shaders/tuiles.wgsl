@@ -1,4 +1,5 @@
-// Lecture des tuiles fines. Une table dit quelles tuiles sont là, et laquelle chacune remplace. Réglage d'une carte : x premier niveau, y dernier niveau, z 1 si la carte a des tuiles.
+// Lecture des tuiles fines. Une table dit quelles tuiles sont là, et laquelle chacune remplace. Réglage d'une carte : x premier niveau, y dernier niveau, z 1 si la carte a des tuiles,
+// w premier niveau des lieux posés sur la Terre entière, ou zéro.
 
 const TUILE = 512.0;
 const TUILE_MARGE = 8.0;
@@ -116,6 +117,8 @@ struct PlaceTuile {
     presente: bool,
     // Part de la meilleure tuile, face à celle d'avant.
     part: f32,
+    // Niveau de chacune.
+    niveau: vec2u,
     // Couche et place dans la tuile. Couche d'avant négative : aucune.
     couche: vec2i,
     a: vec2f,
@@ -166,6 +169,7 @@ fn placer(rang: u32, l: Lieu, d: vec3f, largeur: f32, reglage: vec4f) -> PlaceTu
     p.couche = vec2i(i32((c >> 8u) & 511u), select(-1, i32((c >> 17u) & 511u), ((c >> 30u) & 1u) == 1u));
     p.part = index_tuiles[rang].couches[p.couche.x].x;
     let nb = (c >> 26u) & 15u;
+    p.niveau = vec2u(u32(niveau), nb);
     p.a = (ranger(l, u32(niveau)).dans * TUILE + TUILE_MARGE) / TUILE_GRANDE;
     p.b = (ranger(l, nb).dans * TUILE + TUILE_MARGE) / TUILE_GRANDE;
     p.echelle = vec2f(exp2(f32(niveau)), exp2(f32(nb))) * (TUILE / TUILE_GRANDE);
@@ -210,6 +214,31 @@ fn lire_large(rang: u32, pile: texture_2d_array<f32>, s: sampler, l: Lieu, large
     return vec2f(textureSampleLevel(pile, s, (ici.dans * TUILE + TUILE_MARGE) / TUILE_GRANDE, couche, 0.0).r, 1.0);
 }
 
+// Un lieu et la Terre entière n'ont pas été photographiés le même jour : ni la même neige, ni la même teinte. Passer de l'une à l'autre d'un
+// coup se voyait de l'orbite. La photo du lieu garde d'abord la teinte de la Terre, puis prend la sienne en trois doublements de finesse.
+// Son détail n'y perd rien : seule change la couleur moyenne des points de la Terre entière. `fin`, `long` : axes du point d'image [rad].
+const PASSAGE = 3.0;
+fn teinte_de_la_terre(rang: u32, pile: texture_2d_array<f32>, s: sampler, l: Lieu, d: vec3f, fin: f32, long: f32, reglage: vec4f) -> vec3f {
+    let lieu = reglage.w;
+    let x = (log2(0.5 * PI / TUILE / fin) - (lieu - 1.0)) / PASSAGE;
+    if lieu <= 0.0 || x >= 1.0 {
+        return vec3f(1.0);
+    }
+    let terre = placer(rang, l, d, 0.5 * PI / TUILE / exp2(lieu - 1.0), vec4f(reglage.x, lieu - 1.0, reglage.zw));
+    let c = chercher(rang, l.face, ranger(l, u32(lieu)).tuile, u32(lieu));
+    if !terre.presente || (c >> 31u) == 0u {
+        return vec3f(1.0);
+    }
+    // Les deux se lisent à la même largeur, et la tuile du lieu n'a que deux niveaux réduits.
+    let ecart = min(lieu - f32(terre.niveau.x), 2.0);
+    let flou = clamp(log2(long * TUILE * exp2(f32(terre.niveau.x)) / (0.5 * PI)), 0.0, 2.0 - ecart);
+    let place = (ranger(l, u32(lieu)).dans * TUILE + TUILE_MARGE) / TUILE_GRANDE;
+    let la = textureSampleLevel(pile, s, terre.a, terre.couche.x, flou).rgb;
+    let ici = textureSampleLevel(pile, s, place, i32((c >> 8u) & 511u), flou + ecart).rgb;
+    let part = 1.0 - smoothstep(0.0, 1.0, x);
+    return pow(clamp((la + 0.004) / (ici + 0.004), vec3f(0.1), vec3f(10.0)), vec3f(part));
+}
+
 // Côté d'un point de la dernière tuile lue par `lire_fine` [rad]. Zéro : aucune.
 var<private> POINT_LU: f32 = 0.0;
 // Couleur fine en rgb, sa part en a. ex et ey : empreinte du point d'image.
@@ -228,11 +257,20 @@ fn lire_fine(rang: u32, pile: texture_2d_array<f32>, s: sampler, l: Lieu, d: vec
     let gx = borner(glisser(p, ex), glisser(p, ey), p.echelle.x);
     let gy = borner(glisser(p, ey), glisser(p, ex), p.echelle.x);
     var c = textureSampleGrad(pile, s, p.a, p.couche.x, gx * p.echelle.x, gy * p.echelle.x).rgb;
+    var teinte = vec3f(1.0);
+    if reglage.w > 0.0 && f32(p.niveau.x) >= reglage.w {
+        teinte = teinte_de_la_terre(rang, pile, s, l, d, fin, max(length(ex), length(ey)), reglage);
+        c = min(c * teinte, vec3f(1.0));
+    }
     if p.part < 1.0 {
         if p.couche.y < 0 {
             return vec4f(c, part * p.part);
         }
-        c = mix(textureSampleGrad(pile, s, p.b, p.couche.y, gx * p.echelle.y, gy * p.echelle.y).rgb, c, p.part);
+        var avant = textureSampleGrad(pile, s, p.b, p.couche.y, gx * p.echelle.y, gy * p.echelle.y).rgb;
+        if f32(p.niveau.y) >= reglage.w {
+            avant = min(avant * teinte, vec3f(1.0));
+        }
+        c = mix(avant, c, p.part);
     }
     return vec4f(c, part);
 }
