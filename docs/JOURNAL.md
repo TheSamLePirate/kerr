@@ -18,7 +18,8 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Preuve.** Descente rejouée de 350 à 50 km, sans nuages, avec la Terre à 305 m : au passage, 5,3 % au pire au Mont-Blanc au lieu de 79,8 ; à Toulon aucun saut de lumière au lieu de 39,5 %. Un seul saut reste plus bas au-dessus de 7 % : 15 %, les ombres au nord du mont Blanc, déjà là.
 - **Essai** `un_lieu_prend_sa_teinte_peu_a_peu` : un lieu vert sur une Terre rouge, 220 altitudes. Plus fort pas 0,018 ; 0,855 avec le défaut remis.
 - **Trouvé par cet essai.** Ma première version limitait l'écart entre les deux photos à dix, et laissait une petite marche à l'entrée. Limite portée à trente.
-- **Coût**, M1 Max, 1 920 × 1 080 à 66 %, deux essais de chaque : à 120 km, nuages compris, 6,98 ms au lieu de 6,91 ; en oblique à 30 km, 4,12 au lieu de 4,04. À 120 km sans nuages, trop dispersé pour conclure.
+- **Deux témoins demandés par Kerr Rust.** Quand le lieu et la Terre ont la même teinte, rien ne bouge : 0,0001 au plus. Les glaciers d'Aletsch restent blancs, regardés sans puis avec à 180, 90, 45 et 20 km.
+- **Coût**, M1 Max au calme, 1 920 × 1 080 à 66 %, nuages compris, quatre films de 90 images sans et quatre avec, alternés. Milieu des médianes : 7,05 ms au lieu de 6,96 à 270 km, 6,90 au lieu de 6,87 à 120 km, 6,08 au lieu de 6,00 à 60 km. Deux films isolés, un de chaque côté, ont pris 3 à 4 ms de plus sans cause trouvée.
 - **Limites.** La teinte de la Terre descend plus bas qu'avant : ses défauts aussi, d'où la reprise de l'eau des lacs. Coût non mesuré sur kerr-mini.
 
 ## 2027-01-01 · J04 · Le relief à 30 m autour du Mont-Blanc et de Toulon
