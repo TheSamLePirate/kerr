@@ -1,5 +1,5 @@
 # Fabrique le sol fin de la Terre sur GitHub, à la main seulement. Recette : `contenu/fabrique/terre.py`.
-# Résultat en préversion `tuiles-terre` : regardé, puis inscrit dans FINES.tsv.
+# Résultat en préversion `tuiles-terre-2` : regardé, puis inscrit dans FINES.tsv.
 name: Tuiles de la Terre
 on: workflow_dispatch
 permissions:
@@ -20,7 +20,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: |
           mkdir -p travail
-          curl -fsSL -o travail/terre-jour.ktui https://github.com/TheSamLePirate/kerr/releases/download/tuiles-1/terre-jour.ktui
+          for f in terre-jour terre-eau; do curl -fsSL -o travail/$f.ktui https://github.com/TheSamLePirate/kerr/releases/download/tuiles-1/$f.ktui; done
           uv run --with numpy==2.3.5 --with pillow==12.1.0 --with rasterio --with scipy contenu/fabrique/terre.py travail sortie
       - name: Publier la préversion
         env:
@@ -28,5 +28,5 @@ jobs:
         run: |
           cd sortie && sha256sum *.ktui | tee terre-jour.sha256 && ls -l
           [ "$(stat -c %s terre-jour.ktui)" -lt 2147483648 ]
-          gh release view tuiles-terre -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create tuiles-terre -R "$GITHUB_REPOSITORY" --prerelease --latest=false --title "Tuiles de la Terre, à contrôler" --notes "Fabriquées par contenu/fabrique/terre.py, révision $GITHUB_SHA. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021), processed by ESA WorldCover consortium."
-          gh release upload tuiles-terre -R "$GITHUB_REPOSITORY" --clobber terre-jour.ktui terre-jour.sha256
+          gh release view tuiles-terre-2 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create tuiles-terre-2 -R "$GITHUB_REPOSITORY" --prerelease --latest=false --title "Tuiles de la Terre, à contrôler" --notes "Fabriquées par contenu/fabrique/terre.py, révision $GITHUB_SHA. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021), processed by ESA WorldCover consortium."
+          gh release upload tuiles-terre-2 -R "$GITHUB_REPOSITORY" --clobber terre-jour.ktui terre-jour.sha256

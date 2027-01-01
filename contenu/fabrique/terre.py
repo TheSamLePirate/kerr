@@ -2,7 +2,7 @@
 
     python contenu/fabrique/terre.py <travail> <sortie>
 
-`<travail>/terre-jour.ktui` : tuiles Blue Marble à 1 222 et 611 m, publiées avec la version `tuiles-1`.
+`<travail>/terre-jour.ktui` et `terre-eau.ktui` : tuiles Blue Marble et masque des eaux, à 1 222 et 611 m, publiés avec la version `tuiles-1`.
 
 Couleur du sol : composition annuelle Sentinel-2 d'ESA WorldCover 2021 (CC BY 4.0), lue dans ses aperçus à 297 m. Elle est
 accordée à Blue Marble sur des régions de 80 km : un voile ou une saison différente change peu la clarté, et rien ne se voit au
@@ -12,7 +12,8 @@ niveau à 611 m suffit.
 
 Terre et eau se traitent à part, sinon la mer assombrit la côte et l'inverse. Sentinel-2 dit où passe le rivage, par le proche
 infrarouge que l'eau absorbe. L'eau garde la couleur de Blue Marble : vagues, reflets et bords d'image de Sentinel-2 n'y
-entrent pas.
+entrent pas. Cette couleur se lit à 611 m, sur l'eau franche la plus proche : lue à 2,4 km, un lac de moins de 12 km de large n'en avait pas,
+et le Léman devenait une tache brune (KR-34, 1er janvier 2027).
 """
 import concurrent.futures as cf, functools, io, os, pathlib, re, struct, sys, time, urllib.request
 import numpy as np
@@ -104,7 +105,7 @@ def accord():
         w = v[ici]
         x, y, z = w.T
         s_, t_, m = [(-z, -y, x), (z, -y, -x), (x, z, y), (x, -z, -y), (x, -y, z), (-x, -y, -z)][f]
-        sol, _, large = face_de_base(f)
+        sol, _, _, large = face_de_base(f)
         n = sol.shape[0]
         X, Y = (s_ / m + 1) / 2 * n - .5, (t_ / m + 1) / 2 * n - .5
         b[ici] = bilineaire(sol, X[None], Y[None], False)[0]
@@ -135,10 +136,10 @@ def bilineaire(m, x, y, tour):
 
 
 class Archive:
-    """Tuiles Blue Marble déjà publiées, niveaux 4 et 5."""
+    """Tuiles déjà publiées, niveaux 4 et 5."""
 
-    def __init__(self):
-        self.o = np.memmap(TRAVAIL / "terre-jour.ktui", np.uint8, "r")
+    def __init__(self, nom):
+        self.o = np.memmap(TRAVAIL / nom, np.uint8, "r")
         assert struct.unpack("<5I", self.o[4:24].tobytes()) == (1, COTE, MARGE, 4, 2)
 
     def octets(self, n, f, y, x):
@@ -156,16 +157,17 @@ class SeulSol:
 
 
 def preparer():
-    global S2, GENRE, ACCORD, ARCHIVE
+    global S2, GENRE, ACCORD, ARCHIVE, EAUX
     S2 = np.memmap(TRAVAIL / "s2.u16", np.uint16, "r", shape=FORME)
     GENRE = np.memmap(TRAVAIL / "genre.u8", np.uint8, "r", shape=FORME[:2])
     ACCORD = np.load(TRAVAIL / "accord.npy", mmap_mode="r")
-    ARCHIVE = Archive()
+    ARCHIVE, EAUX = Archive("terre-jour.ktui"), Archive("terre-eau.ktui")
 
 
 @functools.lru_cache(2)
 def face_de_base(f):
-    """Carte de base séparée : le sol prolongé sous l'eau, l'eau prolongée sous le sol, sur quelques points."""
+    """Carte de base séparée : le sol prolongé sous l'eau, l'eau prolongée sous le sol, sur quelques points. Puis la part que l'eau n'a pas
+    trouvée, où elle reste un mélange, et la part d'eau alentour."""
     from scipy.ndimage import gaussian_filter, minimum_filter
     c = lineaire(Image.open(BASE / f"{FACES[f]}.jpg").convert("RGB"))
     eau = np.asarray(Image.open(EAU / f"{FACES[f]}.jpg").convert("L"), np.float32) / 255
@@ -181,13 +183,14 @@ def face_de_base(f):
             sur = np.minimum(p * 8, 1) * reste
             o += q / np.maximum(p, 1e-6)[..., None] * sur[..., None]
             reste -= sur
-        return o + c * reste[..., None]
+        return o + c * reste[..., None], reste[..., None]
 
-    return seul(1 - eau), seul(eau), gaussian_filter(eau, 2)[..., None]
+    mer, reste = seul(eau)
+    return seul(1 - eau)[0], mer, reste, gaussian_filter(eau, 2)[..., None]
 
 
 def base(f, n, y, x):
-    """Couleurs du sol et de l'eau sous cette tuile, et part d'eau alentour."""
+    """`face_de_base` sous cette tuile."""
     i = np.arange(-MARGE, COTE + MARGE) + .5
     k = face_de_base(f)[0].shape[0] / (COTE << n)
     X, Y = np.meshgrid((x * COTE + i) * k - .5, (y * COTE + i) * k - .5)
@@ -205,6 +208,57 @@ def fine_blue_marble(f, n, y, x):
     i = np.arange(-MARGE, COTE + MARGE) + .5
     X, Y = np.meshgrid(((x & 1) * COTE + i) / 2 + MARGE - .5, ((y & 1) * COTE + i) / 2 + MARGE - .5)
     return bilineaire(m, X, Y, False)
+
+
+def moyenne(a, r):
+    """Moyenne glissante carrée, de rayon r, zéro au dehors."""
+    for axe in (0, 1):
+        s = np.cumsum(np.pad(a, [(r + 1, r) if k == axe else (0, 0) for k in range(a.ndim)]), axe, dtype=np.float64)
+        n = s.shape[axe]
+        a = ((np.take(s, range(2 * r + 1, n), axe) - np.take(s, range(n - 2 * r - 1), axe)) / (2 * r + 1)).astype(np.float32)
+    return a
+
+
+# Points à 611 m lus autour d'une tuile : la place de chercher l'eau la plus proche.
+ALENTOUR = 40
+
+
+@functools.lru_cache(4)
+def eau_a_611_m(f, y, x):
+    """Couleur de l'eau franche la plus proche, autour d'une tuile de niveau 5, puis la confiance qu'on lui fait, de 0 à 1."""
+    L = COTE + 2 * ALENTOUR
+    c, eau = np.zeros((3 * COTE, 3 * COTE, 3), np.float32), np.zeros((3 * COTE, 3 * COTE), np.float32)
+    for j in range(3):
+        for i in range(3):
+            b, a = y + j - 1, x + i - 1
+            if not (0 <= b < 32 and 0 <= a < 32):
+                continue
+            jour, mer = ARCHIVE.octets(5, f, b, a), EAUX.octets(5, f, b, a)
+            if jour and mer:
+                ou, dans = np.s_[j * COTE:(j + 1) * COTE, i * COTE:(i + 1) * COTE], np.s_[MARGE:-MARGE, MARGE:-MARGE]
+                c[ou] = lineaire(Image.open(io.BytesIO(jour)).convert("RGB"))[dans]
+                eau[ou] = np.asarray(Image.open(io.BytesIO(mer)).convert("L"), np.float32)[dans] / 255
+    dedans = np.s_[COTE - ALENTOUR:2 * COTE + ALENTOUR, COTE - ALENTOUR:2 * COTE + ALENTOUR]
+    c, eau = c[dedans], (eau[dedans] > .98).astype(np.float32)
+    # Un point du rivage est un mélange : il ne sert de modèle qu'aux eaux trop étroites pour mieux.
+    franche = (moyenne(eau, 1) > .99).astype(np.float32)
+    o, reste = c * franche[..., None], 1 - franche
+    for w, r, fois in ((franche, 1, 9), (franche, 2, 25), (franche, 5, 121), (eau, 1, 9), (eau, 5, 121), (franche, 14, 841)):
+        p = moyenne(w, r)
+        sur = np.minimum(p * fois / 2, 1) * reste
+        o += moyenne(c * w[..., None], r) / np.maximum(p, 1e-6)[..., None] * sur[..., None]
+        reste = reste - sur
+    assert o.shape == (L, L, 3)
+    return np.concatenate([o / np.maximum(1 - reste, 1e-3)[..., None], 1 - reste[..., None]], -1)
+
+
+def eau_proche(f, n, y, x):
+    """La même, sur les points d'une tuile."""
+    k = 1 << (n - 5)
+    i = np.arange(-MARGE, COTE + MARGE) + .5
+    X, Y = np.meshgrid(((x % k) * COTE + i) / k + ALENTOUR - .5, ((y % k) * COTE + i) / k + ALENTOUR - .5)
+    v = bilineaire(eau_a_611_m(f, y // k, x // k), X, Y, False)
+    return v[..., :3], v[..., 3:]
 
 
 def fabriquer(t):
@@ -232,9 +286,12 @@ def fabriquer(t):
     if not (sol + mer).any():
         return ARCHIVE.octets(5, f, y, x) if n == 5 else b""
     ancien = fine_blue_marble(f, n, y, x)
-    _, b_mer, large = base(f, n, y, x)
+    _, b_mer, reste, large = base(f, n, y, x)
     if ancien is None:
         ancien = b_mer
+    proche, sure = eau_proche(f, n, y, x)
+    # Près de la mer et des grands lacs, la couleur lue à 2,4 km est déjà la bonne.
+    b_mer = b_mer + (proche - b_mer) * sure * np.clip(reste * 4, 0, 1)
     # Au large, l'eau de Blue Marble telle quelle : le bord des images de Sentinel-2 ne s'y voit pas.
     b_mer = b_mer + (ancien - b_mer) * np.clip((large - .9) / .09, 0, 1)
     sol, mer, couleur = sol / prises ** 2, mer / prises ** 2, couleur / np.maximum(sol, 1)
