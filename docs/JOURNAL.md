@@ -2,6 +2,25 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Toulon en ligne, relief et couleur
+
+- **Publié**, accords D-045 et D-046 : `tuiles-toulon`. Couleur, 1 005 368 350 octets, `f7f4ad97…6aaaf`. Relief, 282 337 568 octets, `7e89f2b3…4d966`.
+- **Contrôlé avant.** Empreintes recalculées. Sources par niveau relues : IGN, Sentinel-2 et le fond à 305 m, rien d'autre. Vues comparées avec la version d'avant : plus de liseré turquoise le long de la côte, ni de carré gris en mer.
+- **Joué dans l'application**, de l'orbite au sol et retour, 1 920 × 1 080 à 66 %, M1 Max : 109 à 120 images par seconde selon l'étape, 4 images manquées à 60 par seconde au pire, sur 1 200.
+- **Contrôlé après.** Téléchargement neuf par `contenu/telecharger.sh`, dans un dossier vide : les deux fichiers sont identiques.
+- **La base navale est en gros carrés.** La source l'est déjà, et l'ancienne version aussi ; le port civil voisin est net. Sans doute une zone interdite de prise de vue aérienne : la règle existe, mais je n'ai pas trouvé de texte qui nomme Toulon. Laissée telle quelle.
+- **Limites.** Non mesuré sur kerr-mini.
+
+## 2027-01-01 · J04 · Toulon refait, et sa mer
+
+- **Toulon suit la règle du Mont-Blanc** : photos fines de l'IGN au cœur, le passage de Sentinel-2 du 26 septembre 2023 autour, et chaque niveau large réduit des plus fins. Les plaines trop rouges et les halos turquoise le long des côtes ont disparu.
+- **Trouvé en regardant les vues.** Un carré gris de 400 m en mer, au large de Giens : un seul point clair de la Terre à 305 m, recopié tel quel là où affleurent les rochers des Fourmigues. Il était déjà dans la première version.
+- **Corrigé** (`rejoindre`, `au_bord`) : le large prend la couleur moyenne de la mer alentour, et ce qui dépasse de l'eau garde sa photo, rochers et bateaux. Sans effet sur le Mont-Blanc, où cette règle ne s'applique nulle part.
+- **Archive**, 1 005 368 350 octets, `f7f4ad97…6aaaf`. Points : IGN 86,5 %, Sentinel-2 11,6 %, Terre à 305 m 1,9 %. Les 7 012 tuiles de mer et les niveaux 7 à 13 ont été refaits après la correction, les autres gardés.
+- **Preuve.** Sauts d'un niveau au suivant : 0,3 % en médiane, 7,2 % au 99e centile, 19,8 % au pire, contre 41 % en médiane au passage au niveau 11 avant. 125 tuiles sur environ 20 000 passent 10 % ; les 122 comptées avant la dernière correction sont toutes au niveau 15, les pires dans la rade, où le Soleil scintille sur une eau sombre.
+- **Descente rejouée sur Toulon**, de 19 à 23,8 s, sans nuages : aucun saut de lumière signalé. Six vues regardées, avant et après, de 250 km à 250 m.
+- **Limites.** L'arsenal et les forts restent en gros carrés, masqués par l'IGN. Coût par image et descente dans l'application, pas mesurés avec cette archive.
+
 ## 2027-01-01 · J04 · Où part le temps sous les gros nuages
 
 Mesures seules, aucun changement du jeu. M1 Max frais, 3 600 × 2 038 à 66 %, vue immobile sous les nuages de Toulon, 80 images par essai. Une variante à la fois, `tout` rejoué au début et à la fin : 18,2 à 18,4 ms.
@@ -63,7 +82,7 @@ Mesures seules, aucun changement du jeu. M1 Max frais, 3 600 × 2 038 à 66 %, v
 - **Règle, la même pour tous les lieux.** L'IGN à partir du niveau 13, en France, où il a vraiment des photos ; Sentinel-2 partout ailleurs et dessous. Plus aucune photo large de l'IGN ni swisstopo n'est lue.
 - **Teinte.** L'IGN étire ses photos : du quart sombre au quart clair, la clarté y est multipliée par 4,2, contre 2,5 pour le satellite. Sentinel-2 prend donc toute la courbe de l'IGN, en sept points par couleur, du noir au blanc de la neige.
 - **Bord des photos.** Il se fond sur 300 m de sol, à tous les niveaux. Compté en points, le fondu devenait une ligne droite dès qu'on s'éloignait.
-- **Mont-Blanc refait**, 530 997 543 octets, `625afa6a…4894e`, pas encore publié. Points : IGN 68,3 %, Sentinel-2 28,2 %, Terre à 305 m 3,6 %. Aucune autre source.
+- **Mont-Blanc refait**, 530 997 543 octets, `625afa6a…4894e`. Points : IGN 68,3 %, Sentinel-2 28,2 %, Terre à 305 m 3,6 %. Aucune autre source.
 - **Preuve.** Deux tuiles sur environ 8 500 sautent de plus de 10 % d'un niveau au suivant, au lieu de 22 : deux photos de l'IGN d'années différentes, près du sommet. 99e centile 2,4 %. Suite de 24,5 à 25,8 s : pire saut de lumière 8,4 %, contre 131,6 % avec la couleur publiée, mesuré avant l'arrivée des rayons. Six vues regardées, avant et après, de 630 km jusqu'au sol.
 - **Fond WorldCover.** La page officielle de l'ESA était en panne à tous mes essais. Texte de citation de leur dépôt : « © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium ». À relire sur leur page.
 
