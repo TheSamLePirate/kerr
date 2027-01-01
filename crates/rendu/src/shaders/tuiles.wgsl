@@ -236,7 +236,7 @@ fn teinte_de_la_terre(rang: u32, pile: texture_2d_array<f32>, s: sampler, l: Lie
     let la = textureSampleLevel(pile, s, terre.a, terre.couche.x, flou).rgb;
     let ici = textureSampleLevel(pile, s, place, i32((c >> 8u) & 511u), flou + ecart).rgb;
     let part = 1.0 - smoothstep(0.0, 1.0, x);
-    return pow(clamp((la + 0.004) / (ici + 0.004), vec3f(0.1), vec3f(10.0)), vec3f(part));
+    return pow(clamp((la + 0.001) / (ici + 0.001), vec3f(0.03), vec3f(30.0)), vec3f(part));
 }
 
 // Côté d'un point de la dernière tuile lue par `lire_fine` [rad]. Zéro : aucune.

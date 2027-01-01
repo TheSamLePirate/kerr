@@ -11,6 +11,15 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Ouverts, inscrits.** KR-32, la coupure droite en Camargue, et KR-33, le saut de teinte vers 270 km. Déjà en ligne avant ces reliefs. Sam a accordé les deux corrections (D-052).
 - **Pourquoi la Terre à 305 m n'était pas en jeu.** Fabriquée le 31 décembre et déposée « à contrôler », elle n'a jamais été contrôlée ni inscrite. Aucune raison écrite : un oubli, pas un refus. Le contrôle fait depuis par la session Terre trouve un défaut : l'eau des lacs de moins de 12 km de large. L'ouest du Léman y est une tache brune, l'étang de Berre a des bords carrés. Elle n'entre donc pas en jeu : recette à corriger, archive à refaire, puis mesure à froid.
 - **Limites.** Non mesuré sur kerr-mini.
+## 2027-01-01 · J04 · Un lieu prend sa teinte peu à peu
+
+- **KR-33.** Vers 270 km d'altitude, la photo d'un lieu remplaçait d'un coup celle de la Terre entière. Ni la même neige, ni la même teinte : 79 % de lumière au pire au Mont-Blanc, 41 % à Toulon.
+- **Corrigé dans le moteur** (`teinte_de_la_terre`, `tuiles.wgsl`), sans refaire aucune image. Là où la photo du lieu commence, le programme lit aussi la même place dans la Terre entière, à la même largeur, et garde sa teinte. Il la relâche sur trois doublements de finesse. Le détail du lieu reste entier, et la règle vaut pour tout lieu à venir.
+- **Preuve.** Descente rejouée de 350 à 50 km, sans nuages, avec la Terre à 305 m : au passage, 5,3 % au pire au Mont-Blanc au lieu de 79,8 ; à Toulon aucun saut de lumière au lieu de 39,5 %. Un seul saut reste plus bas au-dessus de 7 % : 15 %, les ombres au nord du mont Blanc, déjà là.
+- **Essai** `un_lieu_prend_sa_teinte_peu_a_peu` : un lieu vert sur une Terre rouge, 220 altitudes. Plus fort pas 0,018 ; 0,855 avec le défaut remis.
+- **Trouvé par cet essai.** Ma première version limitait l'écart entre les deux photos à dix, et laissait une petite marche à l'entrée. Limite portée à trente.
+- **Coût**, M1 Max, 1 920 × 1 080 à 66 %, deux essais de chaque : à 120 km, nuages compris, 6,98 ms au lieu de 6,91 ; en oblique à 30 km, 4,12 au lieu de 4,04. À 120 km sans nuages, trop dispersé pour conclure.
+- **Limites.** La teinte de la Terre descend plus bas qu'avant : ses défauts aussi, d'où la reprise de l'eau des lacs. Coût non mesuré sur kerr-mini.
 
 ## 2027-01-01 · J04 · Le relief à 30 m autour du Mont-Blanc et de Toulon
 
