@@ -1,7 +1,9 @@
 //! Ce que l'écran dit : une page par image, composée depuis le tableau de la partie. Aucun état, aucune décision.
 
 use kerr_jeu::partie::Tableau;
+use kerr_jeu::vol::Vol;
 use kerr_langue::{Langue, Texte, accorder, avec_article, nombre, textes};
+use kerr_mesures::repere::Vec3;
 use kerr_mesures::temps::QualiteUtc;
 use kerr_rendu::texte::{Couleur, Page, Plume, Police};
 use kerr_vue::cliche::Cliche;
@@ -25,7 +27,7 @@ enum Touche {
 use Touche::{Mot, Signe};
 
 /// Touches, dans l'ordre de l'aide.
-const AIDE: [(Touche, Texte); 29] = [
+const AIDE: [(Touche, Texte); 30] = [
     (Mot(textes::T_DEPLACER), textes::A_DEPLACER),
     (Mot(textes::T_MONTER), textes::A_MONTER),
     (Mot(textes::T_FLECHES), textes::A_FLECHES),
@@ -59,6 +61,7 @@ const AIDE: [(Touche, Texte); 29] = [
     (Signe("P"), textes::A_IMAGE),
     (Signe("Y"), textes::A_FILMER),
     (Signe("V"), textes::A_NOTER),
+    (Signe("U"), textes::A_CADRAN),
     (Signe("I  M  F11"), textes::A_MASQUER),
     (Mot(textes::T_ECHAP), textes::A_ACCUEIL),
     (Signe("H"), textes::A_FERMER),
@@ -95,6 +98,8 @@ pub struct Contexte {
     pub reglages: Option<(Vec<(&'static str, String)>, usize)>,
     pub masquee: bool,
     pub mesures: Option<Vec<String>>,
+    /// Où l'on est, et la vitesse vers l'est, le nord et le haut [m/s].
+    pub cadran: Option<(Vol, Vec3)>,
     /// Durée du film en cours [s].
     pub film: Option<f64>,
     /// Rappel de la touche d'aide, au début.
@@ -315,7 +320,13 @@ pub fn composer(
         }
     } else if !x.masquee {
         etiquettes(&mut p, c, noms, taille, e);
-        tableau(&mut p, plume, (l, t), (marge, haut, taille.1), e);
+        let cadran = x.cadran.as_ref().filter(|(v, _)| v.altitude < CADRAN_MAX);
+        tableau(&mut p, plume, (l, t, cadran), (marge, haut, taille.1), e);
+        if let Some((v, _)) = cadran {
+            // Le témoin du film garde sa place, au-dessus.
+            let y = haut + if x.film.is_some() { 52.0 * e } else { 14.0 * e };
+            boussole(&mut p, plume, l, v.cap, (taille.0 * 0.5, y), e);
+        }
     }
     if let Some(part) = x.chargement {
         let (large, y) = (220.0 * e, taille.1 * 0.5);
@@ -388,7 +399,7 @@ pub fn composer(
 fn tableau(
     p: &mut Page,
     plume: &Plume,
-    (l, t): (Langue, &Tableau),
+    (l, t, cadran): (Langue, &Tableau, Option<&(Vol, Vec3)>),
     (marge, haut, hauteur): (f32, f32, f32),
     e: f32,
 ) {
@@ -432,6 +443,10 @@ fn tableau(
             DOUX,
         ));
     }
+    if let Some((v, allure)) = cadran {
+        lignes.push((14.0, mouvement(l, *allure), DOUX));
+        lignes.push((14.0, lieu(l, v.latitude, v.longitude), DOUX));
+    }
     let suivi = if t.solidaire {
         textes::TOURNE_AVEC_LE_CORPS
     } else {
@@ -451,6 +466,91 @@ fn tableau(
         y += 18.0 * e;
         p.ecrire(Police::Texte, corps * e, (marge, y), texte, couleur);
     }
+}
+
+/// Plus haut [m], le cap et la vitesse par rapport au sol ne disent plus rien d'utile.
+const CADRAN_MAX: f64 = 200e3;
+
+/// « Vitesse 320 km/h, monte à 12 m/s ».
+fn mouvement(l: Langue, v: Vec3) -> String {
+    let sol = kerr_mesures::math::hypot(v.x, v.y);
+    let dire = |v: f64| {
+        let kmh = 3.6 * v;
+        if kmh < 20_000.0 {
+            // Près de l'arrêt, le dernier chiffre tremblerait pour rien.
+            format!("{} km/h", nombre(l, if kmh < 0.5 { 0.0 } else { kmh }, 0))
+        } else {
+            format!("{} km/s", nombre(l, v / 1000.0, 1))
+        }
+    };
+    let mut t = textes::VITESSE.avec(l, [&dire(sol)]);
+    let monte = v.z.abs();
+    if monte >= 0.5 {
+        let quoi = if v.z > 0.0 { textes::MONTE } else { textes::DESCEND };
+        let combien = if monte < 1000.0 {
+            format!("{} m/s", nombre(l, monte, 0))
+        } else {
+            format!("{} km/s", nombre(l, monte / 1000.0, 1))
+        };
+        t += &quoi.avec(l, [&combien]);
+    }
+    t
+}
+
+/// « 43,1023° N   6,0201° E » : dix mètres près.
+fn lieu(l: Langue, latitude: f64, longitude: f64) -> String {
+    let cote = |v: f64, plus: Texte, moins: Texte| {
+        let signe = if v < 0.0 { moins } else { plus };
+        format!("{}° {}", nombre(l, v.abs(), 4), signe.dire(l))
+    };
+    format!(
+        "{}   {}",
+        cote(latitude, textes::NORD, textes::SUD),
+        cote(longitude, textes::EST, textes::OUEST)
+    )
+}
+
+/// Ce que porte la boussole à cette direction [degrés] : un point cardinal, un nombre tous les trente, sinon rien.
+fn graduation(l: Langue, d: i32) -> Option<String> {
+    match d.rem_euclid(360) {
+        0 => Some(textes::NORD.dire(l).into()),
+        90 => Some(textes::EST.dire(l).into()),
+        180 => Some(textes::SUD.dire(l).into()),
+        270 => Some(textes::OUEST.dire(l).into()),
+        d if d % 30 == 0 => Some(d.to_string()),
+        _ => None,
+    }
+}
+
+/// Une règle de quatre-vingt-dix degrés qui défile, effacée vers ses bouts, et le cap dessous.
+fn boussole(p: &mut Page, plume: &Plume, l: Langue, cap: f64, (x, y): (f32, f32), e: f32) {
+    const DEMI: f64 = 45.0;
+    let pas = 4.4 * e;
+    let premier = ((cap - DEMI) / 5.0).ceil() as i32;
+    for i in premier..=((cap + DEMI) / 5.0).floor() as i32 {
+        let d = 5 * i;
+        let ecart = f64::from(d) - cap;
+        let part = 1.0 - (ecart / DEMI).abs() as f32;
+        let voir = (2.5 * part).min(1.0);
+        let gauche = x + ecart as f32 * pas;
+        let nom = graduation(l, d);
+        let h = if d % 10 == 0 { 9.0 * e } else { 5.0 * e };
+        p.remplir(
+            [gauche - 1.5 * e, y, 3.0 * e, h + 1.0 * e],
+            [0.0, 0.0, 0.0, 0.35 * voir],
+        );
+        p.remplir([gauche - 0.5 * e, y, 1.0 * e, h], [0.93, 0.95, 0.98, voir]);
+        if let Some(nom) = nom {
+            let w = plume.largeur(Police::Texte, 12.0 * e, &nom);
+            let c = [DOUX[0], DOUX[1], DOUX[2], voir];
+            p.ecrire(Police::Texte, 12.0 * e, (gauche - 0.5 * w, y + 23.0 * e), nom, c);
+        }
+    }
+    // Le repère, puis le cap exact : 360 se dit 0.
+    p.remplir([x - 1.0 * e, y - 5.0 * e, 2.0 * e, 17.0 * e], ALERTE);
+    let t = format!("{:03}°", cap.round() as i32 % 360);
+    let w = plume.largeur(Police::Chasse, 15.0 * e, &t);
+    p.ecrire(Police::Chasse, 15.0 * e, (x - 0.5 * w, y + 43.0 * e), t, CLAIR);
 }
 
 /// Nom des corps trop petits pour être reconnus.
@@ -625,6 +725,37 @@ mod essais {
             assert_eq!(longueur(Francais, m), fr);
             assert_eq!(longueur(Anglais, m), en);
         }
+    }
+
+    #[test]
+    fn le_cadran_se_lit() {
+        let v = Vec3::new;
+        for (vitesse, fr, en) in [
+            (v(0.05, 0.0, -0.2), "Vitesse 0 km/h", "Speed 0 km/h"),
+            (v(30.0, 40.0, 0.0), "Vitesse 180 km/h", "Speed 180 km/h"),
+            (
+                v(0.0, -300.0, -12.4),
+                "Vitesse 1 080 km/h, descend à 12 m/s",
+                "Speed 1,080 km/h, descending at 12 m/s",
+            ),
+            (
+                v(7800.0, 0.0, 2500.0),
+                "Vitesse 7,8 km/s, monte à 2,5 km/s",
+                "Speed 7.8 km/s, climbing at 2.5 km/s",
+            ),
+        ] {
+            assert_eq!(mouvement(Francais, vitesse), fr);
+            assert_eq!(mouvement(Anglais, vitesse), en);
+        }
+        assert_eq!(lieu(Francais, 43.10234, 6.0201), "43,1023° N   6,0201° E");
+        assert_eq!(lieu(Anglais, -33.9, -70.5), "33.9000° S   70.5000° W");
+        let nom = |d| graduation(Francais, d);
+        assert_eq!(
+            (nom(0), nom(-90), nom(390)),
+            (Some("N".into()), Some("O".into()), Some("30".into()))
+        );
+        assert_eq!((nom(360), nom(45)), (Some("N".into()), None));
+        assert_eq!(graduation(Anglais, 270), Some("W".into()));
     }
 
     #[test]

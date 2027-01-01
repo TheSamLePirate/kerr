@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Un cadran de vol, et les choix du joueur dans un seul fichier
+
+- **Contribution.** J04, instruments de base (X04) pour la caméra libre, sous 200 km : une boussole qui défile en haut, le cap exact, la vitesse par rapport au sol, la montée ou la descente, la latitude et la longitude des cartes. Touche U pour le montrer ou le cacher ; le choix est gardé.
+- **Construction.** `crates/jeu/src/vol.rs` mesure une fois par image où l'on est et comment on va. Le cadran et le son lisent cette même mesure : le vent ne peut plus dire autre chose que la vitesse affichée. Droit vers le sol, le cap devient celui du haut de l'image, sans saut. Un changement de scène n'est pas un mouvement.
+- **Préférences.** Langue, volume et cadran vont dans `preferences.txt`, à part des réglages d'image qui, eux, dépendent de la machine. Une valeur abîmée garde celle d'avant ; une ligne d'une version plus récente est conservée.
+- **Preuve.** Cinq regards connus d'avance, de −89 à 89° : cap et assiette à 0,3° près. Cent mètres au nord, dix vers le haut : lus à 1 % près. La rotation de la Terre ne compte pas. Textes vérifiés dans les deux langues, O et W compris.
+- **Dans la fenêtre**, à Toulon le 21 juin au soir : le Soleil se couche vers 300°, là où la boussole le place.
+- **Limites.** Unités métriques seulement. Pas d'horizon artificiel ni d'instruments d'appareil : ils viennent avec les appareils. À la touche Z, près des nuages, la caméra dépasse 13 000 km/h : c'est l'allure choisie par D-043, maintenant visible.
+
 ## 2027-01-01 · J04 · Les films ont du son
 
 - **Contribution.** C06, le direct : une piste sonore, AAC à deux voix, 48 kHz et 192 kbit/s, à côté de l'image.

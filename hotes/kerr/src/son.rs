@@ -7,12 +7,9 @@ use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
-use kerr_jeu::partie::Oreille;
-use kerr_mesures::repere::Vec3;
+use kerr_jeu::vol::Vol;
 use kerr_son::{Consignes, Etat, Signal, Table};
 
-/// Fichier du volume choisi, à côté des sauvegardes.
-pub const FICHIER: &str = "son.txt";
 /// Volumes proposés, en centièmes, dans l'ordre où l'accueil les fait défiler.
 pub const VOLUMES: [u8; 4] = [60, 100, 0, 30];
 /// Entre deux essais, quand aucune carte son ne répond.
@@ -26,7 +23,6 @@ pub struct Son {
     consignes: Arc<Consignes>,
     /// Le fil du son s'arrête quand ce bout disparaît. Rien : un test, muet.
     fil: Option<Sender<()>>,
-    place: Option<Vec3>,
 }
 
 impl Son {
@@ -46,7 +42,6 @@ impl Son {
             volume: volume.min(100),
             consignes,
             fil,
-            place: None,
         }
     }
 
@@ -59,20 +54,16 @@ impl Son {
         self.consignes.signaler(s);
     }
 
-    /// Ce que l'oreille a autour d'elle à cette image, tel qu'un film l'écoute : à plein volume, et même si le jeu est muet. `ecoute` : la fenêtre est devant. `saut` : la caméra vient d'être posée ailleurs.
-    pub fn suivre(&mut self, o: &Oreille, dt: f64, ecoute: bool, saut: bool) -> Etat {
-        let avant = self.place.replace(o.place);
-        let vitesse = match avant {
-            Some(a) if !saut && dt > 1e-4 => (o.place - a).norme() / dt,
-            _ => 0.0,
-        };
+    /// Ce que l'oreille a autour d'elle à cette image, tel qu'un film l'écoute : à plein volume, et même si le jeu est muet. `vitesse` : dans
+    /// l'air [m/s]. `ecoute` : la fenêtre est devant.
+    pub fn suivre(&mut self, v: Option<&Vol>, vitesse: f64, ecoute: bool) -> Etat {
         // L'oreille compte en rapports : à mi-course, la moitié de la force perçue, pas de la pression.
-        let v = f32::from(self.volume) / 100.0;
-        let volume = if ecoute { v * v } else { 0.0 };
+        let part = f32::from(self.volume) / 100.0;
+        let volume = if ecoute { part * part } else { 0.0 };
         let etat = Etat {
-            air: o.air as f32,
+            air: v.map_or(0.0, |v| v.air) as f32,
             vitesse: vitesse as f32,
-            hauteur: o.hauteur as f32,
+            hauteur: v.map_or(0.0, |v| v.hauteur.unwrap_or(v.altitude).max(0.0)) as f32,
             volume,
             interface: volume,
         };
@@ -88,7 +79,6 @@ impl Son {
 
     /// La fenêtre passe derrière : plus d'image, donc plus de consigne, mais le son doit se taire.
     pub fn taire(&mut self) {
-        self.place = None;
         self.consignes.donner(&Etat::default());
     }
 

@@ -38,6 +38,13 @@ textes! {
     SECONDES_INCONNUES: "Secondes intercalaires futures inconnues", "Future leap seconds unknown";
     ALTITUDE[1]: "Altitude {0}", "Altitude {0}";
     DU_SOL[1]: "À {0} du sol", "{0} above the ground";
+    VITESSE[1]: "Vitesse {0}", "Speed {0}";
+    MONTE[1]: ", monte à {0}", ", climbing at {0}";
+    DESCEND[1]: ", descend à {0}", ", descending at {0}";
+    NORD: "N", "N";
+    EST: "E", "E";
+    SUD: "S", "S";
+    OUEST: "O", "W";
     DEPUIS[2]: "depuis {0}, à {1}", "from {0}, {1} away";
     TOURNE_AVEC_LE_CORPS: "tourne avec le corps", "turning with the body";
     FACE_AUX_ETOILES: "face aux étoiles", "fixed to the stars";
@@ -205,6 +212,7 @@ textes! {
     A_IMAGE: "enregistrer l'image", "save the picture";
     A_FILMER: "filmer le jeu, sans les textes ; Y encore pour finir", "record the game, without the texts; Y again to stop";
     A_NOTER: "noter cette vue et les 30 s d'avant : à coller dans le chat", "save this view and the 30 s before it: ready to paste in the chat";
+    A_CADRAN: "montrer, cacher le cap, la vitesse et la position", "show, hide heading, speed and position";
     A_MASQUER: "masquer les textes, mesures, plein écran", "hide the texts, measurements, full screen";
     A_ACCUEIL: "accueil : départs, sauvegarde, réglages, quitter", "home: starts, saved game, settings, quit";
     A_FERMER: "fermer cette aide", "close this help";
@@ -216,7 +224,10 @@ mod essais {
     use std::collections::BTreeMap;
 
     /// Ceux qui se disent vraiment pareil.
-    const PAREILS: [&str; 9] = [
+    const PAREILS: [&str; 12] = [
+        "NORD",
+        "EST",
+        "SUD",
         "ALTITUDE",
         "MINUTES_COURT",
         "HEURES_COURT",

@@ -31,6 +31,8 @@ mod mots;
 #[cfg(any(target_os = "macos", windows))]
 mod pertes;
 #[cfg(any(target_os = "macos", windows))]
+mod preferences;
+#[cfg(any(target_os = "macos", windows))]
 mod son;
 #[cfg(any(target_os = "macos", windows))]
 mod souplesse;
