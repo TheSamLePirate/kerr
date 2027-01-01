@@ -28,7 +28,7 @@ const MOIS: [&str; 12] = [
 ];
 
 /// Touches, dans l'ordre de l'aide.
-pub const AIDE: [(&str, &str); 28] = [
+pub const AIDE: [(&str, &str); 29] = [
     (
         "Z Q S D",
         "avancer vers où l'on regarde, aller à gauche, reculer, à droite",
@@ -69,6 +69,7 @@ pub const AIDE: [(&str, &str); 28] = [
     ("G", "scène suivante"),
     ("N", "revenir au départ de la scène"),
     ("P", "enregistrer l'image"),
+    ("Y", "filmer le jeu, sans les textes ; Y encore pour finir"),
     ("V", "noter cette vue et les 30 s d'avant : à coller dans le chat"),
     ("I  M  F11", "masquer les textes, mesures, plein écran"),
     ("Échap", "accueil : départs, sauvegarde, réglages, quitter"),
@@ -91,6 +92,8 @@ pub struct Contexte {
     pub reglages: Option<(Vec<(&'static str, String)>, usize)>,
     pub masquee: bool,
     pub mesures: Option<Vec<String>>,
+    /// Durée du film en cours [s].
+    pub film: Option<f64>,
     /// Rappel de la touche d'aide, au début.
     pub rappel: bool,
 }
@@ -114,6 +117,15 @@ pub struct Bandeau {
 pub fn chrono(s: f64) -> String {
     let dixiemes = (s.max(0.0) * 10.0) as u64;
     format!("{}:{:02},{}", dixiemes / 600, dixiemes / 10 % 60, dixiemes % 10)
+}
+
+/// « 40 minutes », « 5 heures » : de quoi décider, pas une promesse.
+pub fn duree_ronde(s: f64) -> String {
+    match (s.max(0.0) / 60.0) as u64 {
+        0 | 1 => "une minute environ".into(),
+        m @ 2..=119 => format!("{m} minutes environ"),
+        m => format!("{} heures environ", m / 60),
+    }
 }
 
 /// Coupe un texte en lignes de cette largeur au plus.
@@ -349,6 +361,20 @@ pub fn composer(
             (taille.0 - marge - w, taille.1 - marge),
             texte,
             DISCRET,
+        );
+    }
+    if let Some(s) = x.film {
+        let texte = format!("Film {}", chrono(s));
+        let (w, c) = (plume.largeur(Police::Chasse, 14.0 * e, &texte), 12.0 * e);
+        let (x0, y0) = ((taille.0 - w - c) * 0.5, haut + 12.0 * e);
+        p.remplir([x0 - 12.0 * e, y0, w + c + 30.0 * e, 28.0 * e], VOILE);
+        p.remplir([x0, y0 + 9.0 * e, 10.0 * e, 10.0 * e], [0.95, 0.20, 0.16, 1.0]);
+        p.ecrire(
+            Police::Chasse,
+            14.0 * e,
+            (x0 + c + 6.0 * e, y0 + 19.0 * e),
+            texte,
+            CLAIR,
         );
     }
     let bas = taille.1 - 64.0 * e;
@@ -623,6 +649,18 @@ mod essais {
         }
         assert_eq!(longueur(3.844e8), "384 400 km");
         assert_eq!(longueur(1.496e11), "149,60 millions de km");
+    }
+
+    #[test]
+    fn durees_rondes() {
+        for (s, t) in [
+            (0.0, "une minute environ"),
+            (150.0, "2 minutes environ"),
+            (7199.0, "119 minutes environ"),
+            (18_500.0, "5 heures environ"),
+        ] {
+            assert_eq!(duree_ronde(s), t);
+        }
     }
 
     /// Dans une fenêtre de 640 × 480, les listes se resserrent. L'aide et les réglages en sortaient par le bas.

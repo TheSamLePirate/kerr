@@ -83,9 +83,9 @@ Seulement ce qui ne dépend d'aucune décision ouverte.
 | Vue notée par V et rouverte à l'identique ; caméra conduite au clavier et à la souris, de l'orbite au sol et à la Lune | Fait. Prouvé sans écran, essayé par Sam le 31 décembre : « c'est bien » |
 | Lumière : rayons crépusculaires, brume mesurée, ombre des nuages (jusqu'à 200 km) et des montagnes dans l'air, exposition locale | Fait. Essayé par Sam le 31 décembre : les rayons lui plaisent. Non mesuré sur kerr-mini ; fluidité en plein écran à remesurer à froid (KR-25) |
 | Trente dernières secondes gardées avec chaque vue notée, et refilmées image par image (C06, V-05 et V-06) | Écrit, prouvé au bit près sans écran, essayé dans la fenêtre. Attend l'essai de Sam |
-| Accueil : départs, sauvegarde, réglages, aide, plein écran, quitter ; clavier et souris (X01, X02) | Première version écrite, prouvée sans écran et jouée dans la fenêtre. Attend l'essai de Sam |
+| Accueil : départs, sauvegarde, réglages, aide, plein écran, quitter ; clavier et souris (X01, X02) | Fait. Essayé par Sam le 1er janvier 2027, clavier et souris : « ok » |
 | Définition qui cède sous 30 images par seconde, et revient (D-048) | Fait, joué dans la fenêtre. Attend l'essai de Sam |
-| Vidéo encodée en direct pendant le jeu (C06, V-01 et V-13) | À écrire. Accord de Sam pour un module isolé où `unsafe` est permis (D-049) : `AVAssetWriter` sur Mac, Media Foundation sous Windows |
+| Vidéo encodée en direct pendant le jeu (C06, V-01 et V-13) | Écrite sur Mac, touche Y, HEVC par l'encodeur du système. 0,1 ms par image en 1 920 × 1 080 sur M1 Max, aucune image manquée par sa faute. Reste : Windows, le son |
 
 ## À vérifier sur kerr-mini quand Sam le rendra
 
@@ -98,6 +98,7 @@ Sam a réservé le Mac mini à deux autres sessions le 31 décembre 2026 au soir
 5. Les descentes de Chamonix et de Tycho, à comparer aux relevés d'avant ce lot.
 6. Netteté du sol dans les premières secondes après le lancement.
 7. L'image qui s'allège sous 30 images par seconde : quand, jusqu'où, et si elle se pose.
+8. Filmer en jouant : cadence avec et sans, images manquées.
 
 ## Limites connues
 
@@ -118,9 +119,9 @@ Sam a réservé le Mac mini à deux autres sessions le 31 décembre 2026 au soir
 - Recherche systématique avant chaque choix technique. [Consigne commune](../CLAUDE.md) écrite le 31 décembre 2026. Études sur [les nuages et les arbres](../../analyse-refonte-kerr/plan-rust/18-recherche-rendu.md) et [la ville à 300 km/h](../../analyse-refonte-kerr/plan-rust/19-ville.md) à éprouver sur les machines cibles.
 - Villes qui éclairent les nuages par-dessous. Sam, 31 décembre 2026 : attendre d'avoir construit les vraies lumières des villes (lampadaires, routes…).
 - Cache des données téléchargées, exigences C-01 à C-17 du plan 02 § M07. Prévu en J05, rien d'écrit encore hors les archives locales de tuiles.
-- Enregistrer et analyser l'image en mouvement, exigences V-01 à V-18 du plan 08 § C06. Outil de développement juste après J03, direct en J04, Studio en J14. Rien d'écrit encore.
+- Enregistrer et analyser l'image en mouvement, exigences V-01 à V-18 du plan 08 § C06. Outil de développement et direct sur Mac écrits, Studio en J14. Reste du direct : Windows, le son, les options.
 
 ## Suite proposée
 
-1. J04, premier lot : enregistrer et analyser l'image en mouvement ([contrat C06](../../analyse-refonte-kerr/plan-rust/08-creation.md)).
+1. J04 : suite du direct vidéo ([contrat C06](../../analyse-refonte-kerr/plan-rust/08-creation.md)), puis profils, langues, fenêtres, instruments, audio de base, TARS local, automatisation.
 2. J00 en parallèle : confronter les menus vivants du jeu au registre.

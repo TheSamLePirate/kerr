@@ -2,6 +2,20 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Filmer pendant qu'on joue, sur Mac
+
+- **Contribution.** C06, le direct (V-01, V-02, V-09, V-10, V-12, V-13, V-17, V-18). La touche Y commence et finit un film du monde seul, sans les textes : HEVC, 1 080 points de haut au plus, 60 images par seconde au plus, dans `films/`. Un témoin et la durée restent à l'écran, pas dans le film.
+- **Construction.** `crates/rendu/src/film.rs` réduit l'image montrée et la dépose dans un de quatre tampons qui tournent. Un fil la donne à l'encodeur du Mac, par `crates/film`. Le fil du jeu ne copie rien et n'attend personne. Tampons tous pris, ou encodeur en retard : l'image manque au film, et la fin le dit.
+- **Code non vérifié (D-049).** Dans `crates/film` seulement, chaque bloc expliqué. Le contrôle des frontières refuse maintenant tout autre paquet qui quitterait la règle du projet.
+- **Choix.** Une copie en mémoire plutôt qu'un lien direct entre la texture et l'encodeur : bien moins de code non vérifié. MP4 écrit par morceaux de deux secondes.
+- **Preuve.** Cent vingt images de durées inégales relues dans le fichier, aucune perdue, à un dixième de milliseconde près. L'image déposée est celle de l'écran au point près, et la cinquième est refusée quand quatre attendent. Mire de huit couleurs et dégradé relus par ffmpeg : un niveau d'écart au plus sur 255. Programme tué net après sept secondes : six restent lisibles. Coût de l'encodeur sur son fil : 0,55 ms par image en 1 920 × 1 080.
+- **Dans la fenêtre.** Vol filmé au-dessus de Toulon : 193 images, 2 manquées, film et légende écrits.
+- **Coût, Mac froid.** En 1 920 × 1 080, quatre passages par vue dans l'ordre sans, avec, avec, sans. À Chamonix, 97,7 images par seconde sans film et 97,1 avec. Au-dessus des nuages de Toulon, 97,8 et 96,3. Soit 0,1 ms par image. La prise seule, mesurée à part sur une image de 3 600 × 2 038 : 0,34 ms de GPU, dont 0,11 pour la copie que Metal impose. V-01 en accorde 0,5.
+- **En plein écran, 3 600 × 2 038.** Une première mesure donnait 49 puis 42 images par seconde. La cause est une marche, pas un poids : l'écran se renouvelle à 120 Hz, l'image tenait tout juste en deux pas (16,5 ms de GPU pour 16,7), et le film la pousse à trois. Sur deux autres vues, deux passages sans film diffèrent entre eux autant que du passage filmé. Une image qui n'a plus de marge peut donc perdre une marche en filmant.
+- **Trouvé là, corrigé.** Le premier film d'une séance perdait cinq images : l'encodeur met 129 ms à s'ouvrir la première fois, 13 ensuite. Le film commence maintenant quand il est ouvert. Revérifié dans la fenêtre : premier film, 281 images, aucune manquée. Arrêté avant la première image, il ne laisse pas de fichier vide.
+- **Place (V-14).** Annoncée en commençant, en minutes ou en heures. Moins de 2 Go libres : le film ne commence pas. Moins de 1 Go : il se termine proprement et le dit. Le disque plein n'a pas été provoqué pour de vrai ; seule la règle est essayée.
+- **Limites.** Pas encore sous Windows, où la touche dit que ce n'est pas possible. Pas de son. Non mesuré sur kerr-mini.
+
 ## 2027-01-01 · J04 · L'image s'allège sous trente images par seconde
 
 - **Demande de Sam (D-048).** Baisser la définition seulement quand le jeu passe sous 30 images par seconde.

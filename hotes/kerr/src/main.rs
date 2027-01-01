@@ -16,6 +16,8 @@ mod chargement;
 #[cfg(any(target_os = "macos", windows))]
 mod endurance;
 #[cfg(any(target_os = "macos", windows))]
+mod film;
+#[cfg(any(target_os = "macos", windows))]
 mod interface;
 #[cfg(any(target_os = "macos", windows))]
 mod lancement;

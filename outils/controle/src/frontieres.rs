@@ -58,6 +58,7 @@ const AUTORISEES: &[(&str, &[&str])] = &[
         "kerr",
         &[
             "kerr-contenu",
+            "kerr-film",
             "kerr-hote",
             "kerr-jeu",
             "kerr-mesures",
@@ -93,7 +94,22 @@ const AUTORISEES: &[(&str, &[&str])] = &[
     // L'examen ne dessine rien : il se passe de carte graphique et de file d'attente.
     ("kerr-examen", &["kerr-mesures", "kerr-suite", "png"]),
     ("kerr-controle", &["kerr-contenu", "kerr-mesures"]),
+    // L'encodeur vidéo du système, et rien d'autre : aucun paquet du projet n'entre dans celui-ci.
+    (
+        NON_VERIFIE,
+        &[
+            "objc2",
+            "objc2-av-foundation",
+            "objc2-core-foundation",
+            "objc2-core-media",
+            "objc2-core-video",
+            "objc2-foundation",
+        ],
+    ),
 ];
+
+/// Le seul paquet où du code non vérifié par Rust est permis (docs/DECISIONS.md, D-049).
+const NON_VERIFIE: &str = "kerr-film";
 
 pub fn verifier(racine: &Path) -> Resultat {
     let sortie = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
@@ -114,7 +130,38 @@ pub fn verifier(racine: &Path) -> Resultat {
     if !sortie.status.success() {
         return Err(vec![String::from_utf8_lossy(&sortie.stderr).into_owned()]);
     }
-    controler(&String::from_utf8_lossy(&sortie.stdout))
+    let dit = controler(&String::from_utf8_lossy(&sortie.stdout))?;
+    let mut manifestes = Vec::new();
+    for famille in ["crates", "hotes", "outils"] {
+        for e in std::fs::read_dir(racine.join(famille)).map_err(|e| vec![e.to_string()])? {
+            let f = e.map_err(|e| vec![e.to_string()])?.path().join("Cargo.toml");
+            if let Ok(t) = std::fs::read_to_string(&f) {
+                manifestes.push((f.display().to_string(), t));
+            }
+        }
+    }
+    let du_projet = std::fs::read_to_string(racine.join("Cargo.toml")).map_err(|e| vec![e.to_string()])?;
+    surete(&du_projet, &manifestes)?;
+    Ok(format!("{dit}, code non vérifié dans {NON_VERIFIE} seulement"))
+}
+
+/// Le projet interdit le code non vérifié, et tous ses paquets héritent de cette règle sauf un.
+fn surete(du_projet: &str, manifestes: &[(String, String)]) -> Resultat {
+    let mut fautes = Vec::new();
+    if !du_projet.contains("unsafe_code = \"forbid\"") {
+        fautes.push("Cargo.toml : « unsafe_code = \"forbid\" » a disparu".into());
+    }
+    for (f, t) in manifestes {
+        let permis = t.contains(&format!("name = \"{NON_VERIFIE}\""));
+        if !permis && !t.contains("[lints]\nworkspace = true") {
+            fautes.push(format!("{f} : n'hérite pas des règles du projet"));
+        }
+    }
+    if fautes.is_empty() {
+        Ok(String::new())
+    } else {
+        Err(fautes)
+    }
 }
 
 fn controler(arbre: &str) -> Resultat {
@@ -148,7 +195,7 @@ fn controler(arbre: &str) -> Resultat {
 mod essais {
     use super::*;
 
-    const SAIN: &str = "0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-hote v0\n\n0 kerr-rendu v0\n\n0 kerr-services v0\n\n0 kerr-sonde v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-capture v0\n\n0 kerr-contenu v0\n\n0 kerr-vue v0\n\n0 kerr-jeu v0\n\n0 kerr v0\n\n0 kerr-suite v0\n\n0 kerr-examen v0\n\n0 kerr-controle v0\n";
+    const SAIN: &str = "0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-hote v0\n\n0 kerr-rendu v0\n\n0 kerr-services v0\n\n0 kerr-sonde v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-capture v0\n\n0 kerr-contenu v0\n\n0 kerr-vue v0\n\n0 kerr-jeu v0\n\n0 kerr v0\n\n0 kerr-suite v0\n\n0 kerr-examen v0\n\n0 kerr-controle v0\n\n0 kerr-film v0\n";
 
     #[test]
     fn un_import_interdit_est_vu() {
@@ -157,5 +204,19 @@ mod essais {
         assert_eq!(controler(&fautif).unwrap_err().len(), 1);
         assert!(controler(&SAIN.replace("0 kerr-banc v0", "0 kerr-moteur v0")).is_err());
         assert!(controler("").is_err());
+    }
+
+    #[test]
+    fn un_paquet_qui_quitte_les_regles_est_vu() {
+        let paquet =
+            |nom: &str, regles: &str| (nom.to_owned(), format!("[package]\nname = \"{nom}\"\n{regles}"));
+        let regle = "unsafe_code = \"forbid\"";
+        let (sage, libre) = (
+            "[lints]\nworkspace = true\n",
+            "[lints.rust]\nunsafe_code = \"allow\"\n",
+        );
+        assert!(surete(regle, &[paquet("kerr-vue", sage), paquet(NON_VERIFIE, libre)]).is_ok());
+        assert!(surete(regle, &[paquet("kerr-vue", libre)]).is_err());
+        assert!(surete("unsafe_code = \"allow\"", &[paquet("kerr-vue", sage)]).is_err());
     }
 }

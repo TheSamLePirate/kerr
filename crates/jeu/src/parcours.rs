@@ -25,6 +25,8 @@ pub enum Etape {
     /// Oublie les mesures faites jusque-là.
     Mesurer,
     Note(String),
+    /// Commence ou finit de filmer, comme la touche Y.
+    Filmer(bool),
     /// Ouvre l'accueil, puis s'y déplace comme au clavier.
     Accueil(Option<accueil::Geste>),
     /// Réglage de l'image, par sa clé.
@@ -136,6 +138,8 @@ pub fn lire(texte: &str, reglage: &dyn Fn(&str, &str) -> bool) -> Result<Parcour
                 "retour" => Some(accueil::Geste::Retour),
                 _ => return Err(faute()),
             }),
+            ("filmer", "") => Etape::Filmer(true),
+            ("filmer", "fin") => Etape::Filmer(false),
             ("sauver", "") => Etape::Sauver,
             ("ouvrir", "") => Etape::Ouvrir,
             ("mesurer", "") => Etape::Mesurer,
