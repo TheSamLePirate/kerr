@@ -2,6 +2,18 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Lumière lointaine : l'air s'arrête au nuage, et son ombre va jusqu'à deux cents kilomètres
+
+- **Demande.** Lumière, rayons, atmosphère et ombres hyperréalistes. Restait le lointain, au-delà de 46 km.
+- **KR-28, corrigé.** L'air lointain relisait le grand cache des nuages. Il garde une épaisseur moyenne par case : relue comme l'épaisseur d'un seul voile, elle éteignait tout. La mer finissait par un trait sombre à la distance où l'on changeait de carte. Une troisième étendue de la carte d'ombre va jusqu'à 200 km, en cases de 780 m. Chaque case lance un seul rayon, à une place tirée au sort : il passe ou il ne passe pas, et la moyenne des cases dit la part de lumière. Au-delà, une tranche d'air couvre des dizaines de nuages, l'ombre n'y a plus de forme.
+- **KR-29, trouvé en regardant ces images, corrigé.** Depuis un avion, une ligne droite et bleue coupait les grands nuages à hauteur de l'horizon. Sous l'horizon, l'air placé devant un nuage allait jusqu'à l'altitude moyenne des nuages, cent kilomètres plus loin que lui. Tant que la caméra est dans l'air, il s'arrête maintenant au nuage vu. Un trait plus faible restait : la lumière du sol qui traverse un nuage ne comptait que sous l'horizon. Elle suit maintenant l'angle sous lequel on voit le nuage, en fondu.
+- **Essayé et retiré.** Montrer à travers le nuage l'air qu'il cache dans cette direction : l'horizon brillant y dessinait une bande claire, et les nuages vus de haut bleuissaient. Ce qui remonte à travers une nappe épaisse vient du sol juste dessous.
+- **Preuve.** Deux essais, joués aussi sur l'ancien calcul, qu'ils refusent. À 9 km au-dessus de Toulon, le soir, l'air garde 90 % de sa lumière sur la mer au lieu de 78, et 73 % à l'horizon au lieu de 60. Saut de bleu à l'horizon dans le nuage : 0,024 au lieu de 0,114. Vues regardées à 9, 14, 20, 40 et 101 km, à 17 h, 18 h ou 20 h 15 à Toulon, et à 17,7 km à 0 h 30.
+- **Correction à l'entrée du 31 décembre sur KR-20.** Elle dit « de jour et de nuit ». Les vues étaient en réalité vers 19 h 30, Soleil bas, et la « nuit » était un matin. La vraie nuit, 0 h 30 à Toulon à 17,7 km, a été regardée depuis : la trame a disparu, et la lueur des villes sort des nuages en douceur.
+- **KR-30, ouvert.** De 20 km, l'ombre d'un petit nuage sur la mer a des bords en escalier : les cases de la carte d'ombre s'y voient.
+- **En ligne.** La première couleur du Mont-Blanc est retirée de `tuiles-mont-blanc`, comme prévu par D-045 : `main` n'y renvoie plus, un téléchargement neuf donne la nouvelle avec la bonne empreinte, une copie locale est gardée. Le relief n'a pas bougé. Une version du code antérieure au 1er janvier ne peut donc plus télécharger cette couleur.
+- **Limites.** Coût, vue immobile, M1 Max frais, 1 920 × 1 080, ancien et nouveau en A B B A : 8,7 puis 9,1 ms à 9 km, 10,0 puis 9,9 ms à 14 km (médianes), à peu près l'écart entre deux passages identiques. Vue en mouvement, où la carte se recalcule par bandes : pas encore mesuré. Non mesuré sur kerr-mini. Direct3D 12 : essais de GitHub, rendu logiciel seulement.
+
 ## 2026-12-31 · J04 · La nouvelle couleur du Mont-Blanc, publiée
 
 - **En ligne**, publication `tuiles-mont-blanc-2`, 530 997 543 octets, `625afa6a…4894e`. Elle remplace la couleur de `tuiles-mont-blanc`, où le relief reste. Accord de Sam (D-045).

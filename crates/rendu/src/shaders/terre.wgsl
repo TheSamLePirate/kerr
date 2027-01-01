@@ -290,6 +290,12 @@ fn touche_le_sol(r: Rayon) -> bool {
     return r.b2 < 1.0 && r.camera < -sqrt(1.0 - r.b2);
 }
 
+// Vrai si la caméra est dans l'air. L'air devant un nuage s'arrête alors à ce nuage, et s'accumule avec lui. Jusqu'à l'altitude moyenne
+// des nuages, un rayon au ras de l'horizon en traversait cent kilomètres de trop : une ligne droite coupait les grands nuages.
+fn dans_l_air() -> bool {
+    return dot(corps.o.xyz, corps.o.xyz) < air.bornes.x * air.bornes.x;
+}
+
 // Volume des nuages le long d'un rayon. Un point y est aussi large que l'écart entre deux rayons voisins.
 fn volume_ici(r: Rayon, place: vec2f, entree: f32) -> Volume {
     let plafond = 1.0 + PLAFOND * corps.a.x;
@@ -360,9 +366,7 @@ fn nuager(@builtin(position) place: vec4f) -> Doux {
     o.dessous.a = r.camera - repere;
     if effet(NUAGES) && image.arriere.w > 0.0 && largeur < VOLUME_MAX {
         var v = volume_ici(r, place.xy, r.camera);
-        if (!sol_devant || s <= r.camera) && v.passe < 0.999 {
-            // Vers l'horizon, le ciel ou depuis la couche même, l'air placé devant dépend du nuage touché, proche ou très
-            // loin : il s'accumule avec lui.
+        if (!sol_devant || dans_l_air()) && v.passe < 0.999 {
             let bout = select(sortie, -sqrt(max(1.0 - r.b2, 0.0)), sol_devant);
             let ici = clamp(v.s, entree, bout);
             let devant = air_entre(r, entree, ici, 10, clamp(0.0, entree, ici));
@@ -500,7 +504,7 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         // Le volume quand l'image peut le montrer, la couche plate de loin, un fondu entre les deux.
         let part = select(0.0, 1.0 - smoothstep(0.6 * VOLUME_MAX, 0.95 * VOLUME_MAX, point_a(r, s_nuage)), image.arriere.w > 0.0 && effet(NUAGES));
         var volume = vec4f(0.0, 0.0, 0.0, 1.0);
-        let ici = s_nuage;
+        let ici = select(s_nuage, entree, dans_l_air());
         let p = r.q + r.d * c.fin;
         var dessus: Trajet;
         var dessous = Trajet(vec3f(0.0), vec3f(1.0));
@@ -524,6 +528,10 @@ fn ajouter(@builtin(position) place: vec4f) -> @location(0) vec4f {
         var plate = Nappe(vec3f(0.0), 1.0);
         if NAPPES && part < 1.0 && effet(NUAGES) {
             plate = nappe(n_nuage, r, q, largeur);
+            if dans_l_air() {
+                let devant = air_entre(r, entree, s_nuage, 8, s_nuage);
+                plate.lumiere = devant.lumiere * (1.0 - plate.passe) + devant.passe * plate.lumiere;
+            }
         }
         let reste = mix(plate.passe, volume.a, part);
         var fond = vec3f(0.0);
