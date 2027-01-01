@@ -9,7 +9,7 @@ Sources, de la meilleure à la plus large :
 - Copernicus Sentinel-2, un seul passage par temps clair : tout ce qui entoure les photos fines (`sentinel.py`). Avant elle, la photo large
   de l'IGN, dont l'origine hors de France n'est pas dite, et swisstopo, dont les grands lacs sont sous droits réservés (31 décembre 2026).
 - Mapterhorn, relevés nationaux des pays voisins. https://mapterhorn.com/attribution
-- Copernicus WorldDEM-90, le fond.
+- Copernicus WorldDEM-30, tout ce qui entoure les relevés fins (`copernicus.py`) ; WorldDEM-90, le fond.
 Hauteurs normales de chaque pays, non ramenées à un même géoïde : quelques décimètres d'écart d'un pays à l'autre.
 
 Archive `KTUI` 2, petit-boutiste, lue par `crates/contenu/src/tuiles.rs` :
@@ -28,7 +28,7 @@ from PIL import Image
 TRAVAIL, SORTIE, NOM = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
 SUD, OUEST, NORD, EST = map(float, sys.argv[4:8])
 CACHE = pathlib.Path(os.environ.get("KERR_CACHE", pathlib.Path.home() / "kerr-lab/earth-data"))
-import sentinel  # noqa: E402
+import copernicus, sentinel  # noqa: E402
 from tuiles import COTE, FACES, GRAND, MARGE, grille, jpeg, srgb  # noqa: E402
 
 TOUR = 40075016.7
@@ -44,6 +44,8 @@ BORD = 1000.0
 # Autour du lieu, les photos continuent, de moins en moins fines : kilomètres de marge de chaque niveau de couleur. Un mètre au cœur contre
 # 305 m juste à côté, c'était une couture droite, visible de l'orbite. Un niveau absent d'ici s'arrête au bord du lieu.
 ANNEAU = {7: 100.0, 8: 100.0, 9: 100.0, 10: 100.0, 11: 60.0, 12: 25.0, 13: 10.0}
+# Le relief aussi, à 30 m : les crêtes voisines étaient fausses de 66 m en moyenne, et trop rondes.
+ANNEAU_RELIEF = {n: copernicus.AUTOUR for n in range(7, 11)}
 # Et, au bord de l'anneau le plus large, de la teinte des photos vers celle de la Terre à 305 m.
 TEINTE = 25_000.0
 # Points de fondu au bord d'un relevé.
@@ -172,12 +174,20 @@ def sans_photo(blanc, z, x, y):
 # vient. La grille se refait donc exactement, puis se lit en douceur.
 
 
+def pres_du_lieu(ouest, est, sud, nord):
+    """Vrai si ce rectangle touche le lieu, ou les quatre kilomètres qui servent au raccord. Plus loin, les relevés de l'IGN ne se lisent pas."""
+    return ouest < EST + .05 and est > OUEST - .05 and sud < NORD + .036 and nord > SUD - .036
+
+
 @functools.lru_cache(400)
 def bloc(couche, w, i, j):
     """256 par 256 points de la grille native, au niveau w. `None` : rien ici.
 
     Un relevé plus large se déduit d'abord du plus fin : les niveaux d'un lieu disent alors tous la même chose. Le service ne les a
     pas tous donnés, et un niveau pris ailleurs ferait une falaise au bord de ses tuiles."""
+    c = 180 / 2 ** w
+    if not pres_du_lieu(i * c - 180, (i + 1) * c - 180, 90 - (j + 1) * c, 90 - j * c):
+        return None
     o = servi(couche, w, i, j)
     if not DEDUIT[couche][0] <= w < DEDUIT[couche][1] or (o is not None and w < 13 and np.isfinite(o).all()):
         return o
@@ -203,6 +213,9 @@ def servi(couche, w, i, j):
     Y = np.floor((.5 - np.arctanh(np.sin(lat)) / (2 * np.pi)) * n).astype(np.int64)
     o, vu = np.full((256, 256), np.nan, np.float32), False
     for ty in np.unique(Y >> 8):
+        rangs = lat[(Y >> 8) == ty]
+        if not pres_du_lieu(i * 360 / 2 ** z - 180, (i + 1) * 360 / 2 ** z - 180, np.degrees(rangs.min()), np.degrees(rangs.max())):
+            continue
         a = source(couche, z, int(i), int(ty))
         if a is not None:
             ici = (Y >> 8) == ty
@@ -405,6 +418,8 @@ def couvert(carte, n, f, y, x):
     u = np.ones_like(s)
     a, b, c = {"xp": (u, -t, -s), "xm": (-u, -t, s), "yp": (s, u, t), "ym": (s, -u, -t), "zp": (s, -t, u), "zm": (-s, -t, -u)}[FACES[f]]
     lon, lat = np.arctan2(b, a), np.arcsin(c / np.sqrt(a * a + b * b + c * c))
+    if carte == "relief" and n in ANNEAU_RELIEF:
+        return part_du_niveau(carte, n, np.degrees(lon), np.degrees(lat)).max() > 0
     metres = TOUR / 4 / (COTE << n)
     for couche in PHOTOS if carte == "couleur" else [LIDAR, RGE, MONDE]:
         z = niveau_source(couche, metres, float(np.degrees(lat.mean())))
@@ -443,14 +458,14 @@ def sur_la_grille(f, LO, LA):
 
 
 def raccorder():
-    """Ce qu'il faut ajouter au RGE ALTI et à la Terre à 305 m pour rejoindre le relevé qu'ils prolongent, sur une grille de 20 m."""
+    """Ce qu'il faut ajouter au RGE ALTI et au sol large pour rejoindre le relevé qu'ils prolongent, sur une grille de 20 m."""
     maille, marge = 20.0, 3000.0
     k = np.cos(np.radians((SUD + NORD) / 2))
     lo, la = (np.arange(a - marge / m, b + marge / m, maille / m) for a, b, m in ((OUEST, EST, 111_300 * k), (SUD, NORD, 111_200)))
     LO, LA = np.meshgrid(lo, la)
     ici, sorties = sur_la_grille(lambda lon, lat: lire_lidar(12, lon, lat, maille), LO, LA), {}
     for couche in (RGE, None):
-        suivant = sur_la_grille(functools.partial(lire_native, RGE, 12) if couche else FOND_RELIEF.au, LO, LA)
+        suivant = sur_la_grille(functools.partial(lire_native, RGE, 12) if couche else functools.partial(sol_large, metres=maille), LO, LA)
         d, vu = ici - suivant, np.isfinite(ici) & np.isfinite(suivant)
         if vu.any():
             # L'écart se prolonge au-delà du bord, de proche en proche, puis s'éteint.
@@ -465,6 +480,16 @@ def raccorder():
             suivant = suivant + sorties[couche]
         ici = np.where(np.isfinite(ici), ici, suivant)
     return (lo[0], la[0], lo[1] - lo[0], la[1] - la[0]), sorties
+
+
+def sol_large(lon, lat, metres, fond=None):
+    """Le sol autour du lieu, et sous ses trous : Copernicus à 30 m, puis la Terre à 305 m au bord de l'anneau."""
+    fond = FOND_RELIEF.au(lon, lat) if fond is None else fond
+    p = part_du_niveau("relief", 7, lon, lat)
+    if p.max() == 0:
+        return fond
+    h = GLO30.lire(lon, lat, metres)[..., None]
+    return np.where(np.isfinite(h), fond + (h - fond) * p, fond).astype(np.float32)
 
 
 def raccord(couche, lon, lat):
@@ -578,9 +603,14 @@ def sans_blanc(c, fond, rayon):
     return np.where(etendre(etendre(coeur, rayon + 2) & (blanc | ~np.isfinite(c).all(-1)), 4)[..., None], np.nan, c)
 
 
+def anneau(carte, n):
+    """Kilomètres de ce niveau autour du lieu. `lieu` : rien autour."""
+    return {"couleur": ANNEAU, "relief": ANNEAU_RELIEF, "lieu": {}}[carte].get(n, 0)
+
+
 def rectangle(carte, n):
     """Sud, ouest, nord et est du sol que couvre ce niveau."""
-    m = ANNEAU.get(n, 0) * 1000 if carte == "couleur" else 0
+    m = anneau(carte, n) * 1000
     k = np.cos(np.radians((SUD + NORD) / 2))
     return SUD - m / 111_200, OUEST - m / 111_300 / k, NORD + m / 111_200, EST + m / 111_300 / k
 
@@ -590,7 +620,7 @@ def part_du_niveau(carte, n, lon, lat):
     s, o, e_n, e = rectangle(carte, n)
     dedans = np.minimum(np.minimum(lat - s, e_n - lat) * 111_200, np.minimum(lon - o, e - lon) * 111_300 * np.cos(np.radians((SUD + NORD) / 2)))
     # Un anneau large se fond sur une largeur à sa mesure.
-    p = np.clip(dedans / max(BORD, 150 * ANNEAU.get(n, 0) if carte == "couleur" else 0), 0, 1)[..., None].astype(np.float32)
+    p = np.clip(dedans / max(BORD, 150 * anneau(carte, n)), 0, 1)[..., None].astype(np.float32)
     return p * p * (3 - 2 * p)
 
 
@@ -646,20 +676,31 @@ def fabriquer(t):
     prises = [(-.25, -.25), (.25, -.25), (-.25, .25), (.25, .25)]
     # De la meilleure source à la plus large, jusqu'à tout couvrir : ce qui serait recouvert ne se calcule pas.
     pile, fin, trous = [], False, True
-    p = part_du_niveau(carte, n, lon, lat)
+    p = part_du_niveau("couleur" if couleur else "lieu", n, lon, lat)
     interieur = np.zeros(lon.shape, bool)
     interieur[bord:-bord, bord:-bord] = True
     provenance = Provenance(interieur & (p[..., 0] > 0))
     sous = (FOND_COULEUR if couleur else FOND_RELIEF).fond(n, f, y, x, bord, couleur)
+    if not couleur:
+        sous = sol_large(lon, lat, metres, sous)
+        # Les niveaux larges suffisent au sol large ; les fins demandent un vrai relevé.
+        fin = n in ANNEAU_RELIEF
     part = part_ign(lon, lat) if couleur else None
-    for couche, q, z, assez in lectures(PHOTOS if couleur else [LIDAR, RGE, MONDE], n, milieu):
+    for couche, q, z, assez in lectures(PHOTOS if couleur else [LIDAR, RGE, MONDE] if p.max() > 0 else [], n, milieu):
         if couche == IGN and part.max() == 0:
             continue
         natif = couche in NATIF_MAX
         # Plus large que la tuile, la source n'a rien à moyenner.
         une = q != z or (natif and TOUR / 2 / 256 / 2 ** q > 1.5 * metres)
         lecteur = functools.partial(lire_lidar, metres=metres) if couche == LIDAR else functools.partial(lire_native if natif else lire, couche)
-        vus = [lecteur(q, *places(n, f, y, x, bord, *p)) for p in ([(0, 0)] if une else prises)]
+        vus = []
+        for prise in [(0, 0)] if une else prises:
+            LO, LA = places(n, f, y, x, bord, *prise)
+            if not couleur:
+                # Les relevés fins ne se lisent que dans le lieu : autour, le sol large suffit.
+                ici = part_du_niveau("lieu", n, LO, LA)
+                LO, LA = np.clip(LO, OUEST, EST), np.clip(LA, SUD, NORD)
+            vus.append(lecteur(q, LO, LA) if couleur else np.where(ici > 0, lecteur(q, LO, LA), np.nan))
         neuf = sum(vus) / len(vus)
         if couche == IGN:
             neuf = sans_blanc(neuf, sous, 4 if n < 14 else 24)
@@ -700,6 +741,9 @@ def fabriquer(t):
         r = fond + (r - fond) * p
     if not fin:
         return b"", {}
+    if not couleur:
+        autour = interieur & ~((p[..., 0] > 0) & ~provenance.reste) & (part_du_niveau(carte, 7, lon, lat)[..., 0] > 0)
+        provenance["Copernicus GLO-30"] = int((autour & np.isfinite(GLO30.lire(lon, lat, metres))).sum())
     provenance["Terre à 305 m"] = GRAND * GRAND - sum(provenance.values())
     provenance = dict(provenance)
     r = r[bord:-bord, bord:-bord]
@@ -905,9 +949,9 @@ def tuiles_du_lieu(n, carte=None):
 
 
 def preparer(gains=None, raccords=None):
-    global CATALOGUE, SENTINEL, FOND_RELIEF, FOND_COULEUR, GAINS, RACCORDS
+    global CATALOGUE, SENTINEL, GLO30, FOND_RELIEF, FOND_COULEUR, GAINS, RACCORDS
     CATALOGUE = lire_catalogue()
-    SENTINEL = sentinel.Sentinel(TRAVAIL)
+    SENTINEL, GLO30 = sentinel.Sentinel(TRAVAIL), copernicus.Copernicus(TRAVAIL)
     FOND_RELIEF, FOND_COULEUR, GAINS = Monde("terre-relief.ktui", 3, 4), Monde("terre-jour.ktui", 4, 3), gains
     RACCORDS = raccords
 
