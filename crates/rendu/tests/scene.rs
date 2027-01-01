@@ -2721,6 +2721,25 @@ fn le_sol_garde_suit_ses_tuiles() {
 fn un_lieu_prend_sa_teinte_peu_a_peu() {
     let mut verrou = banc();
     let b = &mut *verrou;
+    let (rouge, vert) = ([200, 60, 60, 255], [60, 200, 60, 255]);
+    let pas = |v: &[f64]| v.windows(2).map(|v| (v[1] - v[0]).abs()).fold(0.0, f64::max);
+    let change = part_de_vert_en_descendant(b, rouge, vert);
+    // Deux photos de la même teinte : rien ne bouge.
+    let pareil = part_de_vert_en_descendant(b, rouge, rouge);
+    println!(
+        "vert, de {:.3} à {:.3}, plus fort pas {:.3} ; même teinte {:.4}",
+        change[0],
+        change[219],
+        pas(&change),
+        pas(&pareil)
+    );
+    assert!(change[0] < 0.25 && change[219] > 0.75, "{change:?}");
+    assert!(pas(&change) < 0.03, "{change:?}");
+    assert!(pareil.iter().all(|v| (v - change[0]).abs() < 0.003), "{pareil:?}");
+}
+
+/// Part du vert au centre de l'image, sur 220 altitudes, quand un lieu d'une couleur est posé sur une Terre d'une autre.
+fn part_de_vert_en_descendant(b: &mut Banc, terre: [u8; 4], lieu: [u8; 4]) -> Vec<f64> {
     b.moteur.effets = Effets {
         nuages: false,
         air: false,
@@ -2753,7 +2772,7 @@ fn un_lieu_prend_sa_teinte_peu_a_peu() {
         };
         Tuile::Texture(comprimer_tuile(image, Codage::Srgb, NIVEAUX))
     };
-    let (terre, lieu) = (unie([200, 60, 60, 255]), unie([60, 200, 60, 255]));
+    let (terre, lieu) = (unie(terre), unie(lieu));
     // Un point d'image couvre d'abord 1,5 point de la Terre entière, puis 2 % de moins à chaque pas.
     let point_terre = core::f64::consts::FRAC_PI_2 * 6_378_137.0 / (COTE as f64 * 16.0);
     let demi = f64::to_radians(10.0);
@@ -2787,14 +2806,8 @@ fn un_lieu_prend_sa_teinte_peu_a_peu() {
         let l = b.moteur.luminances(&b.p).unwrap()[(TAILLE.1 / 2 * TAILLE.0 + TAILLE.0 / 2) as usize];
         parts.push(f64::from(l[1] / (l[0] + l[1])));
     }
-    let pire = parts.windows(2).map(|v| (v[1] - v[0]).abs()).fold(0.0, f64::max);
-    println!(
-        "vert, de {:.3} à {:.3}, plus fort pas {pire:.3}",
-        parts[0], parts[219]
-    );
-    assert!(parts[0] < 0.25 && parts[219] > 0.75, "{parts:?}");
-    assert!(pire < 0.03, "{parts:?}");
     b.moteur.effets = effets_de_mesure();
+    parts
 }
 
 /// Une tuile plus fine paraît peu à peu par-dessus celle qu'elle remplace. Longtemps, elle repartait de la carte de base : un éclair
