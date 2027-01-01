@@ -8,9 +8,12 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use kerr_film::{Ecrivain, Format, Pose, place_libre};
+use kerr_film::{Ecrivain, Format, POSSIBLE, Pose, place_libre};
+use kerr_langue::{Langue, Texte, textes};
 use kerr_rendu::film::{Camera, ImageDeFilm, taille};
 use kerr_rendu::peripherique::Peripherique;
+
+use crate::mots::Panne;
 
 const HAUTEUR: u32 = 1080;
 const CADENCE: u32 = 60;
@@ -26,7 +29,7 @@ pub struct Tournage {
     /// Ce qu'on peut filmer avec la place libre [s], si elle est connue.
     pub possible: Option<f64>,
     camera: Camera,
-    fil: JoinHandle<Result<String, String>>,
+    fil: JoinHandle<Result<String, Panne>>,
     derniere: Option<Duration>,
     /// L'encodeur est ouvert. Le premier d'une séance demande un dixième de seconde : le film commence après, sans trou.
     pret: Arc<AtomicBool>,
@@ -40,19 +43,27 @@ impl Tournage {
         ecran: &wgpu::Texture,
         dossier: &Path,
         legende: String,
-    ) -> Result<Self, String> {
-        std::fs::create_dir_all(dossier).map_err(|e| format!("{} : {e}", dossier.display()))?;
+        l: Langue,
+    ) -> Result<Self, Panne> {
+        let refus = |cause: Texte| Panne::avec_cause(textes::FILM_IMPOSSIBLE, cause);
+        if !POSSIBLE {
+            return Err(refus(textes::FILM_SYSTEME));
+        }
+        std::fs::create_dir_all(dossier).map_err(|e| Panne::fichier(textes::FILM_IMPOSSIBLE, &e))?;
         let libre = place_libre(dossier);
         if !assez(libre, PLACE) {
-            return Err("moins de 2 Go libres sur le disque".into());
+            return Err(refus(textes::FILM_PLACE));
         }
         let fichier = (1..)
             .map(|n| dossier.join(format!("film-{n:03}.mp4")))
             .find(|f| !f.exists())
-            .ok_or("aucun nom libre")?;
+            .ok_or_else(|| Panne::new(textes::FILM_IMPOSSIBLE, "aucun nom libre"))?;
         let taille = taille((ecran.width(), ecran.height()), HAUTEUR);
         let (vers, recu) = channel();
-        let camera = Camera::new(p, ecran, taille, vers)?;
+        let camera = Camera::new(p, ecran, taille, vers).map_err(|e| Panne {
+            detail: e,
+            ..refus(textes::FILM_FENETRE)
+        })?;
         let points = f64::from(taille.0) * f64::from(taille.1);
         let format = Format {
             taille,
@@ -65,8 +76,8 @@ impl Tournage {
         let ouvert = Arc::clone(&pret);
         let fil = std::thread::Builder::new()
             .name("film".into())
-            .spawn(move || ecrire(&fichier, format, &recu, (&ouvert, &compte), &legende))
-            .map_err(|e| e.to_string())?;
+            .spawn(move || ecrire(&fichier, format, &recu, (&ouvert, &compte), &legende, l))
+            .map_err(|e| Panne::new(textes::FILM_IMPOSSIBLE, e))?;
         let par_seconde = f64::from(format.debit) / 8.0;
         Ok(Self {
             possible: libre.map(|n| n.saturating_sub(GARDE) as f64 / par_seconde),
@@ -101,7 +112,7 @@ impl Tournage {
     }
 
     /// Le fichier se termine sur son fil, avec les images déjà prises. Il rend ce qu'il faut dire.
-    pub fn finir(self) -> JoinHandle<Result<String, String>> {
+    pub fn finir(self) -> JoinHandle<Result<String, Panne>> {
         self.fil
     }
 }
@@ -123,8 +134,10 @@ fn ecrire(
     recu: &Receiver<ImageDeFilm>,
     (pret, manquees): (&AtomicBool, &AtomicU32),
     legende: &str,
-) -> Result<String, String> {
-    let mut e = Ecrivain::ouvrir(fichier, format)?;
+    l: Langue,
+) -> Result<String, Panne> {
+    let arret = |e: String| Panne::new(textes::FILM_ARRETE, e);
+    let mut e = Ecrivain::ouvrir(fichier, format).map_err(arret)?;
     pret.store(true, Ordering::Release);
     let (mut images, mut fin, mut avant) = (0_u32, Duration::ZERO, Duration::ZERO);
     let (mut verifiee, mut plein) = (Duration::ZERO, false);
@@ -150,7 +163,7 @@ fn ecrire(
                 images += 1;
                 (avant, fin) = (fin, i.instant);
             }
-            Some(Err(e)) => return Err(format!("Film arrêté : {e}")),
+            Some(Err(e)) => return Err(arret(e)),
             _ => {
                 manquees.fetch_add(1, Ordering::Relaxed);
             }
@@ -160,31 +173,33 @@ fn ecrire(
         // Arrêté avant la première image : pas de fichier vide derrière soi.
         drop(e);
         let _ = std::fs::remove_file(fichier);
-        return Ok("Film trop court : rien à garder".into());
+        return Ok(textes::FILM_TROP_COURT.dire(l).into());
     }
     // La dernière image dure autant que celle d'avant.
     let duree = fin + fin.saturating_sub(avant).min(Duration::from_millis(100));
-    e.finir(duree).map_err(|e| format!("Film non terminé : {e}"))?;
+    e.finir(duree)
+        .map_err(|e| Panne::new(textes::FILM_NON_TERMINE, e))?;
     let manquees = manquees.load(Ordering::Relaxed);
-    let (l, h) = format.taille;
+    let (large, haut) = format.taille;
     let secondes = duree.as_secs_f64();
-    let texte =
-        format!("{legende}images {images}\nmanquees {manquees}\nduree {secondes:.3}\ntaille {l}x{h}\n");
-    std::fs::write(fichier.with_extension("txt"), texte).map_err(|e| format!("Légende du film : {e}"))?;
+    let texte = format!(
+        "{legende}images {images}\nmanquees {manquees}\nduree {secondes:.3}\ntaille {large}x{haut}\n"
+    );
+    std::fs::write(fichier.with_extension("txt"), texte)
+        .map_err(|e| Panne::fichier(textes::FILM_NON_TERMINE, &e))?;
     let nom = fichier
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let arret = if plein {
-        ", arrêté : moins de 1 Go libre"
-    } else {
-        ""
-    };
-    let reste = match manquees {
+    let mut dit = textes::FILM_ECRIT.avec(l, [&nom, &format_args!("{secondes:.0}")]);
+    dit += &match manquees {
         0 => String::new(),
-        1 => ", 1 image manquée".into(),
-        n => format!(", {n} images manquées"),
+        1 => textes::UNE_MANQUEE.dire(l).into(),
+        n => textes::DES_MANQUEES.avec(l, [&n]),
     };
-    Ok(format!("Film : {nom}, {secondes:.0} s{reste}{arret}"))
+    if plein {
+        dit += textes::FILM_DISQUE.dire(l);
+    }
+    Ok(dit)
 }
 
 #[cfg(test)]

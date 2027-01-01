@@ -5,7 +5,6 @@ DN-1	Carte et mini-carte : le zoom change sans cesse à l'arrêt quand le sol es
 DN-2	Envoi au mini : un autre répertoire de travail réécrit des fichiers identiques (corrigé, plan 09 Q05)	git:0640efa65#tests/remote-send.test.ts	
 KR-1	Debout sur la Lune en 3 024 points de large, l'image est refusée : trop de parcelles pour un tampon (corrigé)	kerr:docs/JOURNAL.md	
 KR-2	Une éclipse de Lune reste claire en temps accéléré : le lissage garde la lumière d'avant (corrigé)	kerr:docs/JOURNAL.md	
-KR-3	Une hauteur gardée reste fausse quand une tuile large arrive après les fines (corrigé)	kerr:docs/JOURNAL.md	
 KR-4	Un fondu repart de la carte de base au lieu de la tuile d'avant (corrigé)	kerr:docs/JOURNAL.md	
 KR-5	Une nuit éclairée par la seule Terre sort presque blanche (corrigé)	kerr:docs/JOURNAL.md	
 KR-6	Le ciel change par marches de 6 % près du sommet de l'air (corrigé)	kerr:docs/JOURNAL.md	
@@ -32,8 +31,11 @@ KR-26	Vers 18 km d'altitude, après une coupe, une trame de points couvre les nu
 KR-27	Le même trajet filmé deux fois diffère parfois d'un cheveu, au bord des ombres de la Lune	kerr:docs/JOURNAL.md	
 KR-28	Au-delà de 46 km, l'ombre des nuages retire trop de lumière à l'air : lointain sombre, trait sur la mer (corrigé)	kerr:docs/JOURNAL.md	
 KR-29	Vue d'avion, une ligne droite et bleue coupe les grands nuages à hauteur de l'horizon (corrigé)	kerr:docs/JOURNAL.md	
+KR-3	Une hauteur gardée reste fausse quand une tuile large arrive après les fines (corrigé)	kerr:docs/JOURNAL.md	
 KR-30	Vue de 20 km, l'ombre d'un nuage sur la mer a des bords en escalier (corrigé)	kerr:docs/JOURNAL.md	
 KR-31	Dans une petite fenêtre, l'aide et les réglages sortent de l'écran (corrigé)	kerr:docs/JOURNAL.md	
 KR-32	Vue de l'orbite, une coupure droite traverse la Camargue : la couleur de Toulon se fond vers une Terre à 305 m, le jeu montre celle à 611 m (ouvert)	kerr:docs/JOURNAL.md	
 KR-33	Vers 270 km d'altitude, la teinte du sol change d'un coup quand la photo du lieu remplace la Terre entière : 79 % au Mont-Blanc, 41 % à Toulon (corrigé)	kerr:docs/JOURNAL.md	
+KR-35	Suivi du message de fin des dates, la touche D tournait le regard au lieu de demander une date : c'est T depuis D-043 (corrigé)	kerr:docs/JOURNAL.md	
+KR-36	Panneau de réglages ouvert au début d'une partie, le rappel des touches s'écrit par-dessus sa dernière ligne (corrigé)	kerr:docs/JOURNAL.md	
 KR-37	En passant sous 60 km, l'ombre des montagnes dans l'air paraît d'un coup : 15 % de lumière dans les ombres du mont Blanc (corrigé)	kerr:docs/JOURNAL.md	

@@ -80,6 +80,14 @@ fn contenus_fautifs_refuses_avec_leur_lieu() {
         ("format = 1", "scenes/x.toml.titre", "absente"),
         ("= 3", "scenes/x.toml", ""),
         ("B titer = 'x'", "scenes/x.toml.titer", "inconnue"),
+        // La base porte un titre anglais : il ne comble pas l'oubli.
+        ("B titre = { fr = 'Nord' }", "scenes/x.toml.titre.en", "absente"),
+        (
+            "B titre = { fr = 'a', en = 'b', de = 'c' }",
+            "scenes/x.toml.titre.de",
+            "inconnue",
+        ),
+        ("B titre = 3", "scenes/x.toml.titre", "texte"),
         (
             "B ephemeride = '/etc/passwd'",
             "scenes/x.toml.ephemeride",
@@ -318,5 +326,21 @@ proptest! {
         let _ = jpeg("x", &o, Canaux::Rgba);
         let _ = avec(&t);
         let _ = avec(&format!("format = 1\nbase = 'terre-lune'\n{t}"));
+    }
+}
+
+/// Un titre écrit une seule fois vaut pour les deux langues : réservé aux noms qui se disent pareil.
+#[test]
+fn chaque_titre_se_dit_dans_les_deux_langues() {
+    use kerr_langue::Langue::{Anglais, Francais};
+    const PAREILS: [&str; 2] = ["Toulon", "Mont-Blanc"];
+    let dossier = format!("{}/../../contenu/scenes", env!("CARGO_MANIFEST_DIR"));
+    for e in std::fs::read_dir(dossier).unwrap() {
+        let f = e.unwrap().path();
+        let s = Scene::ouvrir(f.file_stem().unwrap().to_str().unwrap(), &racine).unwrap();
+        for t in s.corps.iter().map(|c| &c.titre).chain([&s.titre]) {
+            let (fr, en) = (t.dire(Francais), t.dire(Anglais));
+            assert_eq!(fr == en, PAREILS.contains(&fr), "{f:?} : {fr}, {en}");
+        }
     }
 }

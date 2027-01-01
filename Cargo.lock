@@ -621,10 +621,12 @@ dependencies = [
 name = "kerr"
 version = "0.0.1"
 dependencies = [
+ "fontdue",
  "kerr-contenu",
  "kerr-film",
  "kerr-hote",
  "kerr-jeu",
+ "kerr-langue",
  "kerr-mesures",
  "kerr-rendu",
  "kerr-services",
@@ -632,6 +634,7 @@ dependencies = [
  "kerr-vue",
  "objc2-foundation 0.3.2",
  "png",
+ "sys-locale",
  "wgpu",
  "winit",
 ]
@@ -654,6 +657,7 @@ dependencies = [
  "kerr-contenu",
  "kerr-hote",
  "kerr-jeu",
+ "kerr-langue",
  "kerr-mesures",
  "kerr-monde",
  "kerr-rendu",
@@ -669,6 +673,7 @@ name = "kerr-contenu"
 version = "0.0.1"
 dependencies = [
  "flate2",
+ "kerr-langue",
  "kerr-mesures",
  "kerr-monde",
  "proptest",
@@ -719,12 +724,17 @@ name = "kerr-jeu"
 version = "0.0.1"
 dependencies = [
  "kerr-contenu",
+ "kerr-langue",
  "kerr-mesures",
  "kerr-monde",
  "kerr-session",
  "kerr-vue",
  "proptest",
 ]
+
+[[package]]
+name = "kerr-langue"
+version = "0.0.1"
 
 [[package]]
 name = "kerr-mesures"
@@ -748,6 +758,7 @@ version = "0.0.1"
 dependencies = [
  "fontdue",
  "kerr-contenu",
+ "kerr-langue",
  "kerr-mesures",
  "kerr-monde",
  "kerr-vue",
@@ -1857,6 +1868,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

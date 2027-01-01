@@ -14,6 +14,7 @@ use std::time::Duration;
 use kerr_jeu::moment::{Moment, Reglages as Notes};
 use kerr_jeu::parcours::{self, Etape, Parcours};
 use kerr_jeu::partie::Partie;
+use kerr_langue::Langue;
 use kerr_mesures::releve::Empreinte;
 use kerr_mesures::temps::Duree;
 use kerr_rendu::canaux::Releve;
@@ -246,7 +247,7 @@ pub fn filmer(scene: &str, dossier: &str, trajet: &str, mut cles: BTreeMap<&str,
         Source::Trajet(p) => (scene.to_owned(), p.titre.clone(), p.duree, None),
         Source::Moment(m) => (
             m.vue.scene.clone(),
-            m.vue.resume(),
+            m.vue.resume(Langue::Francais),
             m.duree().en_secondes(),
             m.vue.note("taille").map(str::to_owned),
         ),

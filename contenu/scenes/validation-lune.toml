@@ -1,7 +1,7 @@
 # Scène de validation : le cratère Tycho au lever du Soleil, à 200 km d'altitude. Relief, ombres et Voie lactée.
 format = 1
 base = "terre-lune"
-titre = "Validation : la Lune, cratère Tycho"
+titre = { fr = "Validation : la Lune, cratère Tycho", en = "Validation: the Moon, crater Tycho" }
 date = 2027-01-17T01:00:00Z
 
 [vue]

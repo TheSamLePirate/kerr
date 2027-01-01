@@ -13,6 +13,7 @@ workspace = true
 kerr-contenu.workspace = true
 kerr-hote.workspace = true
 kerr-jeu.workspace = true
+kerr-langue.workspace = true
 kerr-mesures.workspace = true
 kerr-monde.workspace = true
 kerr-rendu.workspace = true

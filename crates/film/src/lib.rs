@@ -13,6 +13,9 @@ mod systeme;
 #[path = "ailleurs.rs"]
 mod systeme;
 
+/// Ce système sait-il filmer ?
+pub const POSSIBLE: bool = cfg!(target_os = "macos");
+
 /// Octets encore libres sur le disque de ce dossier, si le système le dit.
 pub fn place_libre(dossier: &Path) -> Option<u64> {
     systeme::place_libre(dossier)

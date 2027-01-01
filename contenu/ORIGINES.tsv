@@ -7,9 +7,9 @@ lune/relief.elv	relief	NASA PDS, LRO LOLA LDEM_64, https://pds-geosciences.wustl
 polices/b612-mono.ttf	police	B612 Project Authors, https://github.com/polarsys/b612, Google Fonts ofl/b612mono	SIL Open Font License 1.1	copie sans modification	5e93188380a0030c3915cba237bbbae1
 polices/b612.ttf	police	B612 Project Authors, https://github.com/polarsys/b612, Google Fonts ofl/b612	SIL Open Font License 1.1	copie sans modification	fa90d8eae69479d601faec4217a84b2b
 polices/licence-ofl.txt	police	B612 Project Authors, https://github.com/polarsys/b612, Google Fonts ofl/b612	SIL Open Font License 1.1	copie, fins de ligne Unix	f3ad66074dc60095ffa13bc06a278b36
-scenes/clair-de-terre.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	77cffa86947da49b53f12d4a324055b0
-scenes/eclipse-2026.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	8d1797da9b5339122859f1e96859165f
-scenes/terre-lune.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	da42ddf817ec3632df42f11a7d79fa92
+scenes/clair-de-terre.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	38c49a5efdfb19c356f5f6a4f8a5ecc7
+scenes/eclipse-2026.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	d1f611d611ab7cb05a5335c4e90e22cc
+scenes/terre-lune.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	e1e65c2e811d477334219a4e008a68dc
 terre/eau/xm.jpg	masque	NASA, MODIS Water Mask, par GIBS, https://gibs.earthdata.nasa.gov	Domaine public (NASA), citer GIBS et ESDIS	fabrique/gibs.py puis images.py eau	98ea2d96502cd6e0760a8b779f9d93cb
 terre/eau/xp.jpg	masque	NASA, MODIS Water Mask, par GIBS, https://gibs.earthdata.nasa.gov	Domaine public (NASA), citer GIBS et ESDIS	fabrique/gibs.py puis images.py eau	0da07857e103a42ecf816dfab9e4a43e
 terre/eau/ym.jpg	masque	NASA, MODIS Water Mask, par GIBS, https://gibs.earthdata.nasa.gov	Domaine public (NASA), citer GIBS et ESDIS	fabrique/gibs.py puis images.py eau	0fbaa8ab35d57275a428d91c198b7809
@@ -41,13 +41,13 @@ terre/nuit/yp.jpg	photographie	NASA Earth Observatory, Black Marble 2016 (Román
 terre/nuit/zm.jpg	photographie	NASA Earth Observatory, Black Marble 2016 (Román et al. 2018), VIIRS, par GIBS, https://gibs.earthdata.nasa.gov	Domaine public (NASA), citer GIBS et ESDIS	fabrique/gibs.py puis images.py nuit	d57f4f5072e25adc450b92972a6aaa6e
 terre/nuit/zp.jpg	photographie	NASA Earth Observatory, Black Marble 2016 (Román et al. 2018), VIIRS, par GIBS, https://gibs.earthdata.nasa.gov	Domaine public (NASA), citer GIBS et ESDIS	fabrique/gibs.py puis images.py nuit	33f4924e59e07364b930e6a7cac20276
 terre/relief.elv	relief	NOAA NCEI, ETOPO 2022, https://doi.org/10.25921/fd45-gt74, repris de Black Hole GPU f38338a4e assets/earth/relief-high.bin	Domaine public (NOAA)	scripts/build-earth-relief.py de Black Hole GPU	e692b237b0de243149918a4eac3c9d49
-scenes/lune-seule.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	1cf65a80ceb293dd10de3e92860a821f
-scenes/validation-terre.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	acd3f521e95721f40ee0b0b95d1f79be
-scenes/validation-lune.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	6be9a02959a14403dce437e14b24bf50
+scenes/lune-seule.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	47022cfcb590c78c603a5a138ce16407
+scenes/validation-terre.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	41a27f673e310f9c54a401c813a5f7d3
+scenes/validation-lune.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	e9eb47db3348c0756f49635827d5af94
 scenes/toulon.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	ee248395a7a19d66cefd49a45b993edd
 scenes/mont-blanc.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	85f52865132c3bf589279eec3315a9e8
-scenes/tycho.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	235a7553b257d2c2f2b57a549baf888f
-departs/1-toulon-rayons-du-soir.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	5beaf8f901da50ff39e8c404c46c898f
-departs/2-toulon-soir-sur-les-nuages.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	3d23760bc78cb5a731178fb6ad4fd2fb
-departs/3-toulon-sur-les-nuages.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	de44d235bd8fd0619121a0c0477ef049
-departs/4-chamonix-le-soir.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	6848771fabc9921888a0fc74f6af62eb
+scenes/tycho.toml	manifeste	Projet Kerr	GPL-2.0-or-later	écrit à la main	5e286d167fcc9e642cc9efbc45d96f08
+departs/1-toulon-rayons-du-soir.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	b07a3d90ec82145ce3ac784d9ec220b7
+departs/2-toulon-soir-sur-les-nuages.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	43a78cbe6730d426eb48490f641da968
+departs/3-toulon-sur-les-nuages.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	130aa3b3ecae42d0b96ea1c1fd44d57e
+departs/4-chamonix-le-soir.txt	vue de départ	Projet Kerr	GPL-2.0-or-later	notée dans le jeu par la touche V	aac859225fae324b037e0de1e8a730a8

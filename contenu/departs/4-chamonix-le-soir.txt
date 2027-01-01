@@ -16,3 +16,4 @@ cap 4.4505895925855405
 correction 0
 sol 6368195.627401656
 note titre Chamonix, le soir au-dessus des nuages
+note titre-en Chamonix, evening above the clouds

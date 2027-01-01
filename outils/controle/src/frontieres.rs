@@ -7,6 +7,7 @@ use crate::Resultat;
 
 /// Paquets du noyau : leurs dépendances directes, internes et externes.
 const AUTORISEES: &[(&str, &[&str])] = &[
+    ("kerr-langue", &[]),
     ("kerr-mesures", &["libm"]),
     ("kerr-monde", &["kerr-mesures"]),
     ("kerr-session", &["kerr-mesures"]),
@@ -17,6 +18,7 @@ const AUTORISEES: &[(&str, &[&str])] = &[
         &[
             "fontdue",
             "kerr-contenu",
+            "kerr-langue",
             "kerr-mesures",
             "kerr-vue",
             "pollster",
@@ -25,13 +27,21 @@ const AUTORISEES: &[(&str, &[&str])] = &[
     ),
     (
         "kerr-contenu",
-        &["flate2", "kerr-mesures", "kerr-monde", "toml", "zune-jpeg"],
+        &[
+            "flate2",
+            "kerr-langue",
+            "kerr-mesures",
+            "kerr-monde",
+            "toml",
+            "zune-jpeg",
+        ],
     ),
     // Le jeu sans fenêtre : ni GPU, ni fils, ni horloge.
     (
         "kerr-jeu",
         &[
             "kerr-contenu",
+            "kerr-langue",
             "kerr-mesures",
             "kerr-monde",
             "kerr-session",
@@ -61,6 +71,7 @@ const AUTORISEES: &[(&str, &[&str])] = &[
             "kerr-film",
             "kerr-hote",
             "kerr-jeu",
+            "kerr-langue",
             "kerr-mesures",
             "kerr-rendu",
             "kerr-services",
@@ -69,6 +80,8 @@ const AUTORISEES: &[(&str, &[&str])] = &[
             // Mac seulement : dire au système que le jeu travaille en temps réel.
             "objc2-foundation",
             "png",
+            // Langues préférées du système.
+            "sys-locale",
             "wgpu",
             "winit",
         ],
@@ -79,6 +92,7 @@ const AUTORISEES: &[(&str, &[&str])] = &[
             "kerr-contenu",
             "kerr-hote",
             "kerr-jeu",
+            "kerr-langue",
             "kerr-mesures",
             "kerr-monde",
             "kerr-rendu",
@@ -195,7 +209,7 @@ fn controler(arbre: &str) -> Resultat {
 mod essais {
     use super::*;
 
-    const SAIN: &str = "0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-hote v0\n\n0 kerr-rendu v0\n\n0 kerr-services v0\n\n0 kerr-sonde v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-capture v0\n\n0 kerr-contenu v0\n\n0 kerr-vue v0\n\n0 kerr-jeu v0\n\n0 kerr v0\n\n0 kerr-suite v0\n\n0 kerr-examen v0\n\n0 kerr-controle v0\n\n0 kerr-film v0\n";
+    const SAIN: &str = "0 kerr-langue v0\n\n0 kerr-mesures v0\n1 libm v0\n\n0 kerr-monde v0\n1 kerr-mesures v0\n\n0 kerr-session v0\n1 kerr-mesures v0\n\n0 kerr-hote v0\n\n0 kerr-rendu v0\n\n0 kerr-services v0\n\n0 kerr-sonde v0\n\n0 kerr-simulation v0\n\n0 kerr-banc v0\n\n0 kerr-capture v0\n\n0 kerr-contenu v0\n\n0 kerr-vue v0\n\n0 kerr-jeu v0\n\n0 kerr v0\n\n0 kerr-suite v0\n\n0 kerr-examen v0\n\n0 kerr-controle v0\n\n0 kerr-film v0\n";
 
     #[test]
     fn un_import_interdit_est_vu() {

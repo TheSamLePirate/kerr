@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use kerr_langue::Langue;
 use kerr_vue::elan::Elan;
 use winit::keyboard::KeyCode;
 
@@ -18,6 +19,55 @@ const TENUES: [(KeyCode, usize, f64); 10] = [
     (KeyCode::ArrowUp, 4, 1.0),
     (KeyCode::ArrowDown, 4, -1.0),
 ];
+
+/// Places dont l'aide dit la lettre, nommées comme sur un clavier américain.
+const PLACES: [(KeyCode, &str); 8] = [
+    (KeyCode::KeyW, "[W]"),
+    (KeyCode::KeyA, "[A]"),
+    (KeyCode::KeyS, "[S]"),
+    (KeyCode::KeyD, "[D]"),
+    (KeyCode::KeyQ, "[Q]"),
+    (KeyCode::KeyE, "[E]"),
+    (KeyCode::KeyX, "[X]"),
+    (KeyCode::KeyZ, "[Z]"),
+];
+/// Ce que portent ces places sur les claviers courants : français, américain, allemand.
+const CLAVIERS: [[char; 8]; 3] = [
+    ['Z', 'Q', 'S', 'D', 'A', 'E', 'X', 'W'],
+    ['W', 'A', 'S', 'D', 'Q', 'E', 'X', 'Z'],
+    ['W', 'A', 'S', 'D', 'Q', 'E', 'X', 'Y'],
+];
+
+/// Les lettres du clavier de la personne, pour lui parler des siennes. Le système ne les dit pas d'avance : chaque appui en apprend une.
+#[derive(Clone, Debug, Default)]
+pub struct Lettres([Option<char>; 8]);
+
+impl Lettres {
+    pub fn apprendre(&mut self, place: KeyCode, lettre: &str) {
+        let mut c = lettre.chars().flat_map(char::to_uppercase);
+        if let (Some(i), Some(c), None) = (PLACES.iter().position(|p| p.0 == place), c.next(), c.next())
+            && c.is_alphabetic()
+        {
+            self.0[i] = Some(c);
+        }
+    }
+    /// Remplace chaque place d'un texte par sa lettre. Tant qu'aucun appui ne l'a démenti, le clavier est celui de la langue.
+    pub fn placer(&self, l: Langue, texte: &str) -> String {
+        let convient = |c: &&[char; 8]| self.0.iter().zip(*c).all(|(a, b)| a.is_none_or(|a| a == *b));
+        let premier = match l {
+            Langue::Francais => 0,
+            Langue::Anglais => 1,
+        };
+        let choisi = CLAVIERS[premier..]
+            .iter()
+            .chain(&CLAVIERS[..premier])
+            .find(convient)
+            .unwrap_or(&CLAVIERS[premier]);
+        (0..PLACES.len()).fold(texte.to_owned(), |t, i| {
+            t.replace(PLACES[i].1, &self.0[i].unwrap_or(choisi[i]).to_string())
+        })
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct Mains {
@@ -65,6 +115,28 @@ impl Mains {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn l_aide_dit_les_lettres_du_clavier() {
+        let t = "[W] [A] [S] [D]  [Q] [E]  [X] [Z]";
+        let mut c = Lettres::default();
+        assert_eq!(c.placer(Langue::Francais, t), "Z Q S D  A E  X W");
+        assert_eq!(c.placer(Langue::Anglais, t), "W A S D  Q E  X Z");
+        // Jeu en anglais, clavier français : la première touche suffit à le voir.
+        c.apprendre(KeyCode::KeyW, "z");
+        assert_eq!(c.placer(Langue::Anglais, t), "Z Q S D  A E  X W");
+        // Jeu en français, clavier allemand.
+        let mut c = Lettres::default();
+        c.apprendre(KeyCode::KeyZ, "y");
+        assert_eq!(c.placer(Langue::Francais, t), "W A S D  Q E  X Y");
+        // Ni les accents composés, ni les autres touches ne trompent.
+        let mut c = Lettres::default();
+        c.apprendre(KeyCode::KeyW, "");
+        c.apprendre(KeyCode::KeyW, "12");
+        c.apprendre(KeyCode::KeyW, "&");
+        c.apprendre(KeyCode::KeyH, "b");
+        assert_eq!(c.placer(Langue::Francais, "[W]"), "Z");
+    }
 
     #[test]
     fn les_touches_tenues_se_composent_et_se_lachent() {

@@ -4,6 +4,7 @@
 
 use std::fmt::Write as _;
 
+use kerr_langue::{Langue, textes};
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
@@ -37,23 +38,24 @@ impl Vue {
     }
 
     /// En une ligne, pour une personne.
-    pub fn resume(&self) -> String {
+    pub fn resume(&self, l: Langue) -> String {
         let p = &self.point;
         let court = |n: &Nom| n.to_string().split(':').next_back().unwrap_or("").to_owned();
-        let mut t = format!(
-            "{}, longitude {:.4}°, latitude géocentrique {:.4}°",
-            court(&p.ancre),
-            p.longitude.0.to_degrees(),
-            p.latitude.0.to_degrees()
+        let mut t = textes::VUE_PLACE.avec(
+            l,
+            [
+                &court(&p.ancre),
+                &format_args!("{:.4}", p.longitude.0.to_degrees()),
+                &format_args!("{:.4}", p.latitude.0.to_degrees()),
+            ],
         );
-        let hauteur = self.hauteur();
-        let _ = match hauteur {
-            Some(h) if h < 10_000.0 => write!(t, ", à {h:.1} m du sol"),
-            Some(h) => write!(t, ", à {:.1} km du sol", h / 1000.0),
-            None => write!(t, ", à {:.0} km du centre", p.distance.0 / 1000.0),
+        t += &match self.hauteur() {
+            Some(h) if h < 10_000.0 => textes::VUE_DU_SOL.avec(l, [&format_args!("{h:.1} m")]),
+            Some(h) => textes::VUE_DU_SOL.avec(l, [&format_args!("{:.1} km", h / 1000.0)]),
+            None => textes::VUE_DU_CENTRE.avec(l, [&format_args!("{:.0} km", p.distance.0 / 1000.0)]),
         };
         if p.cible != p.ancre {
-            let _ = write!(t, ", regard vers {}", court(&p.cible));
+            t += &textes::VUE_REGARD.avec(l, [&court(&p.cible)]);
         }
         if let Ok((d, _)) = DateUtc::depuis_tai(self.instant) {
             let _ = write!(t, ", {d}");
@@ -64,7 +66,7 @@ impl Vue {
     pub fn ecrire(&self) -> String {
         let p = &self.point;
         // La forme décimale de Rust se relit au bit près. Angles en radians, distances en mètres.
-        let mut t = format!("{TITRE}\n# {}\n", self.resume());
+        let mut t = format!("{TITRE}\n# {}\n", self.resume(Langue::Francais));
         let mut dire = |cle: &str, v: &dyn std::fmt::Display| {
             let _ = writeln!(t, "{cle} {v}");
         };

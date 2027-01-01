@@ -6,6 +6,7 @@ use std::io;
 use kerr_jeu::commande::{Commande, VITESSES, lire_date};
 use kerr_jeu::partie::{ErreurOuverture, Partie, RefusPartie};
 use kerr_jeu::vue::Vue;
+use kerr_langue::Langue;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::math::{atan2, hypot};
 use kerr_mesures::temps::{DateUtc, Duree, QualiteUtc};
@@ -58,7 +59,10 @@ fn parcours_de_j03() {
     );
     let c = attendre(&mut p, 300);
     let t = p.tableau(&c);
-    assert_eq!((t.ancre.as_str(), t.cible.as_str()), ("Lune", "Terre"));
+    assert_eq!(
+        (t.ancre.dire(Langue::Francais), t.cible.dire(Langue::Anglais)),
+        ("Lune", "Earth")
+    );
     assert!(t.solidaire && t.vitesse == 60.0 && t.correction == 1.5);
     assert!((3.5e8..4.1e8).contains(&t.distance), "{t:?}");
     // Dix secondes réelles à soixante fois la vitesse : dix minutes.
@@ -525,7 +529,9 @@ fn chaque_depart_s_ouvre() {
     for e in std::fs::read_dir(dossier).unwrap() {
         let f = e.unwrap().path();
         let v = Vue::lire(&std::fs::read_to_string(&f).unwrap()).unwrap();
-        assert!(v.note("titre").is_some_and(|t| !t.is_empty()), "{f:?}");
+        for cle in ["titre", "titre-en"] {
+            assert!(v.note(cle).is_some_and(|t| !t.is_empty()), "{f:?} : {cle}");
+        }
         assert!(v.reglages.is_empty(), "{f:?}");
         let mut p = Partie::depuis_vue(&v, IdSession(1), &lire).unwrap();
         attendre(&mut p, 2);

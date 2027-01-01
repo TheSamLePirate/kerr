@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
+use kerr_langue::Titre;
 use toml::{Table, Value};
 
 use crate::{ErreurContenu, erreur};
@@ -40,6 +41,16 @@ impl<'a> Cles<'a> {
             Some(t) if !t.trim().is_empty() => Ok(t),
             _ => erreur(&self.sous(cle), "texte attendu"),
         }
+    }
+    /// « Toulon », pareil dans toutes les langues, ou { fr = "Terre", en = "Earth" }.
+    pub fn titre(&self, cle: &str) -> Result<Titre, ErreurContenu> {
+        if !matches!(self.exiger(cle)?, Value::Table(_)) {
+            return self.texte(cle).map(Titre::partout);
+        }
+        let t = self.table(cle)?;
+        let titre = Titre::nouveau(t.texte("fr")?, t.texte("en")?);
+        t.finir()?;
+        Ok(titre)
     }
     /// Chemin d'une ressource, relatif à la racine des contenus, qui ne peut pas en sortir.
     pub fn chemin(&self, cle: &str) -> Result<String, ErreurContenu> {
@@ -128,6 +139,10 @@ fn nombre(lieu: &str, v: &Value, bornes: &RangeInclusive<f64>) -> Result<f64, Er
 pub(crate) fn fusionner(dessous: &mut Table, dessus: Table) {
     for (cle, v) in dessus {
         match (dessous.get_mut(&cle), v) {
+            // Un titre se remplace entier : sinon, la langue oubliée garderait celui de la base.
+            (_, v) if cle == "titre" => {
+                dessous.insert(cle, v);
+            }
             (Some(Value::Table(a)), Value::Table(b)) => fusionner(a, b),
             (Some(Value::Array(a)), Value::Array(b)) if nommees(a) && nommees(&b) => {
                 for t in b {

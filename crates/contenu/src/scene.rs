@@ -4,6 +4,7 @@
 
 use std::io;
 
+use kerr_langue::Titre;
 use kerr_mesures::angle::Radians;
 use kerr_mesures::identite::Nom;
 use kerr_mesures::longueur::Metres;
@@ -27,7 +28,7 @@ pub type Lire<'a> = &'a dyn Fn(&str) -> io::Result<Vec<u8>>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
-    pub titre: String,
+    pub titre: Titre,
     pub date: DateUtc,
     pub ephemeride: String,
     pub ciel: Ciel,
@@ -45,7 +46,7 @@ pub struct Ciel {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CorpsScene {
     pub nom: Nom,
-    pub titre: String,
+    pub titre: Titre,
     pub astre: Corps,
     pub figure: Figure,
     pub rotation: Rotation,
@@ -164,7 +165,7 @@ impl Scene {
 
     fn depuis_table(fichier: &str, t: &Table) -> Result<Self, ErreurContenu> {
         let c = Cles::new(fichier, t);
-        let titre = c.texte("titre")?.to_owned();
+        let titre = c.titre("titre")?;
         let date = lire_date(&c)?;
         let ephemeride = c.chemin("ephemeride")?;
         let ciel = {
@@ -384,7 +385,7 @@ fn lire_corps(c: Cles<'_>) -> Result<CorpsScene, ErreurContenu> {
     };
     let corps = CorpsScene {
         nom: lire_nom(&c, "nom")?,
-        titre: c.texte("titre")?.to_owned(),
+        titre: c.titre("titre")?,
         astre: Corps(astre),
         figure,
         altitude_min: match c.valeur("altitude-min") {
