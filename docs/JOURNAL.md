@@ -9,7 +9,7 @@ Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée pass
 - **Descentes jouées dans l'application**, de l'orbite au sol et retour, aux deux lieux, 1 920 × 1 080 sur M1 Max : aucun trou, aucun bord droit dans les images regardées. Mont-Blanc : 112 à 120 images par seconde selon l'étape.
 - **Coût à Toulon**, qui manquait : en tournant au sol, 9,5 et 10,0 ms de GPU avec le nouveau relief, 9,4 et 9,1 avec l'ancien. Mac chaud et compilation en parallèle sur une partie des passages : l'ordre de grandeur vaut, environ 0,5 ms, pas la décimale.
 - **Ouverts, inscrits.** KR-32, la coupure droite en Camargue, et KR-33, le saut de teinte vers 270 km. Déjà en ligne avant ces reliefs. Sam a accordé les deux corrections (D-052).
-- **Pourquoi la Terre à 305 m n'était pas en jeu.** Fabriquée le 31 décembre et déposée « à contrôler », elle n'a jamais été contrôlée ni inscrite. Aucune raison écrite : un oubli, pas un refus.
+- **Pourquoi la Terre à 305 m n'était pas en jeu.** Fabriquée le 31 décembre et déposée « à contrôler », elle n'a jamais été contrôlée ni inscrite. Aucune raison écrite : un oubli, pas un refus. Le contrôle fait depuis par la session Terre trouve un défaut : l'eau des lacs de moins de 12 km de large. L'ouest du Léman y est une tache brune, l'étang de Berre a des bords carrés. Elle n'entre donc pas en jeu : recette à corriger, archive à refaire, puis mesure à froid.
 - **Limites.** Non mesuré sur kerr-mini.
 
 ## 2027-01-01 · J04 · Le relief à 30 m autour du Mont-Blanc et de Toulon

@@ -125,7 +125,7 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-051 · Publier les deux reliefs à 30 m, en version fine.** Accord de Sam, 1er janvier 2027, donné à la session Terre et relu dans ses mots : « Ok », à la question sur la version complète. 728 Mo pour le Mont-Blanc, 389 Mo pour Toulon. Ils remplacent ceux de D-040 et D-046.
 
-**D-052 · La Terre entière à 305 m, puis des couleurs sans saut.** Accord de Sam, 1er janvier 2027, donné à la coordination et relu dans ses mots : « 1 :oui / 2 :oui ». La Terre à 305 m (431 Mo au lieu de 120) se publie après une mesure de vitesse, de mémoire et de chargement sur M1 Max. Les couleurs du Mont-Blanc et de Toulon se refont ensuite contre elle, pour ôter le saut de teinte vers 270 km, et se republient.
+**D-052 · La Terre entière à 305 m, puis des couleurs sans saut.** Accord de Sam, 1er janvier 2027, donné à la coordination et relu dans ses mots : « 1 :oui / 2 :oui ». La Terre à 305 m (431 Mo au lieu de 120) se publie après une mesure de vitesse, de mémoire et de chargement sur M1 Max. Les couleurs du Mont-Blanc et de Toulon se refont ensuite contre elle, pour ôter le saut de teinte vers 270 km, et se republient. Suspendu le même jour : l'archive à 305 m abîme les lacs étroits et doit être refaite. La correction du saut s'essaie d'abord dans le moteur, ce qui éviterait de republier les couleurs.
 
 ## Ouvertes, à trancher par Sam
 
