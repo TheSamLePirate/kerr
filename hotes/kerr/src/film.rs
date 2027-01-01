@@ -4,14 +4,16 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use kerr_film::{Ecrivain, Format, POSSIBLE, Pose, place_libre};
+use kerr_film::{Ecrivain, Format, POSSIBLE, Pose, SONS, place_libre};
 use kerr_langue::{Langue, Texte, textes};
 use kerr_rendu::film::{Camera, ImageDeFilm, taille};
 use kerr_rendu::peripherique::Peripherique;
+
+use kerr_son::{Consignes, Etat, Table};
 
 use crate::mots::Panne;
 
@@ -34,6 +36,8 @@ pub struct Tournage {
     /// L'encodeur est ouvert. Le premier d'une séance demande un dixième de seconde : le film commence après, sans trou.
     pret: Arc<AtomicBool>,
     manquees: Arc<AtomicU32>,
+    /// Ce que l'oreille entend, image après image : le fil du film en refait le son.
+    oreille: Sender<(Duration, Etat)>,
 }
 
 impl Tournage {
@@ -72,11 +76,21 @@ impl Tournage {
         };
         let manquees = Arc::new(AtomicU32::new(0));
         let compte = Arc::clone(&manquees);
+        let (oreille, entendu) = channel();
         let pret = Arc::new(AtomicBool::new(false));
         let ouvert = Arc::clone(&pret);
         let fil = std::thread::Builder::new()
             .name("film".into())
-            .spawn(move || ecrire(&fichier, format, &recu, (&ouvert, &compte), &legende, l))
+            .spawn(move || {
+                ecrire(
+                    &fichier,
+                    format,
+                    (&recu, entendu),
+                    (&ouvert, &compte),
+                    &legende,
+                    l,
+                )
+            })
             .map_err(|e| Panne::new(textes::FILM_IMPOSSIBLE, e))?;
         let par_seconde = f64::from(format.debit) / 8.0;
         Ok(Self {
@@ -86,6 +100,7 @@ impl Tournage {
             derniere: None,
             pret,
             manquees,
+            oreille,
         })
     }
 
@@ -99,8 +114,10 @@ impl Tournage {
         self.pret.load(Ordering::Acquire)
     }
 
-    /// `instant` : depuis la première image du film.
-    pub fn prendre(&mut self, p: &Peripherique, ecran: &wgpu::Texture, instant: Duration) {
+    /// `instant` : depuis la première image du film. `entendu` : ce que l'oreille a autour d'elle.
+    pub fn prendre(&mut self, p: &Peripherique, ecran: &wgpu::Texture, instant: Duration, entendu: Etat) {
+        // Le fil du film s'est arrêté : `peut_continuer` le dira à l'image suivante.
+        let _ = self.oreille.send((instant, entendu));
         if !voulue(self.derniere, instant) {
             return;
         }
@@ -128,10 +145,83 @@ fn voulue(derniere: Option<Duration>, instant: Duration) -> bool {
     derniere.is_none_or(|d| instant >= d + ecart)
 }
 
+/// La bande son d'un film, refaite par son fil à partir de ce que l'oreille avait autour d'elle. Elle ne dépend ni de la carte son ni du
+/// volume du jeu, et ne comprend pas les sons d'interface : le film montre le monde, sans les textes.
+struct Bande {
+    entendu: Receiver<(Duration, Etat)>,
+    consignes: Arc<Consignes>,
+    table: Table,
+    /// Échantillons par voix calculés depuis le début.
+    faits: u64,
+    /// Ce que l'encodeur n'a pas encore pris.
+    attente: Vec<f32>,
+}
+
+/// Échantillons donnés d'un coup à l'encodeur, deux voix comprises.
+const PAQUET: usize = 2 * 1024;
+
+impl Bande {
+    fn new(entendu: Receiver<(Duration, Etat)>) -> Self {
+        let consignes = Arc::new(Consignes::default());
+        Self {
+            entendu,
+            table: Table::new(Arc::clone(&consignes), SONS as f32),
+            consignes,
+            faits: 0,
+            attente: Vec::new(),
+        }
+    }
+
+    /// Calcule le son jusqu'à la dernière image montrée.
+    fn avancer(&mut self) {
+        while let Ok((instant, etat)) = self.entendu.try_recv() {
+            self.jusqu_a(instant);
+            self.consignes.donner(&etat);
+        }
+    }
+
+    fn jusqu_a(&mut self, instant: Duration) {
+        let but = (instant.as_secs_f64() * f64::from(SONS)) as u64;
+        let n = but.saturating_sub(self.faits) as usize;
+        let debut = self.attente.len();
+        self.attente.resize(debut + 2 * n, 0.0);
+        self.table.remplir(&mut self.attente[debut..], 2);
+        self.faits += n as u64;
+    }
+
+    /// Donne à l'encodeur ce qu'il veut bien prendre. Le reste attend : un trou dans le son s'entend, une image manquée se voit à peine.
+    fn ecrire(&mut self, e: &mut Ecrivain) -> Result<(), String> {
+        let mut pris = 0;
+        while self.attente.len() - pris >= PAQUET {
+            if e.poser_son(&self.attente[pris..pris + PAQUET])? == Pose::Refusee {
+                break;
+            }
+            pris += PAQUET;
+        }
+        self.attente.drain(..pris);
+        Ok(())
+    }
+
+    fn finir(&mut self, e: &mut Ecrivain, duree: Duration) -> Result<(), String> {
+        self.jusqu_a(duree);
+        let mut essais = 0;
+        while !self.attente.is_empty() && essais < 10 * PATIENCE {
+            let n = self.attente.len().min(PAQUET);
+            if e.poser_son(&self.attente[..n])? == Pose::Ecrite {
+                self.attente.drain(..n);
+            } else {
+                essais += 1;
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        Ok(())
+    }
+}
+
 fn ecrire(
     fichier: &Path,
     format: Format,
-    recu: &Receiver<ImageDeFilm>,
+    (recu, entendu): (&Receiver<ImageDeFilm>, Receiver<(Duration, Etat)>),
     (pret, manquees): (&AtomicBool, &AtomicU32),
     legende: &str,
     l: Langue,
@@ -139,6 +229,7 @@ fn ecrire(
     let arret = |e: String| Panne::new(textes::FILM_ARRETE, e);
     let mut e = Ecrivain::ouvrir(fichier, format).map_err(arret)?;
     pret.store(true, Ordering::Release);
+    let mut bande = Bande::new(entendu);
     let (mut images, mut fin, mut avant) = (0_u32, Duration::ZERO, Duration::ZERO);
     let (mut verifiee, mut plein) = (Duration::ZERO, false);
     for i in recu {
@@ -149,10 +240,16 @@ fn ecrire(
                 break;
             }
         }
+        bande.avancer();
+        bande.ecrire(&mut e).map_err(arret)?;
         let pose = i.lire(|o| {
             for _ in 0..PATIENCE {
                 match e.poser(o, i.pas, i.instant) {
-                    Ok(Pose::Refusee) => std::thread::sleep(Duration::from_millis(1)),
+                    Ok(Pose::Refusee) => {
+                        // L'encodeur peut attendre du son avant de reprendre une image.
+                        bande.ecrire(&mut e)?;
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
                     r => return r,
                 }
             }
@@ -177,6 +274,8 @@ fn ecrire(
     }
     // La dernière image dure autant que celle d'avant.
     let duree = fin + fin.saturating_sub(avant).min(Duration::from_millis(100));
+    bande.avancer();
+    bande.finir(&mut e, duree).map_err(arret)?;
     e.finir(duree)
         .map_err(|e| Panne::new(textes::FILM_NON_TERMINE, e))?;
     let manquees = manquees.load(Ordering::Relaxed);
@@ -205,6 +304,38 @@ fn ecrire(
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// Le son dure autant que les images, quel que soit leur rythme, et se tait là où il n'y a pas d'air.
+    #[test]
+    fn la_bande_suit_les_images() {
+        let (vers, entendu) = channel();
+        let mut b = Bande::new(entendu);
+        let air = |air| Etat {
+            air,
+            vitesse: 80.0,
+            hauteur: 10.0,
+            volume: 1.0,
+            interface: 0.0,
+        };
+        let mut t = 0.0;
+        for i in 0..240 {
+            t += [0.008, 0.016, 0.033][i % 3];
+            let e = air(if t < 2.0 { 1.0 } else { 0.0 });
+            vers.send((Duration::from_secs_f64(t), e)).unwrap();
+            if i % 7 == 0 {
+                b.avancer();
+            }
+        }
+        b.avancer();
+        assert_eq!(b.faits, (t * f64::from(SONS)) as u64);
+        assert_eq!(b.attente.len() as u64, 2 * b.faits);
+        let force = |de: f64, a: f64| {
+            let i = |t: f64| 2 * (t * f64::from(SONS)) as usize;
+            b.attente[i(de)..i(a)].iter().fold(0.0_f32, |m, x| m.max(x.abs()))
+        };
+        assert!(force(1.0, 2.0) > 1e-3, "du vent");
+        assert!(force(3.5, 4.0) < 1e-6, "du vide : {}", force(3.5, 4.0));
+    }
 
     #[test]
     fn un_disque_presque_plein_arrete_le_film() {

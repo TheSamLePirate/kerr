@@ -1342,7 +1342,8 @@ impl Application {
             }
         };
         let saut = self.coupe || self.contexte.chargement.is_some();
-        self.son
+        let entendu = self
+            .son
             .suivre(&self.partie.oreille(&cliche), dt.en_secondes(), self.devant, saut);
         if self.contexte.message.is_some() && debut > self.message_jusqu_a {
             self.contexte.message = None;
@@ -1476,7 +1477,7 @@ impl Application {
             }
             if let Some((t, depart)) = self.tournage.as_mut().filter(|t| t.0.pret()) {
                 let instant = (debut - *depart.get_or_insert(debut)).en_secondes().max(0.0);
-                t.prendre(&g.p, ecran, Duration::from_secs_f64(instant));
+                t.prendre(&g.p, ecran, Duration::from_secs_f64(instant), entendu);
             }
         }
         if let (Some((f, textes)), Some(s)) = (self.photo.take(), &mut g.scene) {
