@@ -539,3 +539,31 @@ fn chaque_depart_s_ouvre() {
     }
     assert!(n >= 4, "{n} départs");
 }
+
+/// L'oreille : du vide à l'air, puis une vitesse qui ne dépend pas de la rotation de la Terre.
+#[test]
+fn l_oreille_passe_du_vide_a_l_air() {
+    let v = |f: &str| {
+        let f = format!("{}/../../contenu/departs/{f}", env!("CARGO_MANIFEST_DIR"));
+        Vue::lire(&std::fs::read_to_string(f).unwrap()).unwrap()
+    };
+    let entendre = |p: &mut Partie| {
+        let c = p.cliche(Duree::ZERO).unwrap();
+        p.oreille(&c)
+    };
+    // Loin au-dessus : rien.
+    let mut p = Partie::commencer("terre-lune", IdSession(1), &lire).unwrap();
+    assert_eq!(entendre(&mut p).air, 0.0);
+    // Près du sol de Toulon : presque tout l'air, quelques mètres de haut.
+    let mut bas = Partie::depuis_vue(&v("1-toulon-rayons-du-soir.txt"), IdSession(1), &lire).unwrap();
+    let o = entendre(&mut bas);
+    assert!((0.9..=1.0).contains(&o.air), "{o:?}");
+    // Le temps passe, la caméra tourne avec la Terre : l'air ne souffle pas à 340 m/s pour autant.
+    bas.commander(Commande::Pause(false)).unwrap();
+    attendre(&mut bas, 2);
+    let apres = entendre(&mut bas);
+    assert!((apres.place - o.place).norme() < 0.5, "{o:?} {apres:?}");
+    // Une scène sans air.
+    let mut lune = Partie::commencer("lune-seule", IdSession(1), &lire).unwrap();
+    assert_eq!(entendre(&mut lune).air, 0.0);
+}

@@ -24,6 +24,7 @@ use kerr_rendu::reglages::{self, Reglages};
 use kerr_rendu::texte::{Page, Plume};
 use kerr_services::stockage::{self, Source};
 use kerr_session::{Champ, IdSession, Refus};
+use kerr_son::Signal;
 use kerr_vue::cliche::Cliche;
 use kerr_vue::elan::Elan;
 use kerr_vue::pilote::Geste;
@@ -46,6 +47,7 @@ use crate::mains::Mains;
 use crate::mesures::{Image, Mesures};
 use crate::mots::{self, Panne};
 use crate::pertes::Pertes;
+use crate::son::{self, Son};
 use crate::souplesse::Souplesse;
 
 const FICHIER: &str = "partie.kerr";
@@ -144,6 +146,9 @@ struct Application {
     /// Dernier élan transmis à la partie.
     elan: Elan,
     contexte: Contexte,
+    son: Son,
+    /// La fenêtre a le clavier : sinon le jeu se tait.
+    devant: bool,
     accueil: Option<Accueil>,
     /// Le joueur a quitté l'accueil au moins une fois : il a une partie à lui.
     commencee: bool,
@@ -210,6 +215,13 @@ pub fn executer(options: Options) -> Result<(), String> {
             Langue::default()
         }
     });
+    // Un test se tait : il tourne aussi la nuit.
+    let garde = Dossier::ouvrir(&options.sauvegardes)
+        .ok()
+        .and_then(|d| stockage::relire(&d, son::FICHIER, |o| Son::lire(std::str::from_utf8(o).ok()?)))
+        .map_or(son::VOLUMES[0], |(v, _)| v);
+    let muet = !options.parcours.est_vide() && options.son.is_none();
+    let son = Son::new(options.son.unwrap_or(garde), muet);
     // Une vue notée vient avec les siens.
     let mut reglages = options.vue.as_ref().map_or(reglages, reglages_de);
     // Une définition qui change toute seule fausserait les mesures d'un test. Il peut la demander.
@@ -244,6 +256,8 @@ pub fn executer(options: Options) -> Result<(), String> {
             langue,
             ..Contexte::default()
         },
+        son,
+        devant: true,
         accueil: None,
         commencee: !options.accueil,
         message_jusqu_a: zero,
@@ -335,6 +349,7 @@ impl Application {
 
     fn echouer_en_disant(&mut self, texte: String, detail: &str) {
         let complet = format!("{texte} ({detail})");
+        self.son.signaler(Signal::Prevenir);
         eprintln!("{complet}");
         if !self.options.parcours.est_vide() && self.erreur.is_none() {
             self.erreur = Some(format!("à {} : {complet}", chrono(self.instant_du_test())));
@@ -592,6 +607,7 @@ impl Application {
         self.accueil = Some(Accueil::new(accueil::Etat {
             commencee: self.commencee,
             sauvegarde: self.options.sauvegardes.join(FICHIER).is_file(),
+            son: self.son.volume,
             departs: self.departs(),
         }));
     }
@@ -610,6 +626,10 @@ impl Application {
     }
 
     fn geste_d_accueil(&mut self, boucle: &ActiveEventLoop, g: accueil::Geste) {
+        self.son.signaler(match g {
+            accueil::Geste::Monter | accueil::Geste::Descendre => Signal::Passer,
+            accueil::Geste::Valider | accueil::Geste::Retour => Signal::Valider,
+        });
         let Some(c) = self.accueil.as_mut().and_then(|a| a.geste(g)) else {
             return;
         };
@@ -636,6 +656,7 @@ impl Application {
             Choix::Aide => self.contexte.aide = true,
             Choix::PleinEcran => self.plein_ecran(),
             Choix::Langue => self.changer_langue(),
+            Choix::Son => self.changer_de_volume(),
             Choix::Quitter => boucle.exit(),
         }
     }
@@ -645,8 +666,22 @@ impl Application {
         self.contexte.langue = l;
         self.contexte.message = None;
         self.appliquer_reglages();
+        self.garder(mots::FICHIER, l.code());
+    }
+
+    fn changer_de_volume(&mut self) {
+        self.son.changer_de_volume();
+        let v = self.son.volume;
+        if let Some(a) = &mut self.accueil {
+            a.regler_le_son(v);
+        }
+        self.garder(son::FICHIER, &v.to_string());
+    }
+
+    /// Garde un petit réglage pour la prochaine fois.
+    fn garder(&mut self, fichier: &str, texte: &str) {
         let r = Dossier::ouvrir(&self.options.sauvegardes)
-            .and_then(|mut d| stockage::publier(&mut d, mots::FICHIER, "jeu", l.code().as_bytes(), |_| true));
+            .and_then(|mut d| stockage::publier(&mut d, fichier, "jeu", texte.as_bytes(), |_| true));
         if let Err(e) = r {
             self.echouer(&Panne::fichier(textes::REGLAGES_NON_GARDES, &e));
         }
@@ -830,6 +865,7 @@ impl Application {
                 Key::Named(NamedKey::Escape) => return self.basculer_reglages(),
                 _ => return self.touche_ordinaire(boucle, e),
             }
+            self.son.signaler(Signal::Passer);
             return self.appliquer_reglages();
         }
         self.touche_ordinaire(boucle, e);
@@ -1057,8 +1093,10 @@ impl Application {
         let avant = std::mem::replace(&mut self.pointeur.place, place);
         if self.accueil.is_some() {
             let ligne = self.ligne_visee().filter(|_| self.accueil_devant());
-            if let (Some(a), Some(i)) = (&mut self.accueil, ligne) {
-                a.viser(i);
+            if let (Some(a), Some(i)) = (&mut self.accueil, ligne)
+                && a.viser(i)
+            {
+                self.son.signaler(Signal::Passer);
             }
             return;
         }
@@ -1303,6 +1341,9 @@ impl Application {
                 return Ok(());
             }
         };
+        let saut = self.coupe || self.contexte.chargement.is_some();
+        self.son
+            .suivre(&self.partie.oreille(&cliche), dt.en_secondes(), self.devant, saut);
         if self.contexte.message.is_some() && debut > self.message_jusqu_a {
             self.contexte.message = None;
         }
@@ -1753,7 +1794,10 @@ impl ApplicationHandler for Application {
                 self.mains.accelerer(self.modificateurs.shift_key());
                 self.transmettre();
             }
+            WindowEvent::Focused(true) => self.devant = true,
             WindowEvent::Focused(false) => {
+                self.devant = false;
+                self.son.taire();
                 self.lacher();
                 self.prendre_souris(false);
                 self.pointeur.bouton = None;
@@ -1790,6 +1834,9 @@ impl ApplicationHandler for Application {
             }
             WindowEvent::Occluded(cachee) => {
                 self.cachee = cachee;
+                if cachee {
+                    self.son.taire();
+                }
                 // Le temps passé cachée n'est pas une période.
                 self.montree = None;
             }

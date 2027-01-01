@@ -2,6 +2,15 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Les premiers sons : l'air, le vide, l'interface
+
+- **Contribution.** J04, audio de base (X04). Le vent monte avec la vitesse et la densité de l'air, devient plus aigu, respire par rafales. Près du sol, sans bouger, il reste une brise. Au-dessus de l'atmosphère et sur la Lune, rien. Petits sons à l'accueil, dans les réglages et quand quelque chose échoue. Volume à l'accueil : 60, 100, coupé, 30 %.
+- **Construction** (D-054). `crates/son` calcule des échantillons, sans horloge ni carte son. `hotes/kerr/src/son.rs` tient la carte sur un fil à part, et la rouvre si elle disparaît. Le fil du jeu pose cinq nombres, sans verrou ; le rappel de la carte ne demande ni mémoire ni attente.
+- **Trouvé dans le spectre, corrigé.** Huit essais étaient verts, mais l'image du spectre montrait un creux de 15 dB vers 700 Hz : deux couches tirées du même bruit s'annulaient là où elles se croisaient. Chaque couche a maintenant le sien, et un neuvième essai cherche ce creux à trois vitesses. Sous 45 Hz, l'énergie inaudible est retirée.
+- **Preuve**, sur les échantillons, sans rien faire entendre. Silence exact dans le vide et à volume nul. Plus fort et plus aigu de 0 à 340 m/s, trente décibels d'écart. Aucun claquement quand tout change d'un coup. Jamais plus de 0,89, états aberrants et quatre fréquences de carte compris. Les deux oreilles diffèrent. Une, deux, six ou huit voix. Dans la partie : rien en orbite ni sur la Lune, presque tout l'air à Toulon, et la rotation de la Terre ne souffle pas.
+- **Dans la fenêtre**, volume zéro : carte ouverte à 48 000 Hz, deux scènes, fermeture propre. Coût : moins de 0,4 % d'un cœur de M1 Max.
+- **Limites.** Écouté par personne encore : le caractère du vent est à juger à l'oreille. Pas de mer, de ville, de tonnerre ni de moteur. Pas dans le film. Un casque branché en cours de jeu : suivi promis par `cpal`, non essayé. Non mesuré sur kerr-mini ni sur un vrai Windows.
+
 ## 2027-01-01 · J04 · Le jeu parle français et anglais
 
 - **Contribution.** J04, langues (X02). Accueil, aide, réglages, tableau, messages, film, mesures, titres des scènes, des corps et des départs. La langue se change à l'accueil, d'un appui, sans rien relancer.
