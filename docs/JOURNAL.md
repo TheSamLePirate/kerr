@@ -2,6 +2,26 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · Où part le temps sous les gros nuages
+
+Mesures seules, aucun changement du jeu. M1 Max frais, 3 600 × 2 038 à 66 %, vue immobile sous les nuages de Toulon, 80 images par essai. Une variante à la fois, `tout` rejoué au début et à la fin : 18,2 à 18,4 ms.
+
+| Retiré ou changé | Total, médiane |
+|---|---|
+| Rien | 18,3 ms |
+| Tous les nuages | 6,5 ms |
+| Calcul lointain | 15,2 ms |
+| Éclairage des points | 16,4 ms |
+| Air | 17,2 ms |
+| Ombres des nuages, au sol et dans l'air | 17,4 ms |
+| Pas deux fois plus longs dans le nuage | 17,6 ms |
+| Pas deux fois plus longs au bord, puis dans l'air clair | 18,0 et 18,3 ms |
+| Nuages à 14 pas, puis à 10 | 17,1 et 15,8 ms |
+| Définition à 50 % | 13,1 ms |
+
+- **Lu ainsi.** Les nuages font 11,8 ms sur 18,3, dont 6 à 7 pour la traversée des volumes proches, par différence. Aucune sorte de pas n'y domine : raccourcir la marche ne donnera pas 60 images par seconde à elle seule.
+- **Reste à éprouver.** Une définition qui s'ajuste seule à la cadence visée, annoncée à l'écran et réglable : elle change l'image, donc c'est à Sam de choisir. Ou moins de rayons là où le nuage est uni, sans toucher aux bords.
+
 ## 2027-01-01 · J04 · Le sol et l'air lisent la même ombre de nuage
 
 - **KR-30, corrigé.** Au-delà de 46 km, le sol recalculait l'ombre des nuages en sept tranches d'altitude, et chacune y posait un bord droit. Il relit maintenant la carte de l'air jusqu'à 200 km : un calcul en double disparaît, et un rayon éclaire l'endroit qu'il touche aussi au loin.
