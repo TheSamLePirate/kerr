@@ -117,6 +117,12 @@ Une décision par entrée, datée. Une décision remplacée reste, avec le numé
 
 **D-047 · Échap ouvre l'accueil.** Choix technique du 1er janvier 2027, à confirmer par Sam à l'essai. Échap ferme d'abord ce qui est ouvert : souris prise, réglages, aide. Ensuite il ouvre l'accueil, et le referme. Il ne quitte donc plus le plein écran : F11 et une ligne de l'accueil le font. Lancé sans rien demander, le jeu s'ouvre sur cet accueil. Un départ choisi garde les réglages d'image du joueur. Le monde continue derrière.
 
+**D-048 · L'image s'allège seulement sous 30 images par seconde.** Décision de Sam, 1er janvier 2027 : « baisser que si on descends en dessous de 30FPS ». Au-dessus de 30, la définition du joueur ne bouge jamais, même sous les 60 visées. Au-dessous, elle baisse jusqu'à tenir 30, 50 % au moins, puis revient d'elle-même. Un message le dit chaque fois. Le réglage se coupe : « L'alléger sous 30 images par seconde ». Éteint pendant les tests, pour que leurs mesures se comparent.
+
+**D-049 · Du code non vérifié par Rust dans un seul module, pour la vidéo.** Accord de Sam, 1er janvier 2027 : « 2 : oui ». Filmer pendant le jeu demande l'encodeur du système. `unsafe` reste interdit partout ailleurs. Le module ne sert qu'à la vidéo et se relit à part.
+
+**D-050 · Relief à 30 m autour de Toulon et du Mont-Blanc.** Accord de Sam, 1er janvier 2027 : « 3 : oui ». Copernicus à 30 m, du même éditeur que le fond à 305 m. La session Terre annonce d'abord à Sam le poids à télécharger.
+
 ## Ouvertes, à trancher par Sam
 
 | Sujet | Ce que j'ai supposé en attendant | Bloque |

@@ -2,6 +2,14 @@
 
 Une entrée par lot, la plus récente en haut. Heures de Paris. Une entrée passée ne se réécrit pas : une correction s'ajoute.
 
+## 2027-01-01 · J04 · L'image s'allège sous trente images par seconde
+
+- **Demande de Sam (D-048).** Baisser la définition seulement quand le jeu passe sous 30 images par seconde.
+- **Comment.** Toutes les 0,7 s, la cadence vraie et le travail du GPU se lisent ensemble. Sous 29 par seconde, et si le GPU en est la cause, la définition tombe d'un coup à celle qui tient 27 ms. Elle remonte quand le calcul permet 24,5 ms pendant deux secondes ; l'écart entre les deux évite les allers-retours, et un retour raté double l'attente. Un processeur débordé ne coûte pas de finesse.
+- **Preuve.** Quatre essais sur une machine simulée : rien ne bouge au-dessus de 30 ; l'image cède juste ce qu'il faut et revient exactement ; quarante charges constantes, aucun battement en deux minutes ; ni le processeur ni un changement du joueur ne la trompent.
+- **Dans la fenêtre**, M1 Max, 3 600 × 2 038, niveau « beau » à 100 %, sous les nuages de Toulon : 22 images par seconde sans le réglage, 39 avec. L'image descend à 69 puis 66 %, le message paraît, et 100 % revient après le passage.
+- **Limites.** Au niveau « maximum », une image prend 0,55 s : même à 50 %, la cadence reste sous 10. Chaque changement refait les images de travail, et les nuages repartent d'un grain neuf pendant quelques images. Une photo prise pendant ce temps garde la définition allégée. Non mesuré sur kerr-mini, où ce réglage compte le plus.
+
 ## 2027-01-01 · J04 · Un accueil
 
 - **Contribution.** J04, titre et départs, première version (X01 et X02 du plan). Lancé seul, le jeu s'ouvre sur un accueil posé devant le monde vivant. Commencer ici ou reprendre, choisir un départ parmi onze, sauvegarder, rouvrir, régler l'image, lire les touches, plein écran, quitter. Clavier ou souris. Échap y ramène de partout (D-047).

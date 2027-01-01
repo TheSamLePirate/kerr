@@ -16,7 +16,7 @@ use kerr_mesures::identite::Nom;
 use kerr_mesures::math::hypot;
 use kerr_mesures::temps::{Duree, Instant, Monotone};
 use kerr_rendu::fenetre::{Prise, Surface};
-use kerr_rendu::moteur::{Demande, Moteur, SceneGpu};
+use kerr_rendu::moteur::{Demande, Effets, Moteur, SceneGpu};
 use kerr_rendu::peripherique::{Adaptateur, ErreurGpu, Peripherique};
 use kerr_rendu::reglages::{self, Reglages};
 use kerr_rendu::texte::{Page, Plume};
@@ -42,6 +42,7 @@ use crate::lancement::Options;
 use crate::mains::Mains;
 use crate::mesures::{Image, Mesures};
 use crate::pertes::Pertes;
+use crate::souplesse::Souplesse;
 
 const FICHIER: &str = "partie.kerr";
 /// Cadence la plus haute, décidée par Sam.
@@ -123,6 +124,7 @@ struct Application {
     /// Dernière image montrée : la période va d'une présentation à la suivante, attentes et blocages compris.
     montree: Option<Instant<Monotone>>,
     cadence: Cadence,
+    souplesse: Souplesse,
     reglages: Reglages,
     reglages_ouverts: bool,
     /// Images dessinées sans être montrées. Elles n'entrent dans aucune mesure.
@@ -189,7 +191,9 @@ pub fn executer(options: Options) -> Result<(), String> {
         .and_then(|d| stockage::relire(&d, reglages::FICHIER, |o| String::from_utf8(o.to_vec()).ok()))
         .map_or_else(Reglages::default, |(t, _)| Reglages::lire(&t));
     // Une vue notée vient avec les siens.
-    let reglages = options.vue.as_ref().map_or(reglages, reglages_de);
+    let mut reglages = options.vue.as_ref().map_or(reglages, reglages_de);
+    // Une définition qui change toute seule fausserait les mesures d'un test. Il peut la demander.
+    reglages.effets.tenir_30 &= options.parcours.est_vide();
     let mut a = Application {
         horloge,
         chargeur: Some(chargeur),
@@ -200,6 +204,7 @@ pub fn executer(options: Options) -> Result<(), String> {
         cachee: false,
         montree: None,
         cadence: Cadence::new(60.0, IMAGES_MAX),
+        souplesse: Souplesse::new(),
         reglages_ouverts: false,
         non_montrees: 0,
         coupe: true,
@@ -374,7 +379,7 @@ impl Application {
         let p = Arc::new(p);
         let mut moteur =
             Moteur::new(&p, surface.format(), &kerr_hote::equipe::ensemble).map_err(|e| e.to_string())?;
-        moteur.effets = self.reglages.effets;
+        moteur.effets = self.effets();
         let police = |n: &str| {
             let f = self.options.contenu.join("polices").join(n);
             std::fs::read(&f).map_err(|e| format!("{} : {e}", f.display()))
@@ -639,7 +644,11 @@ impl Application {
             .and_then(|v| Ok((rouvrir_vue(&self.options.contenu, &v)?, reglages_de(&v))));
         match lue {
             Ok((p, r)) => {
-                self.reglages.effets = r.effets;
+                // Alléger l'image appartient à la machine, pas à la vue.
+                self.reglages.effets = Effets {
+                    tenir_30: self.reglages.effets.tenir_30,
+                    ..r.effets
+                };
                 self.appliquer_reglages();
                 self.remplacer(p, false);
                 self.dire(VUE_ROUVERTE);
@@ -905,10 +914,37 @@ impl Application {
     }
 
     /// Donne les réglages au moteur, et au panneau s'il est ouvert.
+    /// Réglages du joueur, avec la définition que la machine tient en ce moment.
+    fn effets(&mut self) -> Effets {
+        let mut e = self.reglages.effets;
+        self.souplesse.regler(e.definition);
+        if e.tenir_30 {
+            e.definition = self.souplesse.definition();
+        }
+        e
+    }
+
+    /// La machine ne tient plus trente images par seconde, ou les tient de nouveau.
+    fn assouplir(&mut self, gpu: f64, periode: f64) {
+        if !self.reglages.effets.tenir_30 || !self.souplesse.noter(gpu, periode) {
+            return;
+        }
+        self.appliquer_reglages();
+        let part = 100.0 * self.souplesse.definition();
+        if self.souplesse.allegee() {
+            self.dire(format!(
+                "Image allégée à {part:.0} % pour tenir 30 images par seconde"
+            ));
+        } else {
+            self.dire(format!("Image de nouveau à {part:.0} %"));
+        }
+    }
+
     fn appliquer_reglages(&mut self) {
         self.reglages_notes = Arc::new(notes_de(&self.reglages));
+        let effets = self.effets();
         if let Some(g) = &mut self.gpu {
-            g.moteur.effets = self.reglages.effets;
+            g.moteur.effets = effets;
         }
         self.contexte.reglages = self
             .reglages_ouverts
@@ -1202,6 +1238,9 @@ impl Application {
             .filter(|_| self.accueil_devant())
             .map(Accueil::montrer);
         self.contexte.mesures = self.mesures.as_ref().map(Mesures::lignes);
+        if let (Some(l), Some(g)) = (&mut self.contexte.mesures, &self.gpu) {
+            l.push(format!("définition {:.0} %", 100.0 * g.moteur.effets.definition));
+        }
         let Some(g) = &mut self.gpu else { return Ok(()) };
         self.image += 1;
         if let Some(m) = &mut self.mesures {
@@ -1355,6 +1394,7 @@ impl Application {
         let _ = g.p.device.poll(wgpu::PollType::Poll);
         let fin = self.horloge.maintenant();
         let travail = (dessinee - debut) - (pris - attente);
+        let mut juger = None;
         if self.contexte.chargement.is_none() {
             let gpu: Duration = g.moteur.durees().map_or(Duration::ZERO, |d| d.iter().sum());
             // Une image d'avance de plus laisse le processeur et le GPU travailler ensemble.
@@ -1367,6 +1407,12 @@ impl Application {
             };
             if let Some(periode) = periode {
                 self.cadence.noter(cout, periode.en_secondes());
+                // Sans chronomètre, le GPU est supposé travailler tout le temps.
+                let gpu = g
+                    .moteur
+                    .durees()
+                    .map_or(periode.en_secondes(), |_| gpu.as_secs_f64());
+                juger = Some((gpu, periode.en_secondes()));
             }
         }
         if let (Some(m), Some(periode)) = (&mut self.mesures, periode) {
@@ -1387,6 +1433,10 @@ impl Application {
             self.depart = Some(fin);
         }
         self.cliche = Some(cliche);
+        match juger {
+            Some((gpu, periode)) => self.assouplir(gpu, periode),
+            None => self.souplesse.oublier(),
+        }
         if let Some(e) = faute {
             self.echouer(e);
         }

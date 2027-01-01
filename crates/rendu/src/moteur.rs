@@ -598,6 +598,8 @@ pub struct Effets {
     pub ombres_ouvertes: f32,
     /// Côté de l'image calculée, en part de celui de l'écran, d'un demi à un. Plus petite, elle s'agrandit en suivant les contours.
     pub definition: f32,
+    /// Permet à l'application de baisser la définition quand la machine ne tient plus trente images par seconde. Le moteur n'en fait rien.
+    pub tenir_30: bool,
 }
 
 impl Default for Effets {
@@ -622,6 +624,7 @@ impl Default for Effets {
             couleur: 1.15,
             ombres_ouvertes: 0.8,
             definition: 1.0,
+            tenir_30: false,
         }
     }
 }

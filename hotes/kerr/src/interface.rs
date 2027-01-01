@@ -628,7 +628,7 @@ mod essais {
     /// Dans une fenêtre de 640 × 480, les listes se resserrent. L'aide et les réglages en sortaient par le bas.
     #[test]
     fn une_longue_liste_tient_dans_une_petite_fenetre() {
-        for (n, ecart, garde) in [(AIDE.len(), 22.0, 60.0), (20, 26.0, 190.0)] {
+        for (n, ecart, garde) in [(AIDE.len(), 22.0, 60.0), (21, 26.0, 190.0)] {
             let pas = serrer(n, ecart, 480.0 - garde);
             assert!(
                 pas * n as f32 + garde <= 480.1 && pas > 11.0,

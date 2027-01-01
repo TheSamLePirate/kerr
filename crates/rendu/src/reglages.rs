@@ -47,7 +47,7 @@ enum Genre {
     Dose(fn(&mut Effets) -> &mut f32, f32, f32),
 }
 
-const LIGNES: [Ligne; 20] = [
+const LIGNES: [Ligne; 21] = [
     Ligne {
         cle: "niveau",
         nom: "Niveau",
@@ -57,6 +57,11 @@ const LIGNES: [Ligne; 20] = [
         cle: "definition",
         nom: "Définition de l'image",
         genre: Genre::Dose(|e| &mut e.definition, 0.5, 1.0),
+    },
+    Ligne {
+        cle: "tenir-30",
+        nom: "L'alléger sous 30 images par seconde",
+        genre: Genre::Oui(|e| &mut e.tenir_30),
     },
     Ligne {
         cle: "etoiles",
@@ -167,6 +172,7 @@ impl Default for Reglages {
         Self {
             effets: Effets {
                 definition: DEFINITION,
+                tenir_30: true,
                 ..niveau(DEPART)
             },
             choisie: 0,
@@ -208,6 +214,7 @@ impl Reglages {
                 couleur: n.couleur,
                 ombres_ouvertes: n.ombres_ouvertes,
                 definition: n.definition,
+                tenir_30: n.tenir_30,
                 ..self.effets
             } == n
         })
@@ -258,6 +265,7 @@ impl Reglages {
             couleur: self.effets.couleur,
             ombres_ouvertes: self.effets.ombres_ouvertes,
             definition: self.effets.definition,
+            tenir_30: self.effets.tenir_30,
             ..niveau(n)
         };
     }
